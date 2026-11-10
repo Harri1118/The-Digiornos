@@ -1,0 +1,1926 @@
+/* Theme colours. Dark is the default; a light theme can override these on another selector. */
+:root {
+  color-scheme: dark;
+
+  --bg-page: #0f1117;
+  --bg-header: #0b0d12;
+  --bg-sidebar: #151821;
+  --bg-surface: #1e222d;
+  --bg-surface-hover: #262b38;
+  --bg-image: #2a2f3c;
+  --border: #2c3240;
+  --border-strong: #3a4152;
+  --text: #e5e7eb;
+  --text-strong: #f9fafb;
+  --text-muted: #9ca3af;
+  --focus: #60a5fa;
+  --pin: #ef5350;
+
+  --nearby-text: #86efac;
+  --nearby-bg: rgba(34, 197, 94, 0.1);
+  --nearby-border: rgba(34, 197, 94, 0.45);
+  --nearby-badge: #16a34a;
+  --nearby-ring: #22c55e;
+
+  --buy-bg: #16a34a;
+  --buy-bg-hover: #15803d;
+  --auction-text: #fbbf24;
+  --auction-bg: rgba(245, 158, 11, 0.1);
+  --auction-bg-hover: rgba(245, 158, 11, 0.18);
+  --auction-border: rgba(245, 158, 11, 0.55);
+  --invest-text: #111827;
+  --invest-bg: #e5e7eb;
+  --invest-bg-hover: #ffffff;
+  --sell-text: #93c5fd;
+  --sell-border: rgba(96, 165, 250, 0.5);
+  --sell-bg-hover: rgba(59, 130, 246, 0.12);
+  --burn-bg: #dc2626;
+  --burn-bg-hover: #b91c1c;
+  --transfer-text: #fca5a5;
+  --transfer-border: rgba(248, 113, 113, 0.5);
+  --transfer-bg-hover: rgba(239, 68, 68, 0.12);
+
+  --avatar-from: #3b82f6;
+  --avatar-to: #8b5cf6;
+  --balance-bg: linear-gradient(135deg, rgba(59, 130, 246, 0.16), rgba(139, 92, 246, 0.12));
+  --balance-border: rgba(96, 165, 250, 0.35);
+
+  /* Chart categorical slots (dark steps), validated as a set against --bg-surface */
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #008300;
+
+  --chat-user-bg: #2563eb;
+  --chat-user-bg-hover: #1d4ed8;
+}
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+}
+
+body {
+  background: var(--bg-page);
+  color: var(--text);
+}
+
+/* ==========================================================================
+   Site header
+   ========================================================================== */
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 24px;
+  background: var(--bg-header);
+  color: var(--text-strong);
+  border-bottom: 1px solid var(--border);
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.site-title {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.site-tagline {
+  margin: 4px 0 0;
+  font-size: 0.95rem;
+  color: var(--text-muted);
+}
+
+/* Right side of the header: game status, elapsed time, Scoreboard, Leave game */
+.site-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Game status pill (same look as the player's "Active" badge), with a softly pulsing dot */
+.site-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--nearby-text);
+  background: var(--nearby-bg);
+  border: 1px solid var(--nearby-border);
+  border-radius: 999px;
+}
+
+.site-status-dot {
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+  animation: status-pulse 2s ease-in-out infinite;
+}
+
+@keyframes status-pulse {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-status-dot {
+    animation: none;
+  }
+}
+
+.site-timer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.site-timer-value {
+  min-width: 3.5ch;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
+
+.site-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.site-btn:hover {
+  background: var(--bg-surface-hover);
+}
+
+.site-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.site-btn-leave {
+  color: var(--transfer-text);
+  background: transparent;
+  border-color: var(--transfer-border);
+}
+
+.site-btn-leave:hover {
+  background: var(--transfer-bg-hover);
+}
+
+/* ==========================================================================
+   Page layout and map
+   ========================================================================== */
+
+.main-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.map-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.map-wrapper {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.map {
+  flex: 1;
+  min-width: 0;
+}
+
+.map-recenter {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+.map-recenter:hover {
+  background: var(--bg-surface-hover);
+}
+
+.map-recenter:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   Sidebars: shell, collapse toggle and scroll area
+   ========================================================================== */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-sidebar);
+  color: var(--text);
+  font-family: system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+  transition: width 0.2s ease;
+}
+
+.sidebar.open {
+  width: 300px;
+}
+
+.sidebar.closed {
+  width: 40px;
+}
+
+.sidebar-left {
+  border-right: 1px solid var(--border);
+}
+
+.sidebar-right {
+  border-left: 1px solid var(--border);
+}
+
+.sidebar-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+}
+
+.sidebar-left .sidebar-toggle {
+  align-self: flex-end;
+}
+
+.sidebar-right .sidebar-toggle {
+  align-self: flex-start;
+}
+
+.sidebar-toggle:hover {
+  background: var(--bg-surface-hover);
+}
+
+.sidebar-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px 16px;
+}
+
+/* ==========================================================================
+   Shared panel pieces: title, section label, empty state, collapsible section, icon button
+   ========================================================================== */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--text);
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.panel-section-label {
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.panel-empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.panel-empty svg {
+  vertical-align: -3px;
+  margin-right: 4px;
+}
+
+/* Collapsible section whose toggle looks like a .panel-section-label heading */
+.panel-collapsible summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.panel-collapsible summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-collapsible summary:hover {
+  color: var(--text);
+}
+
+.panel-collapsible summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.panel-collapsible-chevron {
+  transition: transform 0.15s ease;
+}
+
+.panel-collapsible[open] .panel-collapsible-chevron {
+  transform: rotate(90deg);
+}
+
+.panel-collapsible[open] > summary {
+  margin-bottom: 12px;
+}
+
+/* Small square icon button: muted until hovered */
+.icon-btn {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.icon-btn:hover,
+.icon-btn.is-active {
+  color: var(--text-strong);
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+
+/* Minimize + close (or Salute) buttons in a floating window's header (chat, sitdown invite, sitdown group chat) */
+.window-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ==========================================================================
+   Left panel: player summary (avatar, status, balance, stats)
+   ========================================================================== */
+
+.player-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.player-avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--avatar-from), var(--avatar-to));
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bg-sidebar), 0 0 0 3px var(--border-strong);
+}
+
+.player-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.player-name {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.player-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.player-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.player-status-active {
+  color: var(--nearby-text);
+  background: var(--nearby-bg);
+  border-color: var(--nearby-border);
+}
+
+.player-status-won {
+  color: var(--auction-text);
+  background: var(--auction-bg);
+  border-color: var(--auction-border);
+}
+
+.player-status-defeated {
+  color: var(--transfer-text);
+  border-color: var(--transfer-border);
+}
+
+.player-balance {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  background: var(--balance-bg);
+  border: 1px solid var(--balance-border);
+  border-radius: 10px;
+}
+
+.player-balance-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.player-balance-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
+
+.player-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0;
+}
+
+.player-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.player-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.player-stat-value {
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* The Portfolio tile is a button styled exactly like its neighbour, plus hover/focus */
+.player-stat-button {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.player-stat-button:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.player-stat-button:hover .player-stat-label {
+  color: var(--text);
+}
+
+.player-stat-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   Left panel: property list (my, close by and other players' properties)
+   ========================================================================== */
+
+.player-properties {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.player-property {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.player-property:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.player-property:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.player-property-icon {
+  flex-shrink: 0;
+  color: var(--pin);
+}
+
+.player-property-address {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.player-property-worth {
+  flex-shrink: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--nearby-text);
+}
+
+.player-property-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.player-property:hover .player-property-chevron {
+  transform: translateX(2px);
+}
+
+/* ==========================================================================
+   Left panel: friends and opponents (one expandable row per player, with chat and "..." menu)
+   ========================================================================== */
+
+.other-players {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Card row: [avatar · name · chevron] toggle, then the chat and "..." icon buttons */
+.other-player-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px 4px 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.other-player-row:hover,
+.other-player.is-expanded > .other-player-row {
+  border-color: var(--border-strong);
+}
+
+.other-player-row:hover {
+  background: var(--bg-surface-hover);
+}
+
+.other-player-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 6px 4px 8px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.other-player-avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #ffffff;
+  border-radius: 50%;
+}
+
+.other-player-avatar-friend {
+  background: linear-gradient(135deg, var(--avatar-from), var(--avatar-to));
+}
+
+.other-player-avatar-opponent {
+  background: linear-gradient(135deg, var(--burn-bg), #9a3412);
+}
+
+.other-player-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.other-player-name {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.other-player-meta {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* The toggle's hit area covers the whole row, so the trailing chevron (and any empty space) expands it too.
+   The chat / "..." buttons sit above it. */
+.other-player-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+
+.other-player-row .icon-btn {
+  position: relative;
+  z-index: 1;
+}
+
+/* pointer-events: none so clicks always reach the toggle's row-wide hit area underneath. Without it,
+   the rotated (expanded) chevron paints above that area and swallows the click, so the row can't close. */
+.other-player-chevron {
+  flex-shrink: 0;
+  margin: 0 4px 0 2px;
+  pointer-events: none;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.other-player.is-expanded .other-player-chevron {
+  transform: rotate(90deg);
+}
+
+/* Indented under the player, with a guide line, so the property cards stay identical to the sections above */
+.other-player-body {
+  margin: 6px 0 4px 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.other-player-toggle:focus-visible,
+.icon-btn:focus-visible,
+.other-player-menu-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.other-player-menu-wrap {
+  position: relative;
+}
+
+.other-player-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 190px;
+  padding: 4px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  animation: modal-pop 0.12s ease-out;
+}
+
+.other-player-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.other-player-menu-item:hover {
+  background: var(--bg-surface-hover);
+}
+
+.other-player-menu-item-danger {
+  color: var(--transfer-text);
+}
+
+.other-player-menu-item-danger:hover {
+  background: var(--transfer-bg-hover);
+}
+
+/* "Call a sitdown" (bottom of the panel) and "Call a crew sitdown" (end of the Crew list) */
+.sitdown-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--chat-user-bg);
+  border: 1px solid var(--chat-user-bg);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sitdown-btn:hover {
+  background: var(--chat-user-bg-hover);
+}
+
+.sitdown-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sitdown-btn-crew {
+  margin-top: 8px;
+  color: var(--sell-text);
+  background: transparent;
+  border: 1px dashed var(--sell-border);
+}
+
+.sitdown-btn-crew:hover {
+  background: var(--sell-bg-hover);
+}
+
+/* ==========================================================================
+   Right panel: selected property (card, nearby notice, details, actions)
+   ========================================================================== */
+
+/* Card + "close by" box for the selected property, spaced like the rest of the panel */
+.panel-selected {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.property-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.property-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.property-card-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 8px;
+  box-sizing: border-box;
+  background: var(--bg-image);
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+
+.property-card-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--pin);
+}
+
+.property-card-address {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.panel-nearby {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--nearby-text);
+  background: var(--nearby-bg);
+  border: 1px solid var(--nearby-border);
+  border-radius: 8px;
+}
+
+.panel-nearby-discount {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  background: var(--nearby-badge);
+  border-radius: 999px;
+}
+
+/* Green ring around the whole right sidebar while a nearby property is shown. */
+.sidebar-right:has(.panel-nearby) {
+  box-shadow: inset 0 0 0 3px var(--nearby-ring);
+}
+
+.panel-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.panel-detail-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.panel-detail-row dt {
+  color: var(--text-muted);
+}
+
+.panel-detail-row dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.panel-detail-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.panel-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.panel-btn:hover {
+  background: var(--bg-surface-hover);
+}
+
+.panel-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Buy / Auction sit side by side above the actions */
+.panel-trade {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.panel-btn-buy {
+  color: #ffffff;
+  background: var(--buy-bg);
+  border-color: var(--buy-bg);
+}
+
+.panel-btn-buy:hover {
+  background: var(--buy-bg-hover);
+}
+
+.panel-btn-auction {
+  color: var(--auction-text);
+  background: var(--auction-bg);
+  border-color: var(--auction-border);
+}
+
+.panel-btn-auction:hover {
+  background: var(--auction-bg-hover);
+}
+
+.panel-btn-invest {
+  color: var(--invest-text);
+  background: var(--invest-bg);
+  border-color: var(--invest-bg);
+}
+
+.panel-btn-invest:hover {
+  background: var(--invest-bg-hover);
+}
+
+.panel-btn-sell {
+  color: var(--sell-text);
+  border-color: var(--sell-border);
+}
+
+.panel-btn-sell:hover {
+  background: var(--sell-bg-hover);
+}
+
+.panel-btn-burn {
+  color: #ffffff;
+  background: var(--burn-bg);
+  border-color: var(--burn-bg);
+}
+
+.panel-btn-burn:hover {
+  background: var(--burn-bg-hover);
+}
+
+.panel-btn-transfer {
+  color: var(--transfer-text);
+  border-color: var(--transfer-border);
+}
+
+.panel-btn-transfer:hover {
+  background: var(--transfer-bg-hover);
+}
+
+.panel-btn-priced {
+  justify-content: space-between;
+}
+
+.panel-btn-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-btn-price {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Modal: portalled to <body>, centred above everything (including the map)
+   ========================================================================== */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 7, 12, 0.7);
+  backdrop-filter: blur(3px);
+  animation: modal-fade 0.15s ease-out;
+}
+
+.modal-content {
+  position: relative;
+  width: min(760px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 24px;
+  color: var(--text);
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  animation: modal-pop 0.18s ease-out;
+}
+
+.modal-close-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 1.4rem;
+  line-height: 1;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.modal-close-btn:hover {
+  color: var(--text-strong);
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.modal-close-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@keyframes modal-fade {
+  from { opacity: 0; }
+}
+
+@keyframes modal-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+
+/* Full-screen variant (scoreboard): no box of its own, so the content sits directly on the
+   dimmed, blurred page that covers the whole screen. Clicking the blur around it still closes. */
+.modal-content-fullscreen {
+  align-self: flex-start;
+  width: min(1008px, 100%);
+  max-height: calc(100vh - 32px);
+  padding: 32px 24px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   Portfolio overview (modal body)
+   ========================================================================== */
+
+.portfolio {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.portfolio-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.portfolio-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.portfolio-allocation {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  align-items: center;
+  gap: 24px;
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.portfolio-donut {
+  position: relative;
+  width: 220px;
+  height: 220px;
+}
+
+.portfolio-donut svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.portfolio-slice {
+  fill: none;
+  stroke-width: 26;
+  cursor: pointer;
+  pointer-events: stroke;
+  transition: opacity 0.15s ease;
+}
+
+.portfolio-donut-center {
+  position: absolute;
+  inset: 50px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.portfolio-donut-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.portfolio-donut-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
+
+.portfolio-donut-share {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.portfolio-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portfolio-legend-row {
+  display: grid;
+  grid-template-columns: 12px 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  font-size: 0.85rem;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.portfolio-legend-row.is-active {
+  background: var(--bg-surface-hover);
+}
+
+.portfolio-legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.portfolio-legend-share {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
+
+.portfolio-legend-amount {
+  min-width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.portfolio-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: -4px 0 0;
+}
+
+.portfolio-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.portfolio-kpi dt {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.portfolio-kpi dd {
+  margin: 0;
+}
+
+.portfolio-kpi-value {
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
+
+.portfolio-kpi-hint {
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: var(--text-muted);
+}
+
+.portfolio-footnote {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .portfolio-allocation {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .portfolio-legend {
+    width: 100%;
+  }
+
+  .portfolio-kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ==========================================================================
+   Scoreboard (full-screen modal body)
+   ========================================================================== */
+
+/* Centred, readable column inside the full-screen modal */
+.scoreboard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.scoreboard-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.scoreboard-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.scoreboard-scroll {
+  overflow-x: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.scoreboard-title svg {
+  color: var(--auction-text);
+}
+
+.scoreboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.scoreboard-table th,
+.scoreboard-table td {
+  padding: 9px 8px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.scoreboard-table thead th {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.scoreboard-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.scoreboard-table tbody tr:last-child th,
+.scoreboard-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.scoreboard-table tbody tr.is-me {
+  background: var(--nearby-bg);
+}
+
+.scoreboard-rank {
+  width: 2ch;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.scoreboard-rank.is-first {
+  color: var(--auction-text);
+}
+
+.scoreboard-name {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.scoreboard-you {
+  margin-left: 8px;
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--nearby-text);
+  border: 1px solid var(--nearby-border);
+  border-radius: 999px;
+}
+
+.scoreboard-net {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+/* ==========================================================================
+   Sitdown invite and transfer ownership: floating, draggable windows (like the chat box), top-centre over the map
+   ========================================================================== */
+
+/* Places the window top-centre over the map (top-anchored so minimizing keeps the header where it is);
+   only the window itself takes clicks, so the map stays usable. */
+.sitdown-invite-dock,
+.transfer-dock {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 56px 16px 16px;
+  pointer-events: none;
+}
+
+.sitdown-invite-dock[hidden] {
+  display: none;
+}
+
+.invite {
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.invite-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.invite-header:active {
+  cursor: grabbing;
+}
+
+.invite-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.invite-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+}
+
+.invite-subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invite-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.invite-row:hover {
+  background: var(--bg-surface-hover);
+}
+
+.invite-row:has(.invite-checkbox:checked) {
+  border-color: var(--sell-border);
+}
+
+/* Transfer window: the property's address in the subtitle */
+.transfer-address {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* "Invite all" sits above the players, set apart with a dashed outline */
+.invite-row-all {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+.invite-checkbox {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--chat-user-bg);
+  cursor: pointer;
+}
+
+.invite-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.invite-meta {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* "At least 2 required for a sitdown": muted until one player is ticked, then amber */
+.invite-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.invite-hint.is-warning {
+  color: var(--auction-text);
+}
+
+.invite-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.invite-btn {
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.invite-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+.invite-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.invite-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.invite-btn-primary {
+  color: #ffffff;
+  background: var(--chat-user-bg);
+  border-color: var(--chat-user-bg);
+}
+
+.invite-btn-primary:hover:not(:disabled) {
+  background: var(--chat-user-bg-hover);
+}
+
+.invite-header:last-child {
+  border-bottom: none;
+}
+
+/* ==========================================================================
+   Chat box
+   ========================================================================== */
+
+.chatbox {
+  display: flex;
+  flex-direction: column;
+  width: 350px;
+  max-width: 100%;
+  height: 450px;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.chatbox-log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.chatbox-msg {
+  max-width: 75%;
+  padding: 9px 13px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  border-radius: 14px;
+}
+
+.chatbox-msg-user {
+  align-self: flex-end;
+  color: #ffffff;
+  background: var(--chat-user-bg);
+  border-bottom-right-radius: 4px;
+}
+
+.chatbox-msg-bot {
+  align-self: flex-start;
+  color: var(--text);
+  background: var(--bg-surface-hover);
+  border-bottom-left-radius: 4px;
+}
+
+.chatbox-input-area {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+}
+
+.chatbox-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--text);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.chatbox-input::placeholder {
+  color: var(--text-muted);
+}
+
+.chatbox-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.chatbox-send {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--chat-user-bg);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.chatbox-send:hover:not(:disabled) {
+  background: var(--chat-user-bg-hover);
+}
+
+.chatbox-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chatbox-send:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.chatbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.chatbox-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Floating per-player chat windows over the map, clear of the Esri attribution bar.
+   App.tsx sets --chat-col (0 or 1: side by side) and --chat-row (each further row steps up and right). */
+.chat-dock {
+  position: absolute;
+  bottom: calc(32px + var(--chat-row, 0) * 28px);
+  left: calc(16px + var(--chat-col, 0) * 362px + var(--chat-row, 0) * 28px);
+  z-index: 10;
+  max-width: calc(100% - 32px);
+}
+
+.chatbox-header-draggable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.chatbox-header-draggable:active {
+  cursor: grabbing;
+}
+
+/* Minimized: just the header bar (the window keeps its bottom edge, so the bar drops to where the window ended) */
+.chatbox.is-minimized {
+  height: auto;
+}
+
+.chatbox.is-minimized .chatbox-header {
+  border-bottom: none;
+}
+
+/* Sitdown group chat: who said each reply, and the "Salute" button that ends the sitdown */
+.chatbox-sender {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--sell-text);
+}
+
+.salute-btn {
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--auction-text);
+  background: var(--auction-bg);
+  border: 1px solid var(--auction-border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.salute-btn:hover {
+  background: var(--auction-bg-hover);
+}
+
+.salute-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Auction window (reuses the chat box frame): gavel in the title, current-bid bar, and the Pass button */
+.auction-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.auction-title svg {
+  flex-shrink: 0;
+  color: var(--auction-text);
+}
+
+.auction-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 14px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: var(--auction-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.auction-status-value {
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--auction-text);
+}
+
+.auction-pass {
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.auction-pass:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+.auction-pass:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.auction-pass:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

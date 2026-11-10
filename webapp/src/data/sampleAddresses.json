@@ -1,0 +1,869 @@
+[
+  {
+    "id": 1,
+    "address": "0",
+    "source": "chicago_311",
+    "category": "empty-or-unparseable",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "0",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": null
+    },
+    "location": null
+  },
+  {
+    "id": 2,
+    "address": "3 Gladstone St, East Boston, MA 2128-2612",
+    "source": "usda_snap_retailers",
+    "category": "malformed",
+    "categoryNote": "ZIP is missing its leading zero",
+    "parsed": {
+      "line1": "3 Gladstone St, East Boston",
+      "line2": null,
+      "city": "MA 2128-2612",
+      "state": null,
+      "zip": null
+    },
+    "location": {
+      "latitude": 42.389118371211,
+      "longitude": -70.999590580263
+    }
+  },
+  {
+    "id": 3,
+    "address": "215 First St, Cambridge, MA 2142",
+    "source": "sf_registered_businesses",
+    "category": "malformed",
+    "categoryNote": "ZIP is missing its leading zero",
+    "parsed": {
+      "line1": "215 First St, Cambridge",
+      "line2": null,
+      "city": "MA 2142",
+      "state": null,
+      "zip": null
+    },
+    "location": {
+      "latitude": 42.364186353729,
+      "longitude": -71.07855702458
+    }
+  },
+  {
+    "id": 4,
+    "address": "PO BOX 326, VIEGUES, PR 00765",
+    "source": "cms_nppes_npi_registry",
+    "category": "po-box",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "PO BOX 326",
+      "line2": null,
+      "city": "VIEGUES",
+      "state": "PR",
+      "zip": "00765"
+    },
+    "location": null
+  },
+  {
+    "id": 5,
+    "address": "PO BOX 23155, LANSING, MI 48909-3155",
+    "source": "irs_exempt_org_master_file",
+    "category": "po-box",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "PO BOX 23155",
+      "line2": null,
+      "city": "LANSING",
+      "state": "MI",
+      "zip": "48909-3155"
+    },
+    "location": null
+  },
+  {
+    "id": 6,
+    "address": "I-20 & HWY 349 IN MIDLAND GO S 16.2 MI, W ON COUNTY RD 270 2.3 MI, N 0.85 MI, L 0.35 MI, N 0.2 MI., I-20 & HWY 349 IN MIDLAND GO S 16.2 MI, W ON COUNTY RD 270 2.3 MI, N 0.85 MI, L 0.35 MI, N 0.2 MI., MIDLAND, TX 79706",
+    "source": "epa_facility_registry_service",
+    "category": "intersection-or-landmark",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "I-20 & HWY 349 IN MIDLAND GO S 16.2 MI, W ON COUNTY RD 270 2.3 MI, N 0.85 MI, L 0.35 MI, N 0.2 MI., I-20 & HWY 349 IN MIDLAND GO S 16.2 MI, W ON COUNTY RD 270 2.3 MI, N 0.85 MI, L 0.35 MI, N 0.2 MI., MIDLAND, TX 79706",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": null
+    },
+    "location": null
+  },
+  {
+    "id": 7,
+    "address": "KY 1379, HENDERSON, KY 42420",
+    "source": "epa_facility_registry_service",
+    "category": "intersection-or-landmark",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "KY 1379",
+      "line2": null,
+      "city": "HENDERSON",
+      "state": "KY",
+      "zip": "42420"
+    },
+    "location": null
+  },
+  {
+    "id": 8,
+    "address": "NW OF INTER RONALD REAGAN AVE AND POINT VISTA ST, HICKORY CREEK, TX 75065",
+    "source": "epa_facility_registry_service",
+    "category": "intersection-or-landmark",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "NW OF INTER RONALD REAGAN AVE AND POINT VISTA ST",
+      "line2": null,
+      "city": "HICKORY CREEK",
+      "state": "TX",
+      "zip": "75065"
+    },
+    "location": null
+  },
+  {
+    "id": 9,
+    "address": "10116 S TORRENCE AVE",
+    "source": "chicago_311",
+    "category": "street-only",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "10116 S TORRENCE AVE",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": null
+    },
+    "location": null
+  },
+  {
+    "id": 10,
+    "address": "10432 S CHRISTIANA AVE",
+    "source": "chicago_311",
+    "category": "street-only",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "10432 S CHRISTIANA AVE",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": null
+    },
+    "location": null
+  },
+  {
+    "id": 11,
+    "address": "2100 roswell rd., suite 200c pbm 214",
+    "source": "datamade_usaddress_training",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "2100 roswell rd.",
+      "line2": null,
+      "city": "suite 200c pbm 214",
+      "state": null,
+      "zip": null
+    },
+    "location": null
+  },
+  {
+    "id": 12,
+    "address": "12123 W VENTURA BLVD, 91604",
+    "source": "la_311",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "12123 W VENTURA BLVD",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": "91604"
+    },
+    "location": {
+      "latitude": 34.143554127615,
+      "longitude": -118.3960225376
+    }
+  },
+  {
+    "id": 13,
+    "address": "1424 W OLYMPIC BLVD, 90015",
+    "source": "la_311",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "1424 W OLYMPIC BLVD",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": "90015"
+    },
+    "location": {
+      "latitude": 34.047912912314,
+      "longitude": -118.271506219759
+    }
+  },
+  {
+    "id": 14,
+    "address": "920 S MATEO ST, 90021",
+    "source": "la_311",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "920 S MATEO ST",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": "90021"
+    },
+    "location": {
+      "latitude": 34.032327778094,
+      "longitude": -118.232180594847
+    }
+  },
+  {
+    "id": 15,
+    "address": "9037 S HALLDALE AVE, 90047",
+    "source": "la_311",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "9037 S HALLDALE AVE",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": "90047"
+    },
+    "location": {
+      "latitude": 33.954965490882,
+      "longitude": -118.302520890141
+    }
+  },
+  {
+    "id": 16,
+    "address": "174-11 67 AVENUE, FRESH MEADOWS, 11365",
+    "source": "nyc_311",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "174-11 67 AVENUE",
+      "line2": null,
+      "city": "FRESH MEADOWS",
+      "state": null,
+      "zip": "11365"
+    },
+    "location": {
+      "latitude": 40.734637566564,
+      "longitude": -73.795559415791
+    }
+  },
+  {
+    "id": 17,
+    "address": "11419 W KILLION ST, 91601",
+    "source": "la_311",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "11419 W KILLION ST",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": "91601"
+    },
+    "location": {
+      "latitude": 34.171345706098,
+      "longitude": -118.379998315168
+    }
+  },
+  {
+    "id": 18,
+    "address": "864 N TEAKWOOD ROAD, 90049",
+    "source": "la_311",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "864 N TEAKWOOD ROAD",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": "90049"
+    },
+    "location": {
+      "latitude": 34.073964476584,
+      "longitude": -118.493046233253
+    }
+  },
+  {
+    "id": 19,
+    "address": "201 E 101ST ST, 90003",
+    "source": "la_311",
+    "category": "missing-locality",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "201 E 101ST ST",
+      "line2": null,
+      "city": null,
+      "state": null,
+      "zip": "90003"
+    },
+    "location": {
+      "latitude": 33.944728542196,
+      "longitude": -118.271627228373
+    }
+  },
+  {
+    "id": 20,
+    "address": "4768 Euclid Rd Ste 104, Virginia Beach, VA 23462-3810",
+    "source": "sba_ppp_loan_borrowers",
+    "category": "unit-or-suite",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "4768 Euclid Rd",
+      "line2": "Ste 104",
+      "city": "Virginia Beach",
+      "state": "VA",
+      "zip": "23462-3810"
+    },
+    "location": {
+      "latitude": 36.834786548126,
+      "longitude": -76.142095309173
+    }
+  },
+  {
+    "id": 21,
+    "address": "12091 La 70, Ste B, Convent, LA 70723",
+    "source": "usda_snap_retailers",
+    "category": "unit-or-suite",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "12091 La 70",
+      "line2": "Ste B",
+      "city": "Convent",
+      "state": "LA",
+      "zip": "70723"
+    },
+    "location": null
+  },
+  {
+    "id": 22,
+    "address": "8255 Craig St, Ste 120, Indianapolis, IN 46250-4583",
+    "source": "usda_snap_retailers",
+    "category": "unit-or-suite",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "8255 Craig St",
+      "line2": "Ste 120",
+      "city": "Indianapolis",
+      "state": "IN",
+      "zip": "46250-4583"
+    },
+    "location": {
+      "latitude": 39.906885245181,
+      "longitude": -86.052832129515
+    }
+  },
+  {
+    "id": 23,
+    "address": "509 Roosevelt Blvd D106, Falls Church, VA 22044",
+    "source": "sba_ppp_loan_borrowers",
+    "category": "unit-or-suite",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "509 Roosevelt Blvd D106",
+      "line2": null,
+      "city": "Falls Church",
+      "state": "VA",
+      "zip": "22044"
+    },
+    "location": {
+      "latitude": 38.876490712981,
+      "longitude": -77.153333525063
+    }
+  },
+  {
+    "id": 24,
+    "address": "300 Linden St Apt 4, San Francisco, CA 94102",
+    "source": "sf_registered_businesses",
+    "category": "unit-or-suite",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "300 Linden St",
+      "line2": "Apt 4",
+      "city": "San Francisco",
+      "state": "CA",
+      "zip": "94102"
+    },
+    "location": {
+      "latitude": 37.776463471382,
+      "longitude": -122.422966057929
+    }
+  },
+  {
+    "id": 25,
+    "address": "2929 COVINGTON CT UNIT 201, LANSING, MI 489124940",
+    "source": "cms_nppes_npi_registry",
+    "category": "unit-or-suite",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "2929 COVINGTON CT",
+      "line2": "UNIT 201",
+      "city": "LANSING",
+      "state": "MI",
+      "zip": "489124940"
+    },
+    "location": {
+      "latitude": 42.744469379519,
+      "longitude": -84.510724836259
+    }
+  },
+  {
+    "id": 26,
+    "address": "1608 W SHERWIN AVE 4TH 411, CHICAGO, IL 60626",
+    "source": "chicago_business_licenses",
+    "category": "unit-or-suite",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "1608 W SHERWIN AVE 4TH 411",
+      "line2": null,
+      "city": "CHICAGO",
+      "state": "IL",
+      "zip": "60626"
+    },
+    "location": {
+      "latitude": 42.014981246439,
+      "longitude": -87.6705187578
+    }
+  },
+  {
+    "id": 27,
+    "address": "24321 COUNTY ROAD 96, DAVIS, CA 956169532",
+    "source": "cms_nppes_npi_registry",
+    "category": "highway-or-route",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "24321 COUNTY ROAD 96",
+      "line2": null,
+      "city": "DAVIS",
+      "state": "CA",
+      "zip": "956169532"
+    },
+    "location": {
+      "latitude": 38.589502542839,
+      "longitude": -121.840035456175
+    }
+  },
+  {
+    "id": 28,
+    "address": "6886 US Highway 129, Live Oak, FL 32060-7495",
+    "source": "usda_snap_retailers",
+    "category": "highway-or-route",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "6886 US Highway 129",
+      "line2": null,
+      "city": "Live Oak",
+      "state": "FL",
+      "zip": "32060-7495"
+    },
+    "location": {
+      "latitude": 30.326505618283,
+      "longitude": -82.965420829542
+    }
+  },
+  {
+    "id": 29,
+    "address": "3514-22 N HALSTED ST, CHICAGO, IL 60657",
+    "source": "chicago_business_licenses",
+    "category": "hyphenated-house-number",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "3514-22 N HALSTED ST",
+      "line2": null,
+      "city": "CHICAGO",
+      "state": "IL",
+      "zip": "60657"
+    },
+    "location": {
+      "latitude": 41.945914260659,
+      "longitude": -87.649519993992
+    }
+  },
+  {
+    "id": 30,
+    "address": "10754 S HOXIE, Chicago, Illinois 60617",
+    "source": "chicago_311",
+    "category": "full-state-name",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "10754 S HOXIE",
+      "line2": null,
+      "city": "Chicago",
+      "state": "Illinois",
+      "zip": "60617"
+    },
+    "location": {
+      "latitude": 41.699971256776,
+      "longitude": -87.560846073119
+    }
+  },
+  {
+    "id": 31,
+    "address": "110 E 95TH ST, Chicago, Illinois 60619",
+    "source": "chicago_311",
+    "category": "full-state-name",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "110 E 95TH ST",
+      "line2": null,
+      "city": "Chicago",
+      "state": "Illinois",
+      "zip": "60619"
+    },
+    "location": {
+      "latitude": 41.721842774623,
+      "longitude": -87.62036593717
+    }
+  },
+  {
+    "id": 32,
+    "address": "1005 E 32nd St, Austin, TX 787052713",
+    "source": "cms_nppes_npi_registry",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "1005 E 32nd St",
+      "line2": null,
+      "city": "Austin",
+      "state": "TX",
+      "zip": "787052713"
+    },
+    "location": {
+      "latitude": 30.289777952598,
+      "longitude": -97.724595567668
+    }
+  },
+  {
+    "id": 33,
+    "address": "9306 South Whitt Drive, Manassas Park, VA 20111-2466",
+    "source": "sba_ppp_loan_borrowers",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "9306 South Whitt Drive",
+      "line2": null,
+      "city": "Manassas Park",
+      "state": "VA",
+      "zip": "20111-2466"
+    },
+    "location": {
+      "latitude": 38.756232082022,
+      "longitude": -77.428415261196
+    }
+  },
+  {
+    "id": 34,
+    "address": "6758 Winchester Rd, Memphis, TN 38115-4408",
+    "source": "usda_snap_retailers",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "6758 Winchester Rd",
+      "line2": null,
+      "city": "Memphis",
+      "state": "TN",
+      "zip": "38115-4408"
+    },
+    "location": {
+      "latitude": 35.049463399039,
+      "longitude": -89.839194804396
+    }
+  },
+  {
+    "id": 35,
+    "address": "435 UNIVERSITY AVE E, SAINT PAUL, MN 551304437",
+    "source": "cms_nppes_npi_registry",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "435 UNIVERSITY AVE E",
+      "line2": null,
+      "city": "SAINT PAUL",
+      "state": "MN",
+      "zip": "551304437"
+    },
+    "location": {
+      "latitude": 44.957890405262,
+      "longitude": -93.086020637075
+    }
+  },
+  {
+    "id": 36,
+    "address": "6470 SHELBY ST, INDIANAPOLIS, IN 46227-4886",
+    "source": "irs_exempt_org_master_file",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "6470 SHELBY ST",
+      "line2": null,
+      "city": "INDIANAPOLIS",
+      "state": "IN",
+      "zip": "46227-4886"
+    },
+    "location": {
+      "latitude": 39.672550217858,
+      "longitude": -86.139524394027
+    }
+  },
+  {
+    "id": 37,
+    "address": "120 Dill Road, SUFFOLK, VA 23434-4872",
+    "source": "sba_ppp_loan_borrowers",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "120 Dill Road",
+      "line2": null,
+      "city": "SUFFOLK",
+      "state": "VA",
+      "zip": "23434-4872"
+    },
+    "location": {
+      "latitude": 36.715966755706,
+      "longitude": -76.582828204174
+    }
+  },
+  {
+    "id": 38,
+    "address": "110 N Coastal Hwy, Port Wentworth, GA 31407-1110",
+    "source": "usda_snap_retailers",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "110 N Coastal Hwy",
+      "line2": null,
+      "city": "Port Wentworth",
+      "state": "GA",
+      "zip": "31407-1110"
+    },
+    "location": {
+      "latitude": 32.157372493135,
+      "longitude": -81.165189506172
+    }
+  },
+  {
+    "id": 39,
+    "address": "2115 HOMESTEAD RD, CHAPEL HILL, NC 27516-9079",
+    "source": "irs_exempt_org_master_file",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "2115 HOMESTEAD RD",
+      "line2": null,
+      "city": "CHAPEL HILL",
+      "state": "NC",
+      "zip": "27516-9079"
+    },
+    "location": {
+      "latitude": 35.95174543211,
+      "longitude": -79.071580461339
+    }
+  },
+  {
+    "id": 40,
+    "address": "1221 TRUXTON ST, GRETNA, LA 700533631",
+    "source": "cms_nppes_npi_registry",
+    "category": "zip-plus-4",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "1221 TRUXTON ST",
+      "line2": null,
+      "city": "GRETNA",
+      "state": "LA",
+      "zip": "700533631"
+    },
+    "location": {
+      "latitude": 29.916908512825,
+      "longitude": -90.044273805509
+    }
+  },
+  {
+    "id": 41,
+    "address": "1285 JAMESTOWN AVE, SAN FRANCISCO, CA 94124",
+    "source": "sf_311",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "1285 JAMESTOWN AVE",
+      "line2": null,
+      "city": "SAN FRANCISCO",
+      "state": "CA",
+      "zip": "94124"
+    },
+    "location": {
+      "latitude": 37.720974594773,
+      "longitude": -122.398096891084
+    }
+  },
+  {
+    "id": 42,
+    "address": "1813 15TH ST, SAN FRANCISCO, CA, 94103",
+    "source": "sf_311",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "1813 15TH ST",
+      "line2": null,
+      "city": "SAN FRANCISCO",
+      "state": "CA",
+      "zip": "94103"
+    },
+    "location": {
+      "latitude": 37.766330204513,
+      "longitude": -122.424555650642
+    }
+  },
+  {
+    "id": 43,
+    "address": "1909 Linwood Ave, Ann Arbor, MI 48103",
+    "source": "sf_registered_businesses",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "1909 Linwood Ave",
+      "line2": null,
+      "city": "Ann Arbor",
+      "state": "MI",
+      "zip": "48103"
+    },
+    "location": {
+      "latitude": 42.284168094659,
+      "longitude": -83.770992496797
+    }
+  },
+  {
+    "id": 44,
+    "address": "4208 S ARCHER AVE, CHICAGO, IL 60632",
+    "source": "chicago_business_licenses",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "4208 S ARCHER AVE",
+      "line2": null,
+      "city": "CHICAGO",
+      "state": "IL",
+      "zip": "60632"
+    },
+    "location": {
+      "latitude": 41.816938601178,
+      "longitude": -87.699721432195
+    }
+  },
+  {
+    "id": 45,
+    "address": "12704 Crimson Court, HENRICO, VA 23233",
+    "source": "sba_ppp_loan_borrowers",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "12704 Crimson Court",
+      "line2": null,
+      "city": "HENRICO",
+      "state": "VA",
+      "zip": "23233"
+    },
+    "location": {
+      "latitude": 37.642190982204,
+      "longitude": -77.642662967678
+    }
+  },
+  {
+    "id": 46,
+    "address": "3128 N LINCOLN AVE, CHICAGO, IL 60657",
+    "source": "chicago_business_licenses",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "3128 N LINCOLN AVE",
+      "line2": null,
+      "city": "CHICAGO",
+      "state": "IL",
+      "zip": "60657"
+    },
+    "location": {
+      "latitude": 41.938379667115,
+      "longitude": -87.666972881564
+    }
+  },
+  {
+    "id": 47,
+    "address": "4559 S WASHTENAW AVE, CHICAGO, IL 60632",
+    "source": "chicago_business_licenses",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "4559 S WASHTENAW AVE",
+      "line2": null,
+      "city": "CHICAGO",
+      "state": "IL",
+      "zip": "60632"
+    },
+    "location": {
+      "latitude": 41.810875599006,
+      "longitude": -87.691761927174
+    }
+  },
+  {
+    "id": 48,
+    "address": "18960 Ventura Blvd, Tarzana, CA 91356",
+    "source": "sf_registered_businesses",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "18960 Ventura Blvd",
+      "line2": null,
+      "city": "Tarzana",
+      "state": "CA",
+      "zip": "91356"
+    },
+    "location": {
+      "latitude": 34.172418406344,
+      "longitude": -118.546722216272
+    }
+  },
+  {
+    "id": 49,
+    "address": "1086 ALABAMA ST, SAN FRANCISCO, CA 94110",
+    "source": "sf_311",
+    "category": "simple-one-line",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "1086 ALABAMA ST",
+      "line2": null,
+      "city": "SAN FRANCISCO",
+      "state": "CA",
+      "zip": "94110"
+    },
+    "location": {
+      "latitude": 37.754521860884,
+      "longitude": -122.411215098931
+    }
+  },
+  {
+    "id": 50,
+    "address": "10858 W TANKFARM RD, Chicago, IL",
+    "source": "chicago_311",
+    "category": "other",
+    "categoryNote": null,
+    "parsed": {
+      "line1": "10858 W TANKFARM RD",
+      "line2": null,
+      "city": "Chicago",
+      "state": "IL",
+      "zip": null
+    },
+    "location": null
+  }
+]

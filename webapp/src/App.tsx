@@ -1,0 +1,325 @@
+import "@arcgis/core/assets/esri/themes/dark/main.css";
+import "./index.css";
+import MapView from "@arcgis/core/views/MapView";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import Graphic from "@arcgis/core/Graphic";
+import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer";
+import ArcGISMap from "@arcgis/core/Map";
+import { ChevronLeft, ChevronRight, LocateFixed, LogOut, Trophy } from "lucide-react";
+import ElapsedTime from "./components/elapsedTime";
+import LeftSidePanel from "./components/leftSidePanel";
+import RightSidePanel from "./components/rightSidePanel";
+import ChatBox from "./components/ui/chatbox";
+import Invite, { type SitdownRequest } from "./components/ui/invite";
+import GroupChatBox from "./components/ui/groupchatbox";
+import AuctionBox from "./components/ui/auctionbox";
+import Transfer from "./components/ui/transfer";
+import Scoreboard from "./components/ui/scoreboard";
+import Modal from "./components/ui/modal";
+import {CATEGORY_LABELS, sampleAddresses, selectTen, type SampleAddress} from "./data/sampleAddresses";
+import Point from "@arcgis/core/geometry/Point";
+import SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";
+import { loadProperties, type Property } from "./entities/property/property";
+import {defaultPlayer, loadOtherPlayers, type Player, PLAYER_STATUS} from "./entities/player/player";
+
+const properties = loadProperties();
+const otherPlayers = loadOtherPlayers();
+
+const markerSymbol = new SimpleMarkerSymbol({ color: "#c62828", size: 10, outline: { color: "white", width: 1.5 } });
+const selectedSymbol = new SimpleMarkerSymbol({ color: "#0b57d0", size: 16, outline: { color: "white", width: 2 } });
+
+export function App() {
+  const mapRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<MapView | null>(null);
+  const graphicsRef = useRef(new Map<number, Graphic>());
+  const itemRefs = useRef(new Map<number, HTMLButtonElement>());
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [player, setPlayer] = useState(defaultPlayer);
+  // One floating window per player. Closed windows stay mounted (hidden) so each keeps its
+  // message history and dragged position. `slot` picks the starting spot; `z` is the stacking order.
+  const [chats, setChats] = useState<{ name: string; open: boolean; slot: number; z: number }[]>([]);
+  const zCounter = useRef(0);
+
+  // Group chats for sitdowns that have begun; removed when the sitdown ends (Salute).
+  const [sitdowns, setSitdowns] = useState<{ id: string; members: Player[]; slot: number; z: number }[]>([]);
+
+  // One auction window per property, like chats: kept mounted (hidden) when closed so its bids survive.
+  const [auctions, setAuctions] = useState<{ property: Property; open: boolean; slot: number; z: number }[]>([]);
+
+  // Chats, sitdown group chats and auctions share the docked starting spots: take the first one no open window uses.
+  const firstFreeSlot = () => {
+    const used = new Set([...chats.filter((c) => c.open), ...sitdowns, ...auctions.filter((a) => a.open)].map((w) => w.slot));
+    let slot = 0;
+    while (used.has(slot)) slot++;
+    return slot;
+  };
+
+  const openChat = (name: string) => {
+    const z = ++zCounter.current;
+    const slot = firstFreeSlot();
+    setChats((prev) =>
+      prev.some((c) => c.name === name)
+        ? prev.map((c) => (c.name === name ? { ...c, open: true, z } : c))
+        : [...prev, { name, open: true, slot, z }],
+    );
+  };
+  const closeChat = (name: string) =>
+    setChats((prev) => prev.map((c) => (c.name === name ? { ...c, open: false } : c)));
+  const bringChatToFront = (name: string) => {
+    const z = ++zCounter.current;
+    setChats((prev) => prev.map((c) => (c.name === name ? { ...c, z } : c)));
+  };
+
+  // Sitdown invite windows work the same way as chats: floating, one per sitdown type, kept mounted when closed.
+  const [sitdownInvites, setSitdownInvites] = useState<(SitdownRequest & { open: boolean; z: number })[]>([]);
+  const callSitdown = (sitdown: SitdownRequest) => {
+    const z = ++zCounter.current;
+    setSitdownInvites((prev) =>
+      prev.some((s) => s.id === sitdown.id)
+        ? prev.map((s) => (s.id === sitdown.id ? { ...s, open: true, z } : s))
+        : [...prev, { ...sitdown, open: true, z }],
+    );
+  };
+  const closeSitdownInvite = (id: SitdownRequest["id"]) =>
+    setSitdownInvites((prev) => prev.map((s) => (s.id === id ? { ...s, open: false } : s)));
+  const bringSitdownInviteToFront = (id: SitdownRequest["id"]) => {
+    const z = ++zCounter.current;
+    setSitdownInvites((prev) => prev.map((s) => (s.id === id ? { ...s, z } : s)));
+  };
+
+  // "Begin" in an invite: close the invite and open a group chat with the ticked players.
+  const beginSitdown = (inviteId: SitdownRequest["id"], members: Player[]) => {
+    closeSitdownInvite(inviteId);
+    const z = ++zCounter.current;
+    const slot = firstFreeSlot();
+    setSitdowns((prev) => [...prev, { id: crypto.randomUUID(), members, slot, z }]);
+  };
+  const endSitdown = (id: string) => setSitdowns((prev) => prev.filter((s) => s.id !== id));
+  const bringSitdownToFront = (id: string) => {
+    const z = ++zCounter.current;
+    setSitdowns((prev) => prev.map((s) => (s.id === id ? { ...s, z } : s)));
+  };
+
+  const openAuction = (property: Property) => {
+    const z = ++zCounter.current;
+    const slot = firstFreeSlot();
+    setAuctions((prev) =>
+      prev.some((a) => a.property.id === property.id)
+        ? prev.map((a) => (a.property.id === property.id ? { ...a, open: true, z } : a))
+        : [...prev, { property, open: true, slot, z }],
+    );
+  };
+  const closeAuction = (id: number) =>
+    setAuctions((prev) => prev.map((a) => (a.property.id === id ? { ...a, open: false } : a)));
+  const bringAuctionToFront = (id: number) => {
+    const z = ++zCounter.current;
+    setAuctions((prev) => prev.map((a) => (a.property.id === id ? { ...a, z } : a)));
+  };
+
+  // Transfer-ownership window (dummy UI): one at a time, for the property it was opened from.
+  const [transfer, setTransfer] = useState<{ property: Property; z: number } | null>(null);
+  const openTransfer = (property: Property) => setTransfer({ property, z: ++zCounter.current });
+  const bringTransferToFront = () => setTransfer((t) => (t ? { ...t, z: ++zCounter.current } : t));
+
+  // Scoreboard is a full-screen modal (covers everything), opened from the header.
+  const [scoreboardOpen, setScoreboardOpen] = useState(false);
+
+  // All floating windows share one stacking order. zIndex uses each window's rank (not the raw
+  // counter) so floating windows always stay below modals.
+  const allWindowZ = [...chats, ...sitdownInvites, ...sitdowns, ...auctions, ...(transfer ? [transfer] : [])].map((w) => w.z);
+  const stackIndex = (z: number) => 10 + allWindowZ.filter((other) => other < z).length;
+
+  // e.g. "Malformed · ZIP is missing its leading zero": the category alone doesn't say
+// what's wrong, and the street itself usually looks fine.
+function categoryLabel(a: SampleAddress) {
+  const label = CATEGORY_LABELS[a.category] ?? a.category;
+  return a.categoryNote ? `${label} · ${a.categoryNote}` : label;
+}
+    useEffect(() => {
+    if (!mapRef.current) return;
+    let view: MapView | undefined;
+    // React StrictMode (dev only) mounts, unmounts, then remounts. Creating the view on the
+    // next tick lets that throwaway first mount cancel the timer before any MapView exists,
+    // so no basemap load gets aborted ("Failed to load basemap ... AbortError").
+    const timer = setTimeout(() => {
+      const layer = new GraphicsLayer();
+      const mapView = new MapView({
+        container: mapRef.current!,
+        map: new ArcGISMap({ basemap: "dark-gray-vector", layers: [layer] }),
+        //center: [-118.2437, 34.0522],
+        zoom: 5
+      });
+      view = mapView;
+      viewRef.current = mapView;
+      const graphics = sampleAddresses.flatMap((a) =>
+        a.location
+          ? [
+              new Graphic({
+                geometry: new Point(a.location),
+                symbol: markerSymbol,
+                attributes: { id: a.id },
+                // popupTemplate: { title: a.address, content: categoryLabel(a) },
+              }),
+            ]
+          : [],
+      );
+    for (const graphic of graphics) graphicsRef.current.set(graphic.attributes.id, graphic);
+    layer.addMany(graphics);
+    mapView.when(() => mapView.goTo(graphics)).catch(() => {});
+
+      // Clicking a point selects its row too, so the list and map never disagree.
+      mapView.on("click", async (event) => {
+        const { results } = await mapView.hitTest(event, { include: [layer] });
+        const hit = results.find((r) => r.type === "graphic");
+        if (hit?.type !== "graphic") return;
+        const id: number = hit.graphic.attributes.id;
+        setSelectedId(id);
+        itemRefs.current.get(id)?.scrollIntoView({ block: "nearest" });
+      });
+    });
+    return () => {
+      clearTimeout(timer);
+      if (view) {
+        view.destroy();
+      }
+      // view.destroy();
+      viewRef.current = null;
+      graphicsRef.current.clear();
+    };
+  }, []);
+
+  const selectedProperty: Property | null = properties.find((p) => p.rawObj.id === selectedId) ?? null;
+
+  // Undo any rotation, pan or zoom: north-up again, framed around every marker.
+  const recenter = () => {
+    viewRef.current
+      ?.goTo({ target: [...graphicsRef.current.values()], rotation: 0 })
+      .catch(() => {});
+  };
+
+
+  return (
+    <div className="main-page">
+      <Modal isOpen={scoreboardOpen} onClose={() => setScoreboardOpen(false)} className="modal-content-fullscreen">
+        <Scoreboard players={[player, ...otherPlayers]} me={player.name} />
+      </Modal>
+      <header className="site-header">
+        <div>
+          <h1 className="site-title">The DiGiornos</h1>
+          <p className="site-tagline">Browse properties up for auction on the map</p>
+        </div>
+        {/* Game controls (UI only for now: the status is static and Leave game isn't wired up yet) */}
+        <div className="site-actions">
+          <span className="site-status" role="status">
+            <span className="site-status-dot" aria-hidden="true" /> In progress
+          </span>
+          <ElapsedTime />
+          <button type="button" className="site-btn" onClick={() => setScoreboardOpen(true)} aria-haspopup="dialog">
+            <Trophy size={15} aria-hidden="true" /> Scoreboard
+          </button>
+          <button type="button" className="site-btn site-btn-leave">
+            <LogOut size={15} aria-hidden="true" /> Leave game
+          </button>
+        </div>
+      </header>
+      <div className="map-layout">
+        <aside className={`sidebar sidebar-left ${leftOpen ? "open" : "closed"}`} aria-label="Left sidebar">
+          <button
+            className="sidebar-toggle"
+            onClick={() => setLeftOpen(o => !o)}
+            aria-expanded={leftOpen}
+            aria-label={leftOpen ? "Collapse left sidebar" : "Expand left sidebar"}
+          >
+            {leftOpen ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}
+          </button>
+          {leftOpen && 
+            <div className="sidebar-content">
+              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown}/>
+            </div>}
+        </aside>
+        <div className="map-wrapper">
+          <div className="map" ref={mapRef} role="region" aria-label="Map of the listed addresses" />
+          <button type="button" className="map-recenter" onClick={recenter} aria-label="Recenter map" title="Recenter map">
+            <LocateFixed size={18} />
+          </button>
+          {chats.map((c) => (
+            <div
+              key={c.name}
+              className="chat-dock"
+              hidden={!c.open}
+              // Two windows side by side per row; further rows step up and right so they stay visible.
+              style={{ "--chat-col": c.slot % 2, "--chat-row": Math.floor(c.slot / 2), zIndex: stackIndex(c.z) } as CSSProperties}
+              onPointerDownCapture={() => bringChatToFront(c.name)}
+            >
+              <ChatBox title={c.name} onClose={() => closeChat(c.name)} />
+            </div>
+          ))}
+          {sitdowns.map((s) => (
+            <div
+              key={s.id}
+              className="chat-dock"
+              style={{ "--chat-col": s.slot % 2, "--chat-row": Math.floor(s.slot / 2), zIndex: stackIndex(s.z) } as CSSProperties}
+              onPointerDownCapture={() => bringSitdownToFront(s.id)}
+            >
+              <GroupChatBox members={s.members} onSalute={() => endSitdown(s.id)} />
+            </div>
+          ))}
+          {auctions.map((a) => (
+            <div
+              key={a.property.id}
+              className="chat-dock"
+              hidden={!a.open}
+              style={{ "--chat-col": a.slot % 2, "--chat-row": Math.floor(a.slot / 2), zIndex: stackIndex(a.z) } as CSSProperties}
+              onPointerDownCapture={() => bringAuctionToFront(a.property.id)}
+            >
+              <AuctionBox property={a.property} onClose={() => closeAuction(a.property.id)} />
+            </div>
+          ))}
+          {transfer && (
+            <div className="transfer-dock" style={{ zIndex: stackIndex(transfer.z) }} onPointerDownCapture={bringTransferToFront}>
+              {/* key: switching property starts a fresh window */}
+              <Transfer key={transfer.property.id} property={transfer.property} players={otherPlayers} onClose={() => setTransfer(null)} />
+            </div>
+          )}
+          {sitdownInvites.map((s) => (
+            <div
+              key={s.id}
+              className="sitdown-invite-dock"
+              hidden={!s.open}
+              style={{ zIndex: stackIndex(s.z) }}
+              onPointerDownCapture={() => bringSitdownInviteToFront(s.id)}
+            >
+              <Invite
+                title={s.title}
+                players={s.players}
+                onClose={() => closeSitdownInvite(s.id)}
+                onBegin={(members) => beginSitdown(s.id, members)}
+              />
+            </div>
+          ))}
+        </div>
+        <aside className={`sidebar sidebar-right ${rightOpen ? "open" : "closed"}`} aria-label="Right sidebar">
+          <button
+            className="sidebar-toggle"
+            onClick={() => setRightOpen(o => !o)}
+            aria-expanded={rightOpen}
+            aria-label={rightOpen ? "Collapse right sidebar" : "Expand right sidebar"}
+          >
+            {rightOpen ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+          </button>
+          {rightOpen && 
+            <div className="sidebar-content">
+              <RightSidePanel property={selectedProperty} onAuction={openAuction} onTransfer={openTransfer} />
+            </div>}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+
+export default App;
+

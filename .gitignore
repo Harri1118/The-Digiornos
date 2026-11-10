@@ -1,0 +1,62 @@
+# dependencies (bun install)
+node_modules
+
+# output
+out
+dist
+*.tgz
+
+# code coverage
+coverage
+*.lcov
+
+# logs
+logs
+*.log
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# dotenv environment variable files (keep an example/template committable)
+.env
+.env.*
+!.env.example
+
+# caches
+.eslintcache
+.cache
+*.tsbuildinfo
+
+# local notes / scratch (architecture notes, investigation logs, plans)
+ref/
+
+# Claude Code: personal settings (shared .claude/settings.json is still committed)
+.claude/settings.local.json
+
+# editors
+.idea
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+# local screenshots (not used by the app)
+/webapp/map.png
+/webapp/panel.png
+
+# Cursor editor rules (Bun-template symlinks to CLAUDE.md), anywhere in the repo
+.cursor/
+
+# unused Bun/shadcn template leftovers (nothing in the app imports them)
+/webapp/src/APITester.tsx
+/webapp/src/react.svg
+/webapp/src/lib/utils.ts
+/webapp/src/components/ui/button.tsx
+/webapp/src/components/ui/card.tsx
+/webapp/src/components/ui/input.tsx
+/webapp/src/components/ui/label.tsx
+/webapp/src/components/ui/select.tsx
+/webapp/src/components/ui/textarea.tsx
+/webapp/styles/globals.css
+/webapp/components.json
