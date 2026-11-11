@@ -14,3 +14,7 @@
 ## Two Rust toolchains on this machine (2026-11-11)
 - **What happened:** a terminal started with `bash -lc` picked Homebrew's `/opt/homebrew/bin/cargo` (rustc 1.91), which ignores `rust-toolchain.toml`, and the build failed: sqlx 0.9 needs 1.94+.
 - **Rule:** run backend builds with `~/.cargo/bin/cargo` (rustup, honours the pinned 1.96) or a shell whose PATH has `~/.cargo/bin` first. If you see "rustc 1.91.1 is not supported", it's the wrong cargo, not the code.
+
+## Verify a worker's "all green" yourself (2026-11-11)
+- The logging worker reported 104/104, but on a clean copy of main its redaction test failed 4 runs out of 5. Its capture used per-test `tracing::subscriber::set_default`, and tracing's global caches (per-site interest, max level) race when tests run in parallel. A test that only passes alone, or with `--test-threads=1`, is broken.
+- **Rule:** to capture logs in tests, install ONE global subscriber (`Once`) that routes each line to a thread-local buffer, never per-test `set_default`. Before reporting a worker's work as done, run main's suite several times in a clean `git archive` copy.
