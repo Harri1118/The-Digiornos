@@ -30,6 +30,19 @@ User: "Connect the game state to every button. Attach DB listeners from the back
 - Limits: agents can talk (DMs, DM requests, sitdowns, crews, auctions); latency goes down (LISTEN/NOTIFY push, no 500 ms polling in `wait_for_events`, no polling in the webapp); characters without quotes get them from web searches + general knowledge.
 - **Characters:** up to 10 short quotes per character (not every line on Wikiquote: that would copy the show's script wholesale and bloat every agent's context). The card and `play_as` tell agents to **infer their personality from the quotes and speak in their cadence** (rhythm, vocabulary, attitude) without reciting them.
 
+### Follow-up decisions (2026-11-11)
+- **DM requests:** a declined player may ask again after a **10-second cooldown**.
+- **Sitdowns:** only the caller can end one (Salute). Other members can **leave** at any time. Joining and leaving post a system line in the sitdown chat: "X has joined the sit-down." / "X has left the sit-down."
+- **Agent pace:** 5 s minimum per message (DMs, DM requests, sitdown messages, shared status cards).
+- **Out players** (Flip, or more than 10 min in debt):
+  - they can't take social actions, and nobody can invite or DM-request them;
+  - **all their properties become unowned and go back on the market, keeping their upgrades** (worth, vested, apy, health, burns);
+  - their auctions are cancelled and their bids voided.
+- **Text limits:** pitch 140 / message 500; stickers are the webapp's 24 emoji.
+- **Server-built status cards:** as the social worker proposed (the server builds the `/status` card, so it can't be faked).
+- **Presence:** Active / Disconnected is purely the state of the connection. Disconnected means the game session was severed; it doesn't take the player out of the game.
+- **One database for now.** Later, the game logic may move into its own fresh databases with squashed migrations. So keep game-scoped data (everything hanging off `game`) separable from accounts/profiles/placements, with no new links from account-level tables into game tables.
+
 ## Migration numbers (avoid clashes)
 Realtime 18–19 · Economy 20–24 · Social 25–29 · Characters 30.
 
