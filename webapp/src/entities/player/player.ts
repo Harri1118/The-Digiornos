@@ -19,6 +19,7 @@ export type Player = {
     role: ROLE,
     status: PLAYER_STATUS,
     foreclosures: number, // properties the bank has seized from this player
+    icon?: string, // humans: their profile icon id (data/profileIcons.ts); bots show their picture instead
 }
 
 export function defaultPlayer(): Player{

@@ -1,37 +1,44 @@
-import { Trophy } from "lucide-react";
+import { House, Trophy } from "lucide-react";
 import type { Player } from "@/entities/player/player";
 import { useProperties } from "@/context/gameContext";
-import { isJailed } from "@/game/rules";
+import { isJailed, standings, type GameOver } from "@/game/rules";
+import { Link } from "@/lib/navigation";
+import { AvatarContent } from "../playerAvatar";
 
 type ScoreboardProps = {
     players: Player[];
-    // Name of the current player, whose row is highlighted.
-    me: string;
+    // The current player, whose row is highlighted.
+    meId: string;
+    // Once the game is over this is the final standings: winner marked, and the way back to the menu.
+    over?: GameOver;
 };
 
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-// Modal body: ranks every player by net worth (cash + portfolio).
-export default function Scoreboard({ players, me }: ScoreboardProps) {
-    const { propertiesOf } = useProperties();
-    const rows = players
-        .map((p) => {
-            const owned = propertiesOf(p.id);
-            const portfolio = owned.reduce((sum, prop) => sum + prop.worth, 0);
-            return { player: p, count: owned.length, portfolio, netWorth: p.balance + portfolio };
-        })
-        .sort((a, b) => b.netWorth - a.netWorth || a.player.name.localeCompare(b.player.name));
-    // Equal net worth shares a rank ("1, 2, 2, 4").
-    const rankOf = (i: number) => rows.findIndex((r) => r.netWorth === rows[i]!.netWorth) + 1;
+const ordinal = (n: number) => {
+    const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+    return `${n}${suffix}`;
+};
+
+// Modal body: ranks every player by net worth (cash + portfolio; rules.standings).
+export default function Scoreboard({ players, meId, over }: ScoreboardProps) {
+    const { properties } = useProperties();
+    const rows = standings(players, properties);
+    const flipped = over?.reason === "flipped";
+    const myRank = rows.find((r) => r.player.id === meId)?.rank;
 
     return (
         <div className="scoreboard">
             <header>
                 <h2 className="scoreboard-title">
-                    <Trophy size={18} aria-hidden="true" /> Scoreboard
+                    <Trophy size={18} aria-hidden="true" /> {over ? "Final standings" : "Scoreboard"}
                 </h2>
-                <p className="scoreboard-subtitle">Ranked by net worth (cash + portfolio)</p>
+                <p className="scoreboard-subtitle">
+                    {over
+                        ? `${flipped ? "You flipped: you're out of the game." : "Time's up: the game is over."} You finished ${ordinal(myRank ?? rows.length)} of ${rows.length}, ranked by net worth (cash + portfolio).`
+                        : "Ranked by net worth (cash + portfolio)"}
+                </p>
             </header>
 
             {/* Scrolls sideways on narrow screens instead of overflowing the modal */}
@@ -48,18 +55,22 @@ export default function Scoreboard({ players, me }: ScoreboardProps) {
                         </tr>
                     </thead>
                     <tbody>
-                        {rows.map((r, i) => {
-                            const rank = rankOf(i);
-                            const isMe = r.player.name === me;
+                        {rows.map((r) => {
+                            const isMe = r.player.id === meId;
                             return (
-                                <tr key={r.player.name} className={isMe ? "is-me" : undefined}>
-                                    <td className={`scoreboard-rank ${rank === 1 ? "is-first" : ""}`}>{rank}</td>
+                                <tr key={r.player.id} className={isMe ? "is-me" : undefined}>
+                                    <td className={`scoreboard-rank ${r.rank === 1 ? "is-first" : ""}`}>{over ? ordinal(r.rank) : r.rank}</td>
                                     <th scope="row" className="scoreboard-name">
+                                        <span className="scoreboard-avatar other-player-avatar other-player-avatar-opponent" aria-hidden="true">
+                                            <AvatarContent player={r.player} />
+                                        </span>
                                         {r.player.name}
                                         {isMe && <span className="scoreboard-you">You</span>}
+                                        {over && r.rank === 1 && <span className="scoreboard-winner">Winner</span>}
+                                        {isMe && flipped && <span className="scoreboard-jailed">Flipped</span>}
                                         {isJailed(r.player) && <span className="scoreboard-jailed">Jailed</span>}
                                     </th>
-                                    <td className="num">{r.count}</td>
+                                    <td className="num">{r.properties}</td>
                                     <td className="num">{formatUSD(r.portfolio)}</td>
                                     <td className="num">{formatUSD(r.player.balance)}</td>
                                     <td className="num scoreboard-net">{formatUSD(r.netWorth)}</td>
@@ -69,6 +80,14 @@ export default function Scoreboard({ players, me }: ScoreboardProps) {
                     </tbody>
                 </table>
             </div>
+
+            {over && (
+                <div className="scoreboard-actions">
+                    <Link to="/" className="menu-btn menu-btn-primary">
+                        <House size={18} aria-hidden="true" /> Back to menu
+                    </Link>
+                </div>
+            )}
         </div>
     );
 }

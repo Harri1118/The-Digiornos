@@ -31,7 +31,11 @@ export type GameState = {
     news: NewsItem[];
     crews: Crew[];
     crewInvites: CrewInvite[]; // sent, not answered yet
+    // Set once the game has ended (time ran out, or you flipped): every action is refused after that.
+    over?: GameOver;
 };
+
+export type GameOver = { reason: "time" | "flipped"; at: number };
 
 export type Visibility = "public" | "private";
 // A number in [0, 1), like Math.random. Tests pass their own to make the odds predictable.
@@ -39,6 +43,7 @@ export type Rng = () => number;
 export type Result = { ok: true; state: GameState; message: string } | { ok: false; error: string };
 
 export const JAIL_MESSAGE = "You're in jail: you can only buy, invest and sell.";
+export const GAME_OVER_MESSAGE = "The game is over.";
 
 export const isJailed = (player: Player) => player.status === PLAYER_STATUS.JAILED;
 export const crewOf = (s: Pick<GameState, "crews">, playerId: string) => s.crews.find((c) => c.memberIds.includes(playerId));
@@ -308,4 +313,40 @@ export function kickFromCrew(s: GameState, playerId: string): Result {
     const crews = s.crews.map((c) => (c.id === crew.id ? { ...c, memberIds: c.memberIds.filter((id) => id !== target.id) } : c));
     const next = addNews(setCrews(s, crews), "crew", `${me(s).name} kicked ${target.name} out of ${theCrew(crew.name)}.`);
     return { ok: true, state: next, message: `Kicked ${target.name} out of ${crew.name}.` };
+}
+
+
+// ---- end of the game ----
+
+// Runs an action only while the game is on; once it's over, every action is refused.
+export function play(s: GameState, run: (s: GameState) => Result): Result {
+    return s.over ? fail(GAME_OVER_MESSAGE) : run(s);
+}
+
+// Time ran out, or the current player flipped (left the game): the game is over for them.
+export function endGame(s: GameState, reason: GameOver["reason"], at: number): Result {
+    if (s.over) return fail(GAME_OVER_MESSAGE);
+    const message = reason === "time" ? "Time's up: the game is over." : "You flipped: you're out of the game.";
+    return { ok: true, state: { ...s, over: { reason, at } }, message };
+}
+
+export type Standing = {
+    player: Player;
+    properties: number;
+    portfolio: number; // worth of the properties they own
+    netWorth: number;  // cash + portfolio
+    rank: number;      // 1 = first; equal net worth shares a rank ("1, 2, 2, 4")
+};
+
+// Everyone ranked by net worth (cash + property value), highest first; ties by name.
+// Foreclosed properties have no owner, so they count for nobody.
+export function standings(players: Player[], properties: Property[]): Standing[] {
+    const rows = players
+        .map((player) => {
+            const owned = properties.filter((p) => p.owned_by === player.id);
+            const portfolio = owned.reduce((sum, p) => sum + p.worth, 0);
+            return { player, properties: owned.length, portfolio, netWorth: player.balance + portfolio, rank: 0 };
+        })
+        .sort((a, b) => b.netWorth - a.netWorth || a.player.name.localeCompare(b.player.name));
+    return rows.map((r) => ({ ...r, rank: rows.findIndex((o) => o.netWorth === r.netWorth) + 1 }));
 }

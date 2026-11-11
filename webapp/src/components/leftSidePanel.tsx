@@ -10,7 +10,7 @@ import NewsFeed, { NewsLog } from "./newsFeed";
 import type { SitdownRequest } from "./ui/invite";
 import { useGame, useProperties } from "@/context/gameContext";
 import CollapsibleSection from "./collapsibleSection";
-import { PLAYER_AVATARS } from "@/data/playerAvatars";
+import { AvatarContent } from "./playerAvatar";
 
 type LeftSidePanelProps = {
     player: Player;
@@ -23,8 +23,6 @@ type LeftSidePanelProps = {
 
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-
-const initialsOf = (name: string) => name.split(" ").map((w) => w[0]).join("").slice(0, 2);
 
 export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsClearedThrough, onClearNews }: LeftSidePanelProps){
     //const [myLocations, setLocations] = useState(0);
@@ -40,7 +38,6 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsC
     // Placeholder until real location: the first ten properties on the map.
     const nearbyProperties = useMemo(() => properties.filter((p) => p.rawObj.location != null).slice(0, 10), [properties]);
 
-    const initials = initialsOf(player.name);
     const portfolioWorth = myProperties.reduce((sum, p) => sum + p.worth, 0);
 
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -51,7 +48,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsC
     return (
         <div className="panel">
             <div className="player-header">
-                <div className="player-avatar" aria-hidden="true">{initials}</div>
+                <div className="player-avatar" aria-hidden="true"><AvatarContent player={player} /></div>
                 <div className="player-identity">
                     <h2 className="player-name">{player.name}</h2>
                     <span className={`player-status player-status-${player.status.toLowerCase()}`}>
@@ -248,7 +245,7 @@ function OtherPlayerItem({ player, variant, onOpenChat, onShowStats }: { player:
                     onClick={() => setExpanded((o) => !o)}
                 >
                     <span className={`other-player-avatar other-player-avatar-${variant}`} aria-hidden="true">
-                        {PLAYER_AVATARS[player.id] ? <img src={PLAYER_AVATARS[player.id]} alt="" /> : initialsOf(player.name)}
+                        <AvatarContent player={player} />
                     </span>
                     <span className="other-player-info">
                         <span className="other-player-name">{player.name}</span>

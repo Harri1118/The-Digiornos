@@ -113,9 +113,9 @@ type ChatComposerProps = {
 // The input area: plain text is sent as a message; "/command …" runs a command (results only in this
 // chat, never echoed as text); ":sticker" opens the sticker picker.
 export default function ChatComposer({ onPost, value, onChange: setValue }: ChatComposerProps) {
-  const { me, others, properties, actions } = useGame();
+  const { me, others, properties, actions, over } = useGame();
   const ui = useUiActions();
-  const ctx = useMemo<CommandContext>(() => ({ me, others, properties }), [me, others, properties]);
+  const ctx = useMemo<CommandContext>(() => ({ me, others, properties, over: !!over }), [me, others, properties, over]);
   const [rawHighlight, setHighlight] = useState(0);
   // Esc closes the popup for exactly this text; typing reopens it.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);

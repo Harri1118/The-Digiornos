@@ -113,10 +113,19 @@ For more information, read the Bun API docs in `node_modules/bun-types/docs/**.m
 ## Styling (this project)
 
 - App styles are plain CSS classes in `src/index.css`, imported by `App.tsx`. Tailwind (`styles/globals.css`) and the shadcn components in `src/components/ui/` (button, card, select…) are template leftovers: only `APITester.tsx` uses them, and `globals.css` is never imported.
-- `src/index.css` is ordered by page structure, each section under a `/* ===== Section ===== */` banner: theme tokens (`:root`) → base → site header → layout/map → sidebars → shared panel pieces → left panel (player summary, property list, friends/opponents, recent news) → right panel → modal → portfolio overview → scoreboard (full-screen modal body) → sitdown invite + transfer ownership windows → chat box (direct + sitdown group chat + auction window). Add new rules to the matching section; don't append to the end.
+- `src/index.css` is ordered by page structure, each section under a `/* ===== Section ===== */` banner: theme tokens (`:root`) → base → menu (the `/` screen) → site header → layout/map → sidebars → shared panel pieces → left panel (player summary, property list, friends/opponents, recent news) → right panel → modal → portfolio overview → scoreboard (full-screen modal body) → sitdown invite + transfer ownership windows → chat box (direct + sitdown group chat + auction window). Add new rules to the matching section; don't append to the end.
 - Colours are `:root` custom properties (dark theme); use them instead of raw hex.
 - Moving rules between sections can change the cascade (e.g. `.panel-btn` vs `.panel-btn-buy` have equal specificity). After any reorder, diff computed styles before/after rather than eyeballing.
 - Stretched hit areas (`::after { position: absolute; inset: 0 }` on a button, e.g. `.other-player-toggle`): any later sibling that gets a `transform` (like a rotated chevron) paints *above* the overlay and swallows clicks. Give decorative icons over the hit area `pointer-events: none`, and test toggles in both directions (open *and* close) with real clicks.
+
+## Routing, settings, new-game setup (this project)
+
+- Two screens, no router library: `frontend.tsx` switches on the path (`usePathname` in `src/lib/navigation.tsx`): `/game` (or `/game/`) = the game (`GameProvider` + `App`, lazy-loaded so the menu doesn't load ArcGIS); anything else = the menu (`src/components/menu/`). Navigate in-app with `navigate(path)` / `<Link to>` (pushState + popstate). `src/index.ts` serves index.html for `/*`, so reloads and direct visits to /game work (also with `bun run start` on Railway).
+- `GameProvider` mounts fresh on every visit to /game: a new local game from the stored setup.
+- User settings (display name 1–24 chars, not a bot character's name; profile icon id from `src/data/profileIcons.ts`) and the new-game setup (`{ botIds, startingBalance, durationMinutes: number | null, dev }`, the backend's POST /games shape) live in localStorage via `src/game/setup.ts` (pure helpers + `load*/save*`, tested). Stored values are cleaned on read (unknown → defaults).
+- The game clock `{ startedAt, endsAt }` is stored separately (`digiornos.gameClock`): Start game writes a fresh one, /game reads it (so a reload keeps counting down). Dev games (`dev: true`) have `endsAt: null` and ignore any stored end time. Tests can shorten a game by rewriting that key.
+- `me` carries the profile icon as `Player.icon`; show any player's avatar with `<AvatarContent player>` (`src/components/playerAvatar.tsx`: icon → bot picture → initials).
+- Game over: `GameState.over` (`rules.endGame`, time or Flip); every action runs through `rules.play`, which refuses with "The game is over." Rankings come from `rules.standings` (used by the Scoreboard and the final standings).
 
 ## State (this project)
 

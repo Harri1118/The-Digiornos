@@ -181,6 +181,7 @@ describe("checks and cards", () => {
         expect(bidError(ctx, GLAD)).toBe(`You don't own ${GLAD.address}.`);
         expect(bidError(ctx, SEIZED)).toContain("foreclosed");
         expect(bidError({ ...ctx, me: { ...ME, status: PLAYER_STATUS.JAILED } }, FIRST)).toContain("jail");
+        expect(bidError({ ...ctx, over: true }, FIRST)).toBe("The game is over.");
     });
 
     test("property card", () => {

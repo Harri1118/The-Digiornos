@@ -1,6 +1,6 @@
 import { HEALTH, type Property } from "@/entities/property/property";
 import type { Player } from "@/entities/player/player";
-import { foreclosureChance, isJailed, JAIL_MESSAGE, type Visibility } from "./rules";
+import { foreclosureChance, GAME_OVER_MESSAGE, isJailed, JAIL_MESSAGE, type Visibility } from "./rules";
 
 // Chat commands ("/transfer 215 First St, Cambridge, MA 2142 to Tony Soprano"), as pure functions:
 // `suggest` builds the autocomplete list for what's typed so far, `parseCommand` reads a finished
@@ -14,6 +14,8 @@ export type CommandContext = {
     me: Player;
     others: Player[];
     properties: Property[];
+    // The game has ended: commands that act are refused.
+    over?: boolean;
 };
 
 export type Command =
@@ -315,6 +317,7 @@ export function suggest(input: string, ctx: CommandContext): Suggestion[] {
 
 // /bid only opens the auction window, so check here what startAuction would refuse.
 export function bidError(ctx: CommandContext, property: Property): string | null {
+    if (ctx.over) return GAME_OVER_MESSAGE;
     if (property.foreclosed) return `${property.address} was foreclosed: it's off the market for good.`;
     if (property.owned_by !== ctx.me.id) return `You don't own ${property.address}.`;
     if (isJailed(ctx.me)) return JAIL_MESSAGE;

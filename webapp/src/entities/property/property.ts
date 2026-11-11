@@ -1,5 +1,4 @@
 import { sampleAddresses, type SampleAddress } from "@/data/sampleAddresses";
-import { defaultPlayer, loadOtherPlayers } from "../player/player";
 
 export enum HEALTH {
   INTACT = "Intact",
@@ -36,9 +35,9 @@ export type Property = {
 const SAMPLE_WORTH = 24500;
 
 // Sample entries until the backend sends them: every address, with the first ten on the map owned
-// by the default player and the next eight by one other player each.
-export function loadProperties(): Property[] {
-  const owners = [...Array<string>(10).fill(defaultPlayer().id), ...loadOtherPlayers().map((p) => p.id)];
+// by me and the next ones by one other player each (the rest of the map is on the market).
+export function loadProperties(meId: string, otherIds: string[]): Property[] {
+  const owners = [...Array<string>(10).fill(meId), ...otherIds];
   let mapped = 0;
   return sampleAddresses.map((a) => {
     // Every third property has renovation money in it, so the "vested" row has something to show.

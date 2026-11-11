@@ -6,7 +6,7 @@ import houseBurntImg from "@/assets/house-burnt.svg";
 import { HEALTH, type Property } from "@/entities/property/property";
 import type { Player } from "@/entities/player/player";
 import { useGame, type ActionResult } from "@/context/gameContext";
-import { buyPrice, burnPayout, foreclosureChance, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
+import { buyPrice, burnPayout, foreclosureChance, GAME_OVER_MESSAGE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
 
 type RightSidePanelProps = {
     property: Property | null;
@@ -20,6 +20,9 @@ type RightSidePanelProps = {
     onTransfer: (property: Property) => void;
 };
 
+// Once the game is over, every action button is disabled with this reason.
+const allOver = { buy: GAME_OVER_MESSAGE, auction: GAME_OVER_MESSAGE, invest: GAME_OVER_MESSAGE, sell: GAME_OVER_MESSAGE, burn: GAME_OVER_MESSAGE, transfer: GAME_OVER_MESSAGE };
+
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
@@ -28,7 +31,7 @@ const BOROUGHS: Record<string, string> = { MN: "Manhattan", BX: "Bronx", BK: "Br
 const orDash = <T,>(value: T | null, format: (v: T) => string) => (value === null ? "—" : format(value));
 
 export default function RightSidePanel({ property, me, players, onAuction, onTransfer }: RightSidePanelProps) {
-    const { actions, isNearby } = useGame();
+    const { actions, isNearby, over } = useGame();
     const ownerId = property?.owned_by ?? null;
     const owner = property?.foreclosed
         ? "Bank (foreclosed)"
@@ -59,7 +62,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
     const price = buyPrice(property, nearby);
     const burnt = property.status_health === HEALTH.DISREPAIR;
     const risk = foreclosureChance(property);
-    const reasons = {
+    const reasons = over ? allOver : {
         buy: property.foreclosed ? "Foreclosed: off the market for good" : mine ? "You already own it" : !onMarket ? "Not on the market" : me.balance < price ? `Not enough money (${formatUSD(price)})` : null,
         auction: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
         invest: !mine ? notMine : me.balance < INVEST_STEP ? `Not enough money (${formatUSD(INVEST_STEP)})` : null,

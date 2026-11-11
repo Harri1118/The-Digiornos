@@ -261,3 +261,37 @@ describe("crews", () => {
         expect(err(rules.acceptCrewInvite(gone, "c1", SIL))).toContain("invite is gone");
     });
 });
+
+describe("end of the game", () => {
+    test("endGame: time or flip; only once", () => {
+        const s = ok(rules.endGame(game([]), "time", 1000));
+        expect(s.over).toEqual({ reason: "time", at: 1000 });
+        expect(err(rules.endGame(s, "flipped", 2000))).toBe(rules.GAME_OVER_MESSAGE);
+        expect(ok(rules.endGame(game([]), "flipped", 5)).over?.reason).toBe("flipped");
+    });
+
+    test("play: every action is refused once the game is over", () => {
+        const s = game([property(1, null)]);
+        expect(ok(rules.play(s, (g) => rules.buy(g, 1, false))).players.find((p) => p.id === ME)!.balance).toBe(80_000);
+        const over = ok(rules.endGame(s, "time", 0));
+        expect(err(rules.play(over, (g) => rules.buy(g, 1, false)))).toBe("The game is over.");
+    });
+
+    test("standings: net worth = cash + property worth, highest first; ties share a rank", () => {
+        const s = game(
+            [property(1, ME), property(2, TONY), property(3, TONY), property(4, null, { foreclosed: true }), property(5, SIL)],
+            [],
+        );
+        s.players = s.players.map((p) => (p.id === PAULIE ? { ...p, balance: 120_000 } : p));
+        const rows = rules.standings(s.players, s.properties);
+        // Tony 100k + 40k; Antonio, Paulie, Silvio all at 120k (by name)
+        expect(rows.map((r) => [r.player.id, r.netWorth, r.rank])).toEqual([
+            [TONY, 140_000, 1],
+            [ME, 120_000, 2],
+            [PAULIE, 120_000, 2],
+            [SIL, 120_000, 2],
+        ]);
+        expect(rows[0]).toMatchObject({ properties: 2, portfolio: 40_000 });
+        expect(rows.find((r) => r.player.id === PAULIE)).toMatchObject({ properties: 0, portfolio: 0 });
+    });
+});

@@ -78,6 +78,18 @@
   --chat-info-border: rgba(96, 165, 250, 0.35);
   --chat-shared-bg: rgba(37, 99, 235, 0.14);
   --chat-option-active: rgba(59, 130, 246, 0.22);
+
+  /* Text/icons on a filled accent (primary buttons, profile icon discs) */
+  --on-accent: #ffffff;
+  /* Profile icon disc colours (data/profileIcons.ts picks one per icon) */
+  --profile-1: #b45309;
+  --profile-2: #be123c;
+  --profile-3: #047857;
+  --profile-4: #1d4ed8;
+  --profile-5: #7c3aed;
+  --profile-6: #0e7490;
+  /* Menu page: soft glow behind the title */
+  --menu-glow: rgba(139, 92, 246, 0.16);
 }
 
 /* ==========================================================================
@@ -96,6 +108,508 @@ body,
 body {
   background: var(--bg-page);
   color: var(--text);
+}
+
+/* Hidden on screen, still read by screen readers (e.g. the radio inputs behind the icon picker) */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* While the game's code loads after opening /game */
+.screen-loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-family: system-ui, -apple-system, sans-serif;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   Menu (the / screen): title, profile, New game + Settings panels
+   ========================================================================== */
+
+.menu {
+  height: 100%;
+  overflow-y: auto;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: radial-gradient(ellipse 70% 60% at 15% 0%, var(--menu-glow), transparent 70%), var(--bg-page);
+}
+
+.menu-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 32px;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 10vh 24px 48px;
+}
+
+.menu-hero {
+  display: flex;
+  flex: 0 1 380px;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.menu-title {
+  margin: 0;
+  font-size: clamp(2.4rem, 5vw, 3.4rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+}
+
+.menu-tagline {
+  margin: -8px 0 0;
+  font-size: 1.05rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* The bot characters, as a row of overlapping faces */
+.menu-cast {
+  display: flex;
+  margin: 0;
+  padding: 0 0 0 10px;
+  list-style: none;
+}
+
+.menu-cast-face {
+  width: 42px;
+  height: 42px;
+  margin-left: -10px;
+  overflow: hidden;
+  border: 2px solid var(--bg-page);
+  border-radius: 50%;
+}
+
+.menu-cast-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.menu-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.menu-profile-avatar {
+  display: flex;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+}
+
+.menu-profile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.menu-profile-label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.menu-profile-name {
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 18px;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.menu-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+/* The button whose panel is open */
+.menu-btn[aria-expanded="true"] {
+  border-color: var(--focus);
+}
+
+.menu-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.menu-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.menu-btn-primary {
+  color: var(--on-accent);
+  background: var(--buy-bg);
+  border-color: transparent;
+}
+
+.menu-btn-primary:hover:not(:disabled) {
+  background: var(--buy-bg-hover);
+}
+
+.menu-btn-primary[aria-expanded="true"] {
+  border-color: var(--focus);
+}
+
+/* New game / Settings: part of the page, next to the title (below it on narrow screens) */
+.menu-panel {
+  flex: 1 1 480px;
+  max-width: 640px;
+  padding: 18px 22px 22px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.menu-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.menu-panel-title {
+  margin: 0;
+  font-size: 1.25rem;
+  color: var(--text-strong);
+}
+
+/* Focused by code when the panel opens (for screen readers); it isn't a control, so no ring */
+.menu-panel-title:focus {
+  outline: none;
+}
+
+.menu-form {
+  display: grid;
+  gap: 22px;
+}
+
+.menu-field,
+.menu-fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.menu-label {
+  padding: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.menu-input {
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--text);
+  background: var(--bg-page);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.menu-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.menu-input[aria-invalid="true"] {
+  border-color: var(--chat-error-border);
+}
+
+.menu-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.menu-hint.is-error {
+  color: var(--chat-error-text);
+}
+
+.menu-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.menu-note svg {
+  flex-shrink: 0;
+  color: var(--news-sitdown);
+}
+
+/* Profile icon picker: one disc per icon; the picked one is ringed */
+.icon-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 10px;
+}
+
+.icon-option {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  background: var(--bg-surface);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.icon-option:hover {
+  background: var(--bg-surface-hover);
+}
+
+.icon-option:has(input:checked) {
+  border-color: var(--focus);
+}
+
+.icon-option:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.icon-option-disc {
+  display: flex;
+  width: 44px;
+  height: 44px;
+}
+
+/* Opponent picker: a card per bot character; unticked ones fade */
+.bot-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 10px;
+}
+
+.bot-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px 12px;
+  text-align: center;
+  background: var(--bg-surface);
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  opacity: 0.5;
+  transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.bot-option:hover {
+  background: var(--bg-surface-hover);
+}
+
+.bot-option:has(input:checked) {
+  border-color: var(--focus);
+  opacity: 1;
+}
+
+.bot-option:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.bot-option-photo {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 50%;
+}
+
+.bot-option:not(:has(input:checked)) .bot-option-photo {
+  filter: grayscale(1);
+}
+
+.bot-option-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-strong);
+}
+
+.bot-option-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--news-sitdown);
+  background: var(--bg-sidebar);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+/* Starting balance: one pill split into choices */
+.segmented {
+  display: inline-flex;
+  justify-self: start;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+.segmented-option span {
+  display: block;
+  padding: 9px 18px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.segmented-option + .segmented-option span {
+  border-left: 1px solid var(--border-strong);
+}
+
+.segmented-option span:hover {
+  background: var(--bg-surface-hover);
+}
+
+.segmented-option:has(input:checked) span {
+  color: var(--on-accent);
+  background: var(--buy-bg);
+}
+
+.segmented-option:has(input:focus-visible) span {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.menu-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.menu-saved {
+  font-size: 0.85rem;
+  color: var(--chat-ok-text);
+}
+
+/* Links styled as menu buttons (e.g. "Back to menu" in the final standings) */
+a.menu-btn {
+  text-decoration: none;
+}
+
+/* Game length: the minutes, then the dev choice set apart (dashed, amber) so it isn't picked by accident */
+.length-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.dev-option > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--auction-text);
+  border: 1px dashed var(--auction-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.dev-option > span:hover {
+  background: var(--auction-bg);
+}
+
+.dev-option:has(input:checked) > span {
+  background: var(--auction-bg-hover);
+  border-style: solid;
+}
+
+.dev-option:has(input:focus-visible) > span {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.dev-option-note {
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.menu-btn-start {
+  padding: 12px 24px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu-panel {
+    animation: menu-panel-in 0.18s ease-out;
+  }
+
+  @keyframes menu-panel-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
 }
 
 /* ==========================================================================
@@ -166,6 +680,17 @@ body {
   }
 }
 
+/* Game over: the pill goes quiet (no pulse) */
+.site-status.is-over {
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+
+.site-status.is-over .site-status-dot {
+  animation: none;
+}
+
 .site-timer {
   display: flex;
   align-items: center;
@@ -183,6 +708,31 @@ body {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-strong);
+}
+
+/* Countdown in its last minute */
+.site-timer-urgent,
+.site-timer-urgent .site-timer-value {
+  color: var(--auction-text);
+}
+
+.site-timer-urgent {
+  border-color: var(--auction-border);
+}
+
+/* Dev game (no time limit): shown where the countdown would be; dashed amber like its menu choice */
+.site-dev-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--auction-text);
+  background: var(--auction-bg);
+  border: 1px dashed var(--auction-border);
+  border-radius: 8px;
 }
 
 .site-btn {
@@ -210,13 +760,23 @@ body {
   outline-offset: 2px;
 }
 
+/* The Menu link (an <a>) looks like the buttons next to it */
+a.site-btn {
+  text-decoration: none;
+}
+
+.site-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .site-btn-leave {
   color: var(--transfer-text);
   background: transparent;
   border-color: var(--transfer-border);
 }
 
-.site-btn-leave:hover {
+.site-btn-leave:hover:not(:disabled) {
   background: var(--transfer-bg-hover);
 }
 
@@ -424,6 +984,22 @@ body {
 
 .panel-collapsible[open] > summary {
   margin-bottom: 12px;
+}
+
+/* A human's profile icon: fills whichever avatar circle it's in (player summary, scoreboard, menu…) */
+.profile-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--on-accent);
+  border-radius: 50%;
+}
+
+.profile-icon svg {
+  width: 56%;
+  height: 56%;
 }
 
 /* Small square icon button: muted until hovered */
@@ -2012,6 +2588,16 @@ body {
   color: var(--text-strong);
 }
 
+/* Small avatar before each name (reuses .other-player-avatar) */
+.scoreboard-avatar {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  margin-right: 8px;
+  font-size: 0.62rem;
+  vertical-align: middle;
+}
+
 .scoreboard-you,
 .scoreboard-jailed {
   margin-left: 8px;
@@ -2031,6 +2617,24 @@ body {
 .scoreboard-net {
   font-weight: 700;
   color: var(--text-strong);
+}
+
+/* Final standings: the winner's badge, and Back to menu under the table */
+.scoreboard-winner {
+  margin-left: 8px;
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--auction-text);
+  background: var(--auction-bg);
+  border: 1px solid var(--auction-border);
+  border-radius: 999px;
+}
+
+.scoreboard-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
 }
 
 /* ==========================================================================

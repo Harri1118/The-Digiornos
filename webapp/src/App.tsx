@@ -5,8 +5,9 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Graphic from "@arcgis/core/Graphic";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer";
 import ArcGISMap from "@arcgis/core/Map";
-import { ChevronLeft, ChevronRight, LocateFixed, LogOut, Trophy } from "lucide-react";
-import ElapsedTime from "./components/elapsedTime";
+import { ChevronLeft, ChevronRight, House, LocateFixed, LogOut, Trophy } from "lucide-react";
+import { Link } from "./lib/navigation";
+import ElapsedTime, { DevBadge, TimeLeft } from "./components/elapsedTime";
 import LeftSidePanel from "./components/leftSidePanel";
 import RightSidePanel from "./components/rightSidePanel";
 import ChatBox from "./components/ui/chatbox";
@@ -38,7 +39,7 @@ export function App() {
   const [announcement, setAnnouncement] = useState("");
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const { me: player, others: otherPlayers, getProperty, actions } = useGame();
+  const { me: player, others: otherPlayers, getProperty, actions, clock, over } = useGame();
   // One floating window per player. Closed windows stay mounted (hidden) so each keeps its
   // message history and dragged position. `slot` picks the starting spot; `z` is the stacking order.
   const [chats, setChats] = useState<{ name: string; open: boolean; slot: number; z: number }[]>([]);
@@ -140,6 +141,11 @@ export function App() {
 
   // Scoreboard is a full-screen modal (covers everything), opened from the header.
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
+  // When the game ends (time's up, or you flipped), the scoreboard opens as the final standings.
+  // It can be closed to look around; the Scoreboard button reopens it.
+  useEffect(() => {
+    if (over) setScoreboardOpen(true);
+  }, [over]);
   // "Flip" (leave the game) asks for confirmation first. Confirming just closes it for now.
   const [flipConfirmOpen, setFlipConfirmOpen] = useState(false);
   // "Clear" in the news feed hides every event up to this id (lives here so it survives collapsing the sidebar).
@@ -224,7 +230,7 @@ function categoryLabel(a: SampleAddress) {
     <UiActionsContext.Provider value={uiActions}>
     <div className="main-page">
       <Modal isOpen={scoreboardOpen} onClose={() => setScoreboardOpen(false)} className="modal-content-fullscreen">
-        <Scoreboard players={[player, ...otherPlayers]} me={player.name} />
+        <Scoreboard players={[player, ...otherPlayers]} meId={player.id} over={over} />
       </Modal>
       <Modal isOpen={flipConfirmOpen} onClose={() => setFlipConfirmOpen(false)} className="modal-content-confirm">
         <div className="confirm">
@@ -235,7 +241,14 @@ function categoryLabel(a: SampleAddress) {
             <button type="button" className="confirm-btn" onClick={() => setFlipConfirmOpen(false)} autoFocus>
               Cancel
             </button>
-            <button type="button" className="confirm-btn confirm-btn-danger" onClick={() => setFlipConfirmOpen(false)}>
+            <button
+              type="button"
+              className="confirm-btn confirm-btn-danger"
+              onClick={() => {
+                setFlipConfirmOpen(false);
+                actions.flip(); // you're out: the final standings open
+              }}
+            >
               <LogOut size={15} aria-hidden="true" /> Flip
             </button>
           </div>
@@ -246,16 +259,29 @@ function categoryLabel(a: SampleAddress) {
           <h1 className="site-title">The DiGiornos</h1>
           <p className="site-tagline">Browse properties up for auction on the map</p>
         </div>
-        {/* Game controls (UI only for now: the status is static and Flip only asks for confirmation) */}
+        {/* Game controls: status, clocks (a dev game has no time limit), menu, scoreboard, Flip */}
         <div className="site-actions">
-          <span className="site-status" role="status">
-            <span className="site-status-dot" aria-hidden="true" /> In progress
+          <span className={`site-status ${over ? "is-over" : ""}`} role="status">
+            <span className="site-status-dot" aria-hidden="true" /> {over ? "Game over" : "In progress"}
           </span>
-          <ElapsedTime />
+          <ElapsedTime startedAt={clock.startedAt} stoppedAt={over?.at} />
+          {clock.endsAt === null ? <DevBadge /> : <TimeLeft endsAt={clock.endsAt} over={!!over} />}
+          {/* Back to the menu. No confirmation: the local game isn't saved anyway (a reload resets it too),
+              and Start game on the menu sets up a fresh one. */}
+          <Link to="/" className="site-btn">
+            <House size={15} aria-hidden="true" /> Menu
+          </Link>
           <button type="button" className="site-btn" onClick={() => setScoreboardOpen(true)} aria-haspopup="dialog">
             <Trophy size={15} aria-hidden="true" /> Scoreboard
           </button>
-          <button type="button" className="site-btn site-btn-leave" onClick={() => setFlipConfirmOpen(true)} aria-haspopup="dialog">
+          <button
+            type="button"
+            className="site-btn site-btn-leave"
+            onClick={() => setFlipConfirmOpen(true)}
+            aria-haspopup="dialog"
+            disabled={!!over}
+            title={over ? "The game is over" : undefined}
+          >
             <LogOut size={15} aria-hidden="true" /> Flip
           </button>
         </div>

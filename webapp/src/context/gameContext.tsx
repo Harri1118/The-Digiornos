@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { loadProperties, type Property } from "@/entities/property/property";
-import { defaultPlayer, loadOtherPlayers, type Player } from "@/entities/player/player";
-import { SAMPLE_NEWS, type NewsItem } from "@/data/sampleNews";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Property } from "@/entities/property/property";
+import type { Player } from "@/entities/player/player";
+import type { NewsItem } from "@/data/sampleNews";
+import { loadOrStartClock, loadSettings, loadSetup, newGameState, type GameClock } from "@/game/setup";
 import * as rules from "@/game/rules";
-import type { Crew, GameState, Visibility } from "@/game/rules";
+import type { Crew, GameOver, GameState, Visibility } from "@/game/rules";
 
 // What every action returns, so callers can show it: a success message or why it was refused.
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
@@ -29,6 +30,11 @@ type GameContextValue = {
     // Recent news, oldest first.
     news: NewsItem[];
 
+    // When the game started and ends (endsAt null: a dev game, no time limit).
+    clock: GameClock;
+    // Set once the game is over (time ran out, or you flipped); every action is refused after that.
+    over: GameOver | undefined;
+
     // Crews (clans). Everyone starts in none.
     crews: Crew[];
     crewOf: (playerId: string) => Crew | undefined;
@@ -51,6 +57,8 @@ type GameContextValue = {
         inviteToCrew: (playerId: string) => ActionResult;
         leaveCrew: () => ActionResult;
         kickFromCrew: (playerId: string) => ActionResult;
+        // Leave the game ("Flip"): you're out, and the game is over for you.
+        flip: () => ActionResult;
     };
 };
 
@@ -60,26 +68,34 @@ const CREW_ANSWER_MS = 1500;
 const GameContext = createContext<GameContextValue | null>(null);
 const NONE: Property[] = [];
 
-function initialState(): GameState {
-    const me = defaultPlayer();
-    // Everyone starts as an opponent: no crews yet.
-    return { meId: me.id, players: [me, ...loadOtherPlayers()], properties: loadProperties(), news: SAMPLE_NEWS, crews: [], crewInvites: [] };
-}
+// The game the menu set up (players, starting balance) with the user's name and icon.
+const initialState = (): GameState => newGameState(loadSettings(), loadSetup());
 
 export function GameProvider({ children }: { children: ReactNode }) {
     // Sample game for now; the backend's game snapshot replaces this.
     const [state, setState] = useState(initialState);
+    // The clock survives a reload of /game (it's stored); Start game on the menu resets it.
+    const [clock] = useState(() => loadOrStartClock(loadSetup()));
     // The latest state, so an action can compute its result synchronously and return it.
     const latest = useRef(state);
     latest.current = state;
 
-    const apply = useCallback((run: (s: GameState) => rules.Result): ActionResult => {
-        const result = run(latest.current);
+    // Runs an action (refused once the game is over) and keeps its new state.
+    const commit = useCallback((result: rules.Result): ActionResult => {
         if (!result.ok) return result;
         latest.current = result.state;
         setState(result.state);
         return { ok: true, message: result.message };
     }, []);
+    const apply = useCallback((run: (s: GameState) => rules.Result) => commit(rules.play(latest.current, run)), [commit]);
+
+    // Time's up: the game ends at the clock's end time (right away if a reload comes after it).
+    useEffect(() => {
+        if (clock.endsAt === null) return; // dev game: never ends on time
+        const end = () => commit(rules.endGame(latest.current, "time", clock.endsAt!));
+        const id = setTimeout(end, Math.max(0, clock.endsAt - Date.now()));
+        return () => clearTimeout(id);
+    }, [clock, commit]);
 
     const updateProperty = useCallback((id: number, changes: Partial<Omit<Property, "id">>) => {
         setState((prev) => ({ ...prev, properties: prev.properties.map((p) => (p.id === id ? { ...p, ...changes } : p)) }));
@@ -114,8 +130,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
             },
             leaveCrew: () => apply((s) => rules.leaveCrew(s)),
             kickFromCrew: (playerId) => apply((s) => rules.kickFromCrew(s, playerId)),
+            flip: () => commit(rules.endGame(latest.current, "flipped", Date.now())),
         };
-    }, [apply, nearbyIds]);
+    }, [apply, commit, nearbyIds]);
 
     // Lookups are rebuilt only when the state changes.
     const value = useMemo<GameContextValue>(() => {
@@ -139,6 +156,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
             isNearby: (id) => nearbyIds.has(id),
             updateProperty,
             news: state.news,
+            clock,
+            over: state.over,
             crews: state.crews,
             crewOf: (playerId) => rules.crewOf(state, playerId),
             crewInvitePending: (playerId) => {
@@ -147,7 +166,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             },
             actions,
         };
-    }, [state, updateProperty, actions, nearbyIds]);
+    }, [state, clock, updateProperty, actions, nearbyIds]);
 
     return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
 }

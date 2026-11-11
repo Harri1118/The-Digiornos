@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { useGame } from "@/context/gameContext";
-import { PLAYER_AVATARS } from "@/data/playerAvatars";
+import { AvatarContent } from "./playerAvatar";
 import { HEALTH } from "@/entities/property/property";
 import { isJailed } from "@/game/rules";
 
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const initialsOf = (name: string) => name.split(" ").map((w) => w[0]).join("").slice(0, 2);
 
 const RADIUS = 70;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -51,13 +50,12 @@ export default function PlayerStats({ playerId, relation }: { playerId: string; 
     const byRemainder = exact.map((v, i) => [v - Math.floor(v), i] as const).sort((a, b) => b[0] - a[0]);
     for (let k = 0; netWorth > 0 && k < 100 - shown.reduce((a, b) => a + b, 0); k++) shown[byRemainder[k]![1]]! += 1;
     const active = hovered === null ? null : slices[hovered];
-    const avatar = PLAYER_AVATARS[player.id];
 
     return (
         <div className="portfolio stats-modal">
             <header className="stats-modal-header">
                 <span className={`stats-modal-avatar other-player-avatar other-player-avatar-${relation === "crew" ? "friend" : "opponent"}`} aria-hidden="true">
-                    {avatar ? <img src={avatar} alt="" /> : initialsOf(player.name)}
+                    <AvatarContent player={player} />
                 </span>
                 <div>
                     <h2 className="portfolio-title">{player.name}</h2>

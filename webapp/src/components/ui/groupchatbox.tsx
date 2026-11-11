@@ -4,10 +4,8 @@ import { useDraggable } from "@/hooks/useDraggable";
 import type { Player } from "@/entities/player/player";
 import ChatComposer, { ChatLog, chatMessage, type ChatMessage } from "./chatComposer";
 import { useGame } from "@/context/gameContext";
-import { PLAYER_AVATARS } from "@/data/playerAvatars";
+import { AvatarContent } from "../playerAvatar";
 import { isJailed } from "@/game/rules";
-
-const initialsOf = (name: string) => name.split(" ").map((w) => w[0]).join("").slice(0, 2);
 
 type GroupChatBoxProps = {
   members: Player[];
@@ -86,7 +84,7 @@ export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
               {everyone.map((p) => (
                 <li key={p.id} className="sitdown-member">
                   <span className="other-player-avatar other-player-avatar-friend" aria-hidden="true">
-                    {PLAYER_AVATARS[p.id] ? <img src={PLAYER_AVATARS[p.id]} alt="" /> : initialsOf(p.name)}
+                    <AvatarContent player={p} />
                   </span>
                   <span className="sitdown-member-name">{p.name}</span>
                   {p.id === me.id && <span className="sitdown-member-tag">You</span>}
