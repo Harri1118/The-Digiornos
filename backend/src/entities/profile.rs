@@ -9,5 +9,7 @@ pub struct Profile {
     pub persona: String,
     pub voice: String,
     pub playstyle: String,
+    pub sample_lines: Vec<String>,
+    pub reference_quotes: Vec<String>,
     pub wins: i32,
 }

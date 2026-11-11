@@ -89,12 +89,12 @@ pub async fn my_record(pool: &PgPool, account: &Account) -> ApiResult<Record> {
 
 pub async fn profiles(pool: &PgPool) -> ApiResult<Vec<Profile>> {
     Ok(sqlx::query_as(
-        "SELECT id, display_name, avatar, persona, voice, playstyle, wins FROM profile ORDER BY display_name",
+        "SELECT id, display_name, avatar, persona, voice, playstyle, sample_lines, reference_quotes, wins FROM profile ORDER BY display_name",
     ).fetch_all(pool).await?)
 }
 
 pub async fn profile(pool: &PgPool, id: &str) -> ApiResult<Profile> {
-    sqlx::query_as("SELECT id, display_name, avatar, persona, voice, playstyle, wins FROM profile WHERE id = $1")
+    sqlx::query_as("SELECT id, display_name, avatar, persona, voice, playstyle, sample_lines, reference_quotes, wins FROM profile WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await?
