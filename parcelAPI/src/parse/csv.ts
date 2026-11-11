@@ -14,7 +14,7 @@ export async function* readCsvRows(stream: Readable): AsyncGenerator<Record<stri
     const values = parseCsvLine(pending);
     pending = "";
     if (!header) {
-      header = values;
+      header = values.map((name) => name.trim().toLowerCase()); // "PARID" and "parid" read the same
       continue;
     }
     const row: Record<string, string> = {};

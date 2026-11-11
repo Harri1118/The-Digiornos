@@ -12,8 +12,9 @@ const AddressZIPLink = process.env.ZIP_LINK;
 // Property Valuation and Assessment Data Tax Classes 1,2,3,4", NYC Department of Finance
 const TaxAddressLink = process.env.CSV_ZIP_LINK ?? process.env.CSV_RAW_LINK;
 
-// Resolved from this file (src/), so it is parcelAPI/db/ wherever the process starts.
-const dbPath = resolve(import.meta.dir, "../db/locations.sqlite");
+// The database is built once (below) and then reused, so keep it on persistent storage: on Railway, a
+// volume (e.g. DB_PATH=/data/locations.sqlite with the volume mounted at /data). Default: parcelAPI/db/.
+const dbPath = process.env.DB_PATH ?? resolve(import.meta.dir, "../db/locations.sqlite");
 
 console.log("Address link: " + AddressZIPLink + "\n");
 console.log("------------------------------------------");

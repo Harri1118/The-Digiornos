@@ -7,10 +7,13 @@ import { downloadZip, extractCSVLocations, extractZIPLocations } from "./injest/
 import { constructRows, constructRowsRawCSV } from "./parse/parse";
 import { prepareDb } from "./prepareDB/preparedb";
 
-// Resolved from this file (src/), so downloads land in parcelAPI/data/ wherever the process starts.
-const locations_path_zip = resolve(import.meta.dir, "../data/locations.zip");
-const prices_path_zip = resolve(import.meta.dir, "../data/prices.csv.zip");
-const prices_path_csv = resolve(import.meta.dir, "../data/prices.csv");
+// Where the source files are downloaded to: DATA_DIR, or parcelAPI/data/ (resolved from this file, so it
+// doesn't depend on where the process starts). Links may be https://, file:// or s3://bucket/key
+// (Bun's fetch reads S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY / S3_ENDPOINT / S3_REGION for s3://).
+const dataDir = process.env.DATA_DIR ?? resolve(import.meta.dir, "../data");
+const locations_path_zip = resolve(dataDir, "locations.zip");
+const prices_path_zip = resolve(dataDir, "prices.csv.zip");
+const prices_path_csv = resolve(dataDir, "prices.csv");
 
 const args = process.argv.slice(1);
 

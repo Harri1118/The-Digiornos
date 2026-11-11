@@ -122,3 +122,13 @@ export class ByteReader {
     return out;
   }
 }
+
+// The first entry with this extension, skipping the hidden files macOS Finder adds when it zips something
+// (`__MACOSX/…` and `._name` resource-fork copies, which have the same extension but aren't the file).
+export function findEntry(names: string[], extension: string): string | undefined {
+  const ext = extension.toLowerCase();
+  return names.find((name) => {
+    const base = name.split("/").pop() ?? "";
+    return name.toLowerCase().endsWith(ext) && !name.startsWith("__MACOSX/") && !base.startsWith("._");
+  });
+}

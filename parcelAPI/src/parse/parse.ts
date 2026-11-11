@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { basename } from "node:path";
 import { createReadStream } from "node:fs";
 import type { Readable } from "node:stream";
-import { openZip } from "./zipEntries";
+import { findEntry, openZip } from "./zipEntries";
 import { readCsvRows } from "./csv";
 import { fillMissingValues } from "./fillMissing";
 import { dbfNumber, dbfText, readDbf, readShp } from "./mappluto";
@@ -14,7 +14,7 @@ const PROGRESS_EVERY = 100_000;
 export async function insertParcelsFromZip(dbPath: string, zipFile: string): Promise<void>{
   const label = basename(zipFile);
   const zip = await openZip(zipFile);
-  const base = zip.names.find((name) => name.toLowerCase().endsWith(".dbf"))?.slice(0, -4);
+  const base = findEntry(zip.names, ".dbf")?.slice(0, -4);
   if (!base || !zip.names.includes(`${base}.shp`)) throw new Error(`${label}: no .dbf + .shp shapefile found`);
   const encoding: BufferEncoding = zip.names.includes(`${base}.cpg`) ? "utf8" : "latin1";
 
@@ -180,7 +180,7 @@ export async function constructRowsRawCSV(dbPath: string, zipFile: string, csv: 
 export async function constructRows(dbPath: string, zipFile: string, csvZip: string){
   await insertParcelsFromZip(dbPath, zipFile);
   const zip = await openZip(csvZip);
-  const member = zip.names.find((name) => name.toLowerCase().endsWith(".csv"));
+  const member = findEntry(zip.names, ".csv");
   if (!member) throw new Error(`${basename(csvZip)}: no .csv file inside`);
   await updatePricesFromCsv(dbPath, await zip.stream(member), `${basename(csvZip)}:${member}`);
   fillMissingValues(dbPath);
