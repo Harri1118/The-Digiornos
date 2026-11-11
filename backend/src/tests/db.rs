@@ -168,3 +168,100 @@ async fn placements_survive_the_game_and_the_account() {
         .await
         .unwrap();
 }
+
+/// Every news kind, event type and ledger reason the code (and the contracts) write is allowed by
+/// the shared CHECK lists, so a migration that rewrites a list and drops one fails here, loudly.
+#[tokio::test]
+async fn every_news_kind_event_type_and_ledger_reason_is_allowed() {
+    let pool = crate::tests::test_pool().await;
+    let fake = crate::parcel_api::fake::FakeParcels::new();
+    let (game_id, accounts) = crate::tests::lobby(&pool, &fake, 1).await;
+    let player = crate::tests::player_id(&pool, game_id, &accounts[0]).await;
+    let news = [
+        "sale",
+        "auction",
+        "burn",
+        "transfer",
+        "sitdown",
+        "foreclosure",
+        "jail",
+        "market",
+        "out",
+        "game_over",
+        "crew",
+        "tax",
+        "debt",
+    ];
+    let events = [
+        "chat",
+        "dm_request",
+        "dm_answer",
+        "news",
+        "property",
+        "player",
+        "auction",
+        "bid",
+        "sitdown_ended",
+        "crew",
+        "game_over",
+        "sitdown",
+        "crew_invite",
+        "penalty",
+        "presence",
+    ];
+    let reasons = [
+        "start",
+        "buy",
+        "sell",
+        "burn_payout",
+        "invest",
+        "auction_sale",
+        "auction_purchase",
+        "tax",
+        "upkeep",
+    ];
+    for kind in news {
+        let ok = sqlx::query("INSERT INTO news_item (game_id, kind, text) VALUES ($1, $2, 'x')")
+            .bind(game_id)
+            .bind(kind)
+            .execute(&pool)
+            .await;
+        assert!(ok.is_ok(), "news kind {kind} isn't allowed");
+    }
+    for kind in events {
+        let ok = sqlx::query("INSERT INTO game_event (game_id, type) VALUES ($1, $2)")
+            .bind(game_id)
+            .bind(kind)
+            .execute(&pool)
+            .await;
+        assert!(ok.is_ok(), "event type {kind} isn't allowed");
+    }
+    for reason in reasons {
+        let ok = sqlx::query(
+            "INSERT INTO ledger_entry (game_id, player_id, amount, reason) VALUES ($1, $2, 0, $3)",
+        )
+        .bind(game_id)
+        .bind(player)
+        .bind(reason)
+        .execute(&pool)
+        .await;
+        assert!(ok.is_ok(), "ledger reason {reason} isn't allowed");
+    }
+    for status in ["live", "sold", "no_bids", "fell_through", "cancelled"] {
+        let ok = sqlx::query(
+            "INSERT INTO auction (game_id, bbl, seller_player_id, visibility, status, opening_price, ends_at) \
+             SELECT $1, bbl, $2, 'public', $3, 1, now() FROM game_property WHERE game_id = $1 LIMIT 1",
+        )
+        .bind(game_id)
+        .bind(player)
+        .bind(status)
+        .execute(&pool)
+        .await;
+        assert!(ok.is_ok(), "auction status {status} isn't allowed");
+    }
+    sqlx::query("DELETE FROM game WHERE id = $1")
+        .bind(game_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+}

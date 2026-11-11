@@ -86,8 +86,9 @@ pub struct FlipResult {
     pub game: Game, // status "ended" if this flip left one player standing
 }
 
-/// POST /games/:id/flip: the caller leaves the game for good (their properties and cash stay
-/// theirs and still count for the standings). Ends the game if that leaves one player standing.
+/// POST /games/:id/flip: the caller leaves the game for good. Their properties go back on the market
+/// (economy.md: out players); their cash still counts for the standings. Ends the game if that leaves
+/// one player standing.
 pub async fn flip(
     pool: &PgPool,
     account: &Account,
@@ -107,6 +108,8 @@ pub async fn flip(
         .bind(me_id)
         .execute(&mut *tx)
         .await?;
+    // Their properties go back on the market (economy.md: out players).
+    crate::game::auctions::release_out_player(&mut tx, game_id, me_id, &me.name, now).await?;
     post_news(
         &mut tx,
         game_id,
@@ -168,6 +171,7 @@ pub async fn check_game(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> Api
     for (player_id, name) in &broke {
         let text = format!("{name} was in debt for 10 minutes and is out of the game.");
         post_news(&mut tx, game_id, "out", &text, Some(*player_id), None).await?;
+        crate::game::auctions::release_out_player(&mut tx, game_id, *player_id, name, now).await?;
         emit(
             &mut tx,
             game_id,
@@ -207,6 +211,8 @@ async fn end_game(
     ended_by: &str,
     now: DateTime<Utc>,
 ) -> ApiResult<()> {
+    // Auctions still running close as they stand, before the standings count the money.
+    crate::game::auctions::settle_all(tx, game.id, now).await?;
     sqlx::query("UPDATE game SET status = 'ended', ended_at = $2, ended_by = $3 WHERE id = $1")
         .bind(game.id)
         .bind(now)
@@ -352,6 +358,13 @@ pub async fn run(pool: PgPool, grace: Duration) {
 }
 
 async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<()> {
+    // Auctions whose time is up, then the hourly tax and upkeep, then the game itself (economy.md).
+    if let Err(err) = crate::game::auctions::tick(pool, now).await {
+        eprintln!("auction tick: {}", err.message);
+    }
+    if let Err(err) = crate::game::penalties::tick(pool, now).await {
+        eprintln!("penalty tick: {}", err.message);
+    }
     crate::game::events::prune(pool, now).await?;
     let due: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM game g WHERE status = 'in_progress' AND ( \

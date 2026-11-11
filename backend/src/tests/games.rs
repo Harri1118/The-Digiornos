@@ -568,7 +568,7 @@ async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
 }
 
 #[tokio::test]
-async fn a_game_with_nobody_in_it_cannot_start() {
+async fn a_game_needs_at_least_2_players_to_start() {
     let pool = test_pool().await;
     let fake = FakeParcels::new();
     let host = human(&pool).await;
@@ -578,7 +578,84 @@ async fn a_game_with_nobody_in_it_cannot_start() {
     let err = game::start_game(&pool, &fake, &host, game.id)
         .await
         .unwrap_err();
-    assert_eq!(err.message, "Nobody has joined this game yet.");
+    assert_eq!(
+        (err.status, err.message.as_str()),
+        (
+            StatusCode::CONFLICT,
+            "A game needs at least 2 players to start; nobody has joined yet."
+        )
+    );
     game::join_game(&pool, &fake, &host, game.id).await.unwrap();
+    let err = game::start_game(&pool, &fake, &host, game.id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.message,
+        "A game needs at least 2 players to start; only 1 has joined."
+    );
+    // Agents count.
+    let agent = auth::register(
+        &pool,
+        &unique_username(),
+        "pw",
+        NewAccount::Agent {
+            profile_id: "paulie-walnuts",
+        },
+    )
+    .await
+    .unwrap();
+    game::join_game(&pool, &fake, &agent, game.id)
+        .await
+        .unwrap();
     assert!(game::start_game(&pool, &fake, &host, game.id).await.is_ok());
+}
+
+#[tokio::test]
+async fn the_same_character_never_plays_twice_in_one_game() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let host = human(&pool).await;
+    let game = game::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+    let agent = || async {
+        auth::register(
+            &pool,
+            &unique_username(),
+            "pw",
+            NewAccount::Agent {
+                profile_id: "silvio-dante",
+            },
+        )
+        .await
+        .unwrap()
+    };
+    game::join_game(&pool, &fake, &agent().await, game.id)
+        .await
+        .unwrap();
+    let err = game::join_game(&pool, &fake, &agent().await, game.id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (err.status, err.message.as_str()),
+        (
+            StatusCode::CONFLICT,
+            "Silvio Dante is already in this game: register as another character to join."
+        )
+    );
+    // Humans have no character: any number of them.
+    for _ in 0..2 {
+        game::join_game(&pool, &fake, &human(&pool).await, game.id)
+            .await
+            .unwrap();
+    }
+    // The database refuses it too, whatever the code does.
+    let dup = sqlx::query(
+        "INSERT INTO game_player (game_id, account_id, character) \
+         SELECT game_id, account_id, character FROM game_player WHERE game_id = $1 AND character = 'silvio-dante'",
+    )
+    .bind(game.id)
+    .execute(&pool)
+    .await;
+    assert!(dup.is_err());
 }

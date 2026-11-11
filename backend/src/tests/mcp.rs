@@ -544,6 +544,12 @@ fn every_player_route_has_an_mcp_tool() {
             ("post", "/games/{id}/flip") => &["flip"],
             ("post", "/games/{id}/properties/{bbl}/transfer") => &["transfer"],
             ("post", "/games/{id}/properties/{bbl}/{action}") => &["buy", "sell", "burn", "invest"],
+            // economy (tasks/contracts/economy.md)
+            ("post", "/games/{id}/auctions") => &["start_auction"],
+            ("get", "/games/{id}/auctions/{aid}") => &["get_auction"],
+            ("post", "/games/{id}/auctions/{aid}/invites") => &["invite_to_auction"],
+            ("post", "/games/{id}/auctions/{aid}/bids") => &["bid"],
+            ("post", "/games/{id}/auctions/{aid}/pass") => &["pass_auction"],
             _ => return None,
         })
     };

@@ -23,7 +23,12 @@ From your 5th foreclosure on you risk jail (50%, then +15% each time); jailed pl
 and transfer have no cooldown.
 - The market refreshes every 10-15 minutes: new listings appear, a few unsold ones disappear.
 - Time runs fast: one in-game hour every 2 real minutes. Games last about 10 minutes (ends_at in get_game).
-- You're out if you Flip (leave for good) or stay in debt (below $0) for over 10 minutes.
+- Every in-game hour you pay property tax (2% of each property's worth) and upkeep ($50 per property, +$150 \
+per time it was ever burnt, doubled while it sits burnt). Keep cash for it; get_game's penalties shows your next bill.
+- Auctions: put your property up (start_auction, public or invite-only private); it runs 60 seconds. Bid more \
+than the high bid; you can bid up to your cash plus your properties' worth (me.max_bid). The winner pays even if \
+that puts them below $0. pass_auction drops out; it closes early once everyone but the high bidder has passed.
+- You're out if you Flip (leave for good) or stay in debt (below $0) for over 10 minutes: sell to get back above $0.
 - The game ends when time runs out (everyone ranked by net worth = cash + property worth) or when one player is \
 left standing (they win; the rest by net worth). 1st place gets a win; every placement goes on your record.
 Loop: get_game to see the board, act (buy/sell/burn/invest/transfer), then wait_for_events (pass last_id back as \

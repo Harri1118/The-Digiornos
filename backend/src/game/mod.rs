@@ -1,9 +1,11 @@
 //! Games: create, join, start, list, snapshot, and the property actions. The service layer shared
 //! by REST (now) and MCP (phase 4). Every action runs in one transaction with row locks.
 
+pub mod auctions;
 pub mod events;
 pub mod game_over;
 pub mod market;
+pub mod penalties;
 pub mod presence;
 pub mod records;
 pub mod rules;
@@ -189,6 +191,26 @@ pub async fn emit(
         .bind(payload)
         .execute(tx)
         .await?;
+    Ok(())
+}
+
+/// A realtime event for only these players (`audience`; None = everyone in the game).
+pub async fn emit_to(
+    tx: &mut PgConnection,
+    game_id: Uuid,
+    kind: &str,
+    payload: Value,
+    audience: Option<&[Uuid]>,
+) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO game_event (game_id, type, payload, audience) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(game_id)
+    .bind(kind)
+    .bind(payload)
+    .bind(audience)
+    .execute(tx)
+    .await?;
     Ok(())
 }
 

@@ -17,6 +17,7 @@ use super::character::{self, GAME_GUIDE, STAY_IN_CHARACTER};
 use super::{DigiornosMcp, random_hex, reply, with_reminder};
 use crate::auth::{self, NewAccount};
 use crate::error::ApiError;
+use crate::game::auctions::{self, Visibility};
 use crate::game::events;
 use crate::game::game_over;
 use crate::game::records;
@@ -104,6 +105,50 @@ pub struct WaitArgs {
     pub after_id: Option<i64>,
     /// How long to wait for something new (default 20, max 30).
     pub timeout_seconds: Option<u64>,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct StartAuctionArgs {
+    pub game_id: Uuid,
+    /// Your property's BBL.
+    pub bbl: i64,
+    /// "public": anyone may bid, every bid is public. "private": only the players you invite may bid,
+    /// and only you and they see the bids.
+    pub visibility: Visibility,
+    /// Players to invite right away (players[].id in get_game). Optional.
+    #[serde(default)]
+    pub invite_player_ids: Vec<Uuid>,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AuctionArgs {
+    pub game_id: Uuid,
+    /// The auction's id (auctions[].id in get_game, or auction_id in the events).
+    pub auction_id: Uuid,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InviteToAuctionArgs {
+    pub game_id: Uuid,
+    pub auction_id: Uuid,
+    /// The players to invite (players[].id in get_game).
+    pub player_ids: Vec<Uuid>,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct BidArgs {
+    pub game_id: Uuid,
+    pub auction_id: Uuid,
+    /// Whole dollars, more than the high bid (min_bid in the auction).
+    pub amount: i64,
     #[schemars(description = SESSION_TOKEN_DOC)]
     pub session_token: Option<String>,
 }
@@ -350,7 +395,8 @@ impl DigiornosMcp {
     }
 
     #[tool(
-        description = "Flip: leave the game for good (you're out; your cash and properties still count)."
+        description = "Flip: leave the game for good (you're out; your properties go back on the market, your \
+                          cash still counts)."
     )]
     async fn flip(
         &self,
@@ -436,6 +482,123 @@ impl DigiornosMcp {
                     Utc::now(),
                 )
                 .await
+            }
+            .await,
+        )
+    }
+
+    // ---- auctions ----
+
+    #[tool(
+        description = "Put your property up for a 60-second auction (not while in jail). Bidding opens at its \
+                          worth; the top bidder pays you and gets it, even if that puts them in debt. Private = \
+                          invite-only."
+    )]
+    async fn start_auction(
+        &self,
+        Parameters(a): Parameters<StartAuctionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                auctions::start(
+                    self.pool(),
+                    self.state.parcels.as_ref(),
+                    &account,
+                    a.game_id,
+                    a.bbl,
+                    a.visibility,
+                    &a.invite_player_ids,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Invite players to bid in your auction (seller only).")]
+    async fn invite_to_auction(
+        &self,
+        Parameters(a): Parameters<InviteToAuctionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                auctions::invite(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.auction_id,
+                    &a.player_ids,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Bid in an auction: more than the high bid (min_bid). You can bid at most your cash plus \
+                          your properties' worth, minus your leading bids elsewhere (me.max_bid). Winning may put \
+                          you in debt: you pay even below $0."
+    )]
+    async fn bid(
+        &self,
+        Parameters(a): Parameters<BidArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                auctions::bid(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.auction_id,
+                    a.amount,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Pass on an auction: you're out of it for good. It closes early once everyone but the high \
+                          bidder has passed."
+    )]
+    async fn pass_auction(
+        &self,
+        Parameters(a): Parameters<AuctionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                auctions::pass(self.pool(), &account, a.game_id, a.auction_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "One auction: bids, high bid, min_bid, who's invited and who passed, and whether you can \
+                          bid (me). A private auction you're not invited to shows sealed."
+    )]
+    async fn get_auction(
+        &self,
+        Parameters(a): Parameters<AuctionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                auctions::get(self.pool(), &account, a.game_id, a.auction_id, Utc::now()).await
             }
             .await,
         )

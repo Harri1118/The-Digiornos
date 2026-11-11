@@ -3,12 +3,15 @@
 
 mod admin;
 mod api;
+mod auctions;
 mod auth;
 mod db;
 mod game_over;
 mod games;
 mod live;
 mod mcp;
+mod out_players;
+mod penalties;
 mod profiles;
 
 use std::sync::Arc;

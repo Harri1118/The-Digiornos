@@ -14,7 +14,10 @@ use crate::entities::game::player::{Player, player_columns, player_from};
 use crate::entities::game::property::{Property, property_columns};
 use crate::entities::game::{ENDED, Game, LOBBY, game_columns};
 use crate::error::{ApiError, ApiResult};
+use crate::game::auctions::{self, Auction};
 use crate::game::game_over::{self, Standing};
+use crate::game::penalties::{self, PenaltyInfo};
+use crate::game::rules;
 use crate::game::{events, market, presence};
 use crate::parcel_api::{Parcel, ParcelApi};
 
@@ -127,6 +130,10 @@ pub async fn join_game(
     if already {
         return Err(ApiError::conflict("You're already in this game."));
     }
+    // Each character plays at most once per game (the DB's unique index backs this up).
+    if let Some(name) = character_taken(&mut tx, game_id, account.profile_id.as_deref()).await? {
+        return Err(character_taken_error(&name));
+    }
 
     let in_game: Vec<(i64, bool)> =
         sqlx::query_as("SELECT bbl, listed_at IS NULL FROM game_property WHERE game_id = $1")
@@ -158,7 +165,13 @@ pub async fn join_game(
     .bind(&account.profile_id) // agents play their profile; humans have none
     .bind(game.starting_balance)
     .fetch_one(&mut *tx)
-    .await?;
+    .await
+    .map_err(|err| match &err {
+        sqlx::Error::Database(db) if db.constraint() == Some("game_player_character_idx") => {
+            character_taken_error(account.profile_id.as_deref().unwrap_or("That character"))
+        }
+        _ => err.into(),
+    })?;
     ledger(
         &mut tx,
         game_id,
@@ -197,6 +210,31 @@ pub async fn join_game(
     })
 }
 
+/// The display name of `character` if someone in this game already plays it.
+async fn character_taken(
+    tx: &mut sqlx::PgConnection,
+    game_id: Uuid,
+    character: Option<&str>,
+) -> ApiResult<Option<String>> {
+    let Some(character) = character else {
+        return Ok(None); // humans have no character
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT pr.display_name FROM game_player gp JOIN profile pr ON pr.id = gp.character \
+         WHERE gp.game_id = $1 AND gp.character = $2",
+    )
+    .bind(game_id)
+    .bind(character)
+    .fetch_optional(tx)
+    .await?)
+}
+
+fn character_taken_error(name: &str) -> ApiError {
+    ApiError::conflict(format!(
+        "{name} is already in this game: register as another character to join."
+    ))
+}
+
 /// Host only: lobby → in_progress, the clock starts, and the first market refresh runs right away
 /// so there's something to buy (if it fails, the market loop retries on its next tick).
 pub async fn start_game(
@@ -221,8 +259,16 @@ pub async fn start_game(
         .bind(game_id)
         .fetch_one(&mut *tx)
         .await?;
-    if players == 0 {
-        return Err(ApiError::conflict("Nobody has joined this game yet."));
+    if players < rules::MIN_PLAYERS_TO_START {
+        let joined = match players {
+            0 => "nobody has joined yet".to_owned(),
+            1 => "only 1 has joined".to_owned(),
+            n => format!("only {n} have joined"),
+        };
+        return Err(ApiError::conflict(format!(
+            "A game needs at least {} players to start; {joined}.",
+            rules::MIN_PLAYERS_TO_START
+        )));
     }
     sqlx::query(
         "UPDATE game SET status = 'in_progress', started_at = now(), next_market_refresh_at = now() WHERE id = $1",
@@ -251,6 +297,9 @@ pub struct Snapshot {
     pub players: Vec<PlayerView>,
     pub properties: Vec<Property>, // owned, on the market, and foreclosed; parcel details by bbl from the parcel API
     pub standings: Option<Vec<Standing>>, // once the game has ended
+    pub auctions: Vec<Auction>,    // live auctions, as the caller may see them
+    pub my_auction_invites: Vec<Uuid>, // live auctions the caller is invited to and hasn't answered
+    pub penalties: PenaltyInfo,    // tax + upkeep: rates, next charge, the caller's bill
     /// The highest event id in the game when this was read: the WebSocket's first `after`.
     pub last_event_id: i64,
 }
@@ -315,11 +364,16 @@ pub async fn snapshot(
         " FROM game_property WHERE game_id = $1 ORDER BY bbl"
     );
     let properties = sqlx::query_as(sql).bind(game_id).fetch_all(pool).await?;
+    let mut conn = pool.acquire().await?;
     let standings = if game.status == ENDED {
-        Some(game_over::standings(&mut *pool.acquire().await?, &game).await?)
+        Some(game_over::standings(&mut conn, &game).await?)
     } else {
         None
     };
+    let me_player = load_player(&mut conn, me, false).await?;
+    let (auctions, my_auction_invites) =
+        auctions::for_snapshot(&mut conn, game_id, &me_player, now).await?;
+    let penalties = penalties::info(&mut conn, &game, &me_player).await?;
     Ok(Snapshot {
         standings,
         game_hours: game.game_hours(now),
@@ -328,5 +382,8 @@ pub async fn snapshot(
         players,
         properties,
         last_event_id,
+        auctions,
+        my_auction_invites,
+        penalties,
     })
 }

@@ -21,6 +21,47 @@ pub const INVEST_RETURN: f64 = 1.25; // ...and each $1 adds $1.25 to the propert
 
 pub const JAIL_MESSAGE: &str = "You're in jail: you can only buy, invest and sell.";
 
+// ---- economy: auctions, penalties, start rules (tasks/contracts/economy.md explains the numbers) ----
+
+/// An auction runs this long from its start (as in the webapp's auction window).
+pub const AUCTION_SECONDS: i64 = 60;
+/// Property tax: this share of each property's worth, every in-game hour.
+pub const TAX_RATE_PER_HOUR: f64 = 0.02;
+/// Upkeep per property per in-game hour: a base, plus this much per burn the building has had...
+pub const UPKEEP_BASE: i64 = 50;
+pub const UPKEEP_PER_BURN: i64 = 150;
+/// ...times this while it sits burnt (Disrepair).
+pub const DISREPAIR_UPKEEP_MULTIPLIER: i64 = 2;
+/// A game can't start with fewer players than this (agents count).
+pub const MIN_PLAYERS_TO_START: i64 = 2;
+/// In debt for longer than this, in a row, and you're out (the game-over loop applies it).
+pub use super::game_over::DEBT_LIMIT;
+
+/// One hour of property tax on this property.
+pub fn property_tax(p: &Property) -> i64 {
+    js_round(p.worth as f64 * TAX_RATE_PER_HOUR)
+}
+
+/// One hour of upkeep on this property: grows with its burns, doubled while it's burnt.
+pub fn upkeep(p: &Property) -> i64 {
+    let base = UPKEEP_BASE + UPKEEP_PER_BURN * i64::from(p.burns);
+    if p.health == BURNT {
+        base * DISREPAIR_UPKEEP_MULTIPLIER
+    } else {
+        base
+    }
+}
+
+/// Putting your property up for auction (rules.ts startAuction): yours, not foreclosed, not already
+/// on auction, and you're not in jail.
+pub fn start_auction(me: &Player, p: &Property, address: &str) -> Result<(), String> {
+    owned_by_me_not_auctioned(me, p, address)?;
+    if is_jailed(me) {
+        return Err(JAIL_MESSAGE.into());
+    }
+    Ok(())
+}
+
 /// A number in [0, 1), like Math.random. Tests pass scripted rolls to make the odds predictable.
 pub type Rng<'a> = &'a mut dyn FnMut() -> f64;
 
@@ -652,6 +693,54 @@ mod tests {
         assert!(err(burn(&me, &p, ADDRESS, &mut rolls(&[0.0]))).contains("up for auction"));
         assert!(err(transfer(&me, &p, ADDRESS, Some(&tony))).contains("up for auction"));
         ok(invest(&me, &p, ADDRESS));
+    }
+
+    #[test]
+    fn tax_and_upkeep_follow_worth_burns_and_disrepair() {
+        let me = player("Antonio Alto");
+        let p = Property {
+            worth: 9_780,
+            ..property(Some(&me))
+        };
+        assert_eq!(property_tax(&p), 196); // 2% of $9,780 = 195.6
+        assert_eq!(upkeep(&p), 50);
+        let thrice_burnt = Property {
+            burns: 3,
+            ..p.clone()
+        };
+        assert_eq!(upkeep(&thrice_burnt), 500);
+        let sitting_burnt = Property {
+            health: BURNT.into(),
+            ..thrice_burnt
+        };
+        assert_eq!(upkeep(&sitting_burnt), 1_000);
+    }
+
+    #[test]
+    fn start_auction_needs_your_own_unauctioned_property_and_no_jail() {
+        let me = player("Antonio Alto");
+        let tony = player("Tony Soprano");
+        assert!(start_auction(&me, &property(Some(&me)), ADDRESS).is_ok());
+        assert_eq!(
+            start_auction(&me, &property(Some(&tony)), ADDRESS).unwrap_err(),
+            format!("You don't own {ADDRESS}.")
+        );
+        let on_auction = Property {
+            on_auction: true,
+            ..property(Some(&me))
+        };
+        assert_eq!(
+            start_auction(&me, &on_auction, ADDRESS).unwrap_err(),
+            format!("{ADDRESS} is up for auction until it closes.")
+        );
+        let jailed = Player {
+            status: JAILED.into(),
+            ..me.clone()
+        };
+        assert_eq!(
+            start_auction(&jailed, &property(Some(&jailed)), ADDRESS).unwrap_err(),
+            JAIL_MESSAGE
+        );
     }
 
     #[test]

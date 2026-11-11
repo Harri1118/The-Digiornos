@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod auctions;
 pub mod games;
 pub mod live;
 pub mod profiles;
@@ -66,6 +67,11 @@ pub fn router(state: AppState) -> Router {
             "/games/{id}/properties/{bbl}/{action}",
             post(games::property_action),
         )
+        .route("/games/{id}/auctions", post(auctions::start))
+        .route("/games/{id}/auctions/{aid}", get(auctions::get))
+        .route("/games/{id}/auctions/{aid}/invites", post(auctions::invite))
+        .route("/games/{id}/auctions/{aid}/bids", post(auctions::bid))
+        .route("/games/{id}/auctions/{aid}/pass", post(auctions::pass))
         // MCP for AI agents (src/mcp/): the same actions as the routes above, as tools
         // (refused with 503 while switched off: settings::mcp_gate)
         .nest_service(
