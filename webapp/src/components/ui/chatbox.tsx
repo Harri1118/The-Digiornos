@@ -22,7 +22,7 @@ export default function ChatBox({ title, avatar, onClose }: ChatBoxProps) {
   const post = (message: ChatMessage) => {
     setMessages((prev) => [...prev, message]);
     // Simulate a reply after 1 second to what the user says (not to command results).
-    if (message.kind === "system") return;
+    if (message.kind === "system" || message.kind === "notice") return;
     const said = message.kind === "text" ? message.text : message.emoji;
     setTimeout(() => {
       setMessages((prev) => [...prev, chatMessage({ kind: "text", text: `Got your message: ${said}`, mine: false })]);

@@ -22,6 +22,7 @@ export type Player = {
     icon?: string, // humans: their profile icon id (data/profileIcons.ts); bots show their picture instead
     character?: string, // online bots (AI agents): the profile they play, e.g. "tony-soprano" (its picture)
     isAgent?: boolean, // online: an AI agent (MCP) playing a character; shown with an "AI" badge
+    out?: "flipped" | "debt", // online: left the game (flipped, or too long in debt); their properties went back on the market
 }
 
 export function defaultPlayer(): Player{

@@ -1,5 +1,6 @@
 import { HEALTH, type Property } from "@/entities/property/property";
 import { byName } from "@/lib/names";
+import { nicknamesOf } from "./nicknames";
 import type { Player } from "@/entities/player/player";
 import { foreclosureChance, GAME_OVER_MESSAGE, isJailed, JAIL_MESSAGE, type Visibility } from "./rules";
 
@@ -68,10 +69,13 @@ const onMarket = (ctx: CommandContext) => ctx.properties.filter((p) => p.owned_b
 
 // ---- matching ----
 
-type Named<T> = { name: string; value: T };
+// `name` is what's matched against what was typed; `label` (if set) is what's shown and inserted:
+// a nickname matches, but the suggestion shows and inserts the display name.
+type Named<T> = { name: string; value: T; label?: string };
 const properties = (list: Property[]): Named<Property>[] => list.map((p) => ({ name: p.address, value: p }));
 // Alphabetically, so suggestions list players in name order (prefix matches first, see `rank`).
-const players = (list: Player[]): Named<Player>[] => byName(list).map((p) => ({ name: p.name, value: p }));
+const players = (list: Player[]): Named<Player>[] =>
+    byName(list).flatMap((p) => [{ name: p.name, value: p }, ...nicknamesOf(p.name).map((nick) => ({ name: nick, value: p, label: p.name }))]);
 
 // The longest candidate the text starts with, ending at a word boundary (end, space or comma), and
 // what's left after it. "215 First St" must not match "215 First Street".
@@ -194,13 +198,17 @@ export function parseCommand(input: string, ctx: CommandContext): Parsed {
 
 // Players first (including you), then properties.
 const statusTargets = (ctx: CommandContext): Named<StatusTarget>[] => [
-    ...byName([ctx.me, ...ctx.others]).map((player) => ({ name: player.name, value: { kind: "player" as const, player } })),
+    ...byName([ctx.me, ...ctx.others]).flatMap((player) => {
+        const value = { kind: "player" as const, player };
+        return [{ name: player.name, value }, ...nicknamesOf(player.name).map((nick) => ({ name: nick, value, label: player.name }))];
+    }),
     ...ctx.properties.map((property) => ({ name: property.address, value: { kind: "property" as const, property } })),
 ];
 
 // ---- suggestions ----
 
 // Case-insensitive substring match, prefix matches first, capped.
+// Each value once (a player may match by name and by nickname): its best match wins.
 function rank<T>(query: string, candidates: Named<T>[], max = MAX_SUGGESTIONS): Named<T>[] {
     const q = query.trim().toLowerCase();
     const prefix: Named<T>[] = [];
@@ -210,8 +218,14 @@ function rank<T>(query: string, candidates: Named<T>[], max = MAX_SUGGESTIONS): 
         if (name.startsWith(q)) prefix.push(c);
         else if (name.includes(q)) inside.push(c);
     }
-    return [...prefix, ...inside].slice(0, max);
+    const seen = new Set<T>();
+    return [...prefix, ...inside].filter((c) => !seen.has(c.value) && (seen.add(c.value), true)).slice(0, max);
 }
+
+// The argument typed is exactly a display name (a nickname alone keeps the list open: "tony" is also
+// the start of "Tony Blundetto").
+const isComplete = (ranked: Named<unknown>[], query: string) =>
+    ranked.some((c) => !c.label && c.name.toLowerCase() === query.trim().toLowerCase());
 
 // The autocomplete list for what's typed so far: commands after "/", then whatever the current
 // argument expects. Empty when nothing fits or the argument is already complete (so Enter sends).
@@ -239,8 +253,8 @@ export function suggest(input: string, ctx: CommandContext): Suggestion[] {
     const list = (prefix: string, query: string, kind: Suggestion["kind"], candidates: Named<unknown>[], sep: string): Suggestion[] => {
         const ranked = rank(query, candidates);
         // The argument is already complete and nothing follows it: no list, so Enter sends.
-        if (!sep && ranked.some((c) => c.name.toLowerCase() === query.trim().toLowerCase())) return [];
-        return ranked.map((c) => ({ label: c.name, value: prefix + c.name + sep, kind }));
+        if (!sep && isComplete(ranked, query)) return [];
+        return ranked.map((c) => ({ label: c.label ?? c.name, value: prefix + (c.label ?? c.name) + sep, kind }));
     };
 
     switch (split.name) {
@@ -287,7 +301,7 @@ export function suggest(input: string, ctx: CommandContext): Suggestion[] {
             }
             const free = ctx.others.filter((p) => !picked.includes(p) && !isJailed(p));
             // A complete name can end the list: close it so Enter sends (typing ", " offers more).
-            if (matchWhole(text, players(ctx.others))) return [];
+            if (matchWhole(text, players(ctx.others).filter((c) => !c.label))) return [];
             return list(input.slice(0, input.length - text.length), text, "player", players(free), ", ");
         }
 
@@ -304,8 +318,8 @@ export function suggest(input: string, ctx: CommandContext): Suggestion[] {
                 return [{ label: "all", value: input.slice(0, input.length - word.length) + "all", kind: "option", detail: "Share it with the chat" }];
             }
             const ranked = rank(query, targets);
-            if (ranked.some((c) => c.name.toLowerCase() === query.trim().toLowerCase())) return [];
-            const out: Suggestion[] = ranked.map(({ name, value }) => ({ label: name, value: prefix + name, kind: value.kind }));
+            if (isComplete(ranked, query)) return [];
+            const out: Suggestion[] = ranked.map(({ name, value, label }) => ({ label: label ?? name, value: prefix + (label ?? name), kind: value.kind }));
             // "all" first while nothing (or a start of "all") is typed.
             if (!lead && "all".startsWith(query.toLowerCase())) {
                 out.unshift({ label: "all", value: `${head}all `, kind: "option", detail: "Share it with the chat" });

@@ -1,26 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import type { Property } from "@/entities/property/property";
-import { GameContext, ONLINE_ONLY_MESSAGE, type ActionResult, type GameContextValue } from "@/context/gameContext";
+import { GameContext, type ActionResult, type GameContextValue } from "@/context/gameContext";
 import { Link, navigate } from "@/lib/navigation";
 import { setMenuNote } from "@/lib/menuNote";
-import { api, type Parcel, type ServerActionResult, type Snapshot } from "./api";
-import { addNews, missingParcels, toClock, toGameOver, toNewsItem, toPlayer, toProperty, toStandings } from "./mapping";
+import { api, type Auction, type AuctionResult, type DmThread, type Parcel, type Result, type ServerActionResult, type ServerChatMessage, type Snapshot } from "./api";
+import { addNews, missingParcels, toClock, toCrew, toGameOver, toNews, toNewsItem, toPlayer, toProperty, toStandings } from "./mapping";
 import { dropSession, useSession } from "./session";
 import { useGameEvents } from "./useGameEvents";
 import type { EventHandlers, StopReason } from "./live";
 import type { NewsItem } from "@/data/sampleNews";
+import { channelKey, emptySocial, socialReducer, type Channel } from "./social";
+import { OnlineContext, type OnlineApi, type OnlineResult } from "./onlineContext";
 
 // An online game (/game/<id>): the server's snapshot is the game, kept current by its live events
-// (useGameEvents: the WebSocket). Events handled in place update their own state (news now; chat,
-// sitdowns, invites and auctions plug into `handlers` per type); any other event refetches the
-// snapshot (debounced). The snapshot is polled only while the socket is down. Actions are REST calls
-// whose results are merged in right away. Parcel details (address, borough…) come from the parcel
-// API by BBL, fetched once each.
-// Features not wired online yet (auctions, sitdowns, chat, crews) refuse with ONLINE_ONLY_MESSAGE.
+// (useGameEvents: the WebSocket). Event types handled in place update their own state (`handlers`:
+// news, chat, DM requests and answers, sitdown endings, crew invites I sent); every other or unknown
+// type (crew, sitdown, auction, bid, penalty, property, player, presence, game_over…) refetches the
+// snapshot, debounced. The snapshot is polled only while the socket is down. Actions are REST calls
+// whose answers are merged in at once; the server's message or error text is what callers show.
+// Parcel details (address, borough…) come from the parcel API by BBL, fetched once each.
+// GameContext carries what dev games share; OnlineContext (useOnline) what only online games have.
 
 const POLL_MS = 2000;
 const NONE: Property[] = [];
-const notYet = (): ActionResult => ({ ok: false, error: ONLINE_ONLY_MESSAGE });
+const notOnline = (): ActionResult => ({ ok: false, error: "Online games start in the lobby." });
 
 // Why the game can't be shown (instead of the game).
 type Problem = { title: string; text: string } | null;
@@ -32,12 +35,15 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
   const [problem, setProblem] = useState<Problem>(null);
   // The first snapshot's last_event_id: the socket's first cursor (null until it's read).
   const [after, setAfter] = useState<number | null>(null);
-  // News that arrived as live events (oldest first, each once).
-  const [news, setNews] = useState<NewsItem[]>([]);
+  // News that arrived as live events (merged with the snapshot's latest 15; oldest first, each once).
+  const [liveNews, setLiveNews] = useState<NewsItem[]>([]);
+  const [social, dispatch] = useReducer(socialReducer, emptySocial);
   // Parcel details by BBL; `parcelsVersion` re-renders when new ones arrive.
   const parcels = useRef(new Map<number, Parcel>());
   const [parcelsVersion, setParcelsVersion] = useState(0);
   const fetchingParcels = useRef(false);
+  const meRef = useRef<string>("");
+  meRef.current = snapshot?.me ?? "";
 
   const loadParcels = useCallback(async (s: Snapshot) => {
     if (fetchingParcels.current) return;
@@ -46,7 +52,7 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
     fetchingParcels.current = true;
     for (const batch of batches) {
       const r = await api.parcels(batch);
-      if (!r.ok) break; // the parcel API is down: addresses show as BBLs, retried on the next poll
+      if (!r.ok) break; // the parcel API is down: addresses show as BBLs, retried on the next refetch
       for (const p of r.data) parcels.current.set(p.BBL, p);
     }
     fetchingParcels.current = false;
@@ -78,27 +84,44 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
     else if (!snapshot) setProblem({ title: "Can't load the game", text: r.error });
   }, [token, gameId, loadParcels, snapshot]);
 
+  // DM threads aren't in the snapshot: loaded once, then kept by events (and reloaded on a reconnect).
+  const loadThreads = useCallback(async () => {
+    if (!token) return;
+    const r = await api.listDms(token, gameId);
+    if (r.ok) dispatch({ type: "threads", threads: r.data.threads });
+  }, [token, gameId]);
+
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   const ended = snapshot?.game.status === "ended";
   const endedRef = useRef(false);
   endedRef.current = ended;
 
-  // The first snapshot (its last_event_id starts the socket).
+  // The first snapshot (its last_event_id starts the socket) and the DM threads.
   useEffect(() => {
     void refreshRef.current();
-  }, [token, gameId]);
+    void loadThreads();
+  }, [token, gameId, loadThreads]);
 
-  // Events handled in place, by type (social / economy events plug in here); the rest refetch.
-  const handlers = useMemo<EventHandlers>(
-    () => ({
+  // Events handled in place, by type; "refetch" when the snapshot changed too. The rest refetch.
+  const handlers = useMemo<EventHandlers>(() => {
+    const social = (_payload: unknown, frame: Parameters<NonNullable<EventHandlers[string]>>[1]) => {
+      dispatch({ type: "event", frame, me: meRef.current });
+    };
+    return {
       news: (payload, frame) => {
         const item = toNewsItem(payload, frame.created_at);
-        if (item) setNews((feed) => addNews(feed, [item]));
+        if (item) setLiveNews((feed) => addNews(feed, [item]));
       },
-    }),
-    [],
-  );
+      chat: social,
+      // A request / answer also changes `my_invites` (pending requests to me).
+      dm_request: (p, f) => (social(p, f), "refetch"),
+      dm_answer: (p, f) => (social(p, f), "refetch"),
+      // The sitdown's messages are dropped here; the snapshot's sitdown lists change too.
+      sitdown_ended: (p, f) => (social(p, f), "refetch"),
+      crew_invite: (p, f) => (social(p, f), "refetch"),
+    };
+  }, []);
   const onStop = useCallback((reason: StopReason) => {
     if (reason === "unauthorized") dropSession();
     else if (reason === "forbidden") setProblem({ title: "You're not in this game", text: "Join it from the menu's online games first." });
@@ -108,7 +131,15 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       navigate("/");
     }
   }, []);
-  const live = useGameEvents({ gameId, token, after, handlers, refetch: () => void refreshRef.current(), onStop });
+  const live = useGameEvents({
+    gameId,
+    token,
+    after,
+    handlers,
+    refetch: () => void refreshRef.current(),
+    onReconnect: () => void loadThreads(),
+    onStop,
+  });
 
   // Poll only while the socket is down (it's retrying), and not once the game has ended: the final
   // snapshot stays on screen even after the server clears the game.
@@ -123,24 +154,42 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
     setSnapshot((s) =>
       s && {
         ...s,
-        players: s.players.map((p) => (p.id === r.player.id ? r.player : p)),
+        players: s.players.map((p) => (p.id === r.player.id ? { ...p, ...r.player } : p)),
         properties: s.properties.map((p) => (p.bbl === r.property.bbl ? r.property : p)),
       },
     );
   }, []);
 
-  const run = useCallback(
-    async (call: (token: string) => ReturnType<typeof api.act>): Promise<ActionResult> => {
+  // One REST call: the server's answer, or its error text (a 401 drops the session).
+  const call = useCallback(
+    async <T,>(fn: (t: string) => Promise<Result<T>>, onOk?: (data: T) => void): Promise<OnlineResult<T>> => {
       if (!token) return { ok: false, error: "Log in to play online." };
-      const r = await call(token);
+      const r = await fn(token);
       if (!r.ok) {
         if (r.status === 401) dropSession();
         return { ok: false, error: r.error };
       }
-      mergeResult(r.data);
-      return { ok: true, message: r.data.message };
+      onOk?.(r.data);
+      const message = (r.data as { message?: unknown } | null)?.message;
+      return { ok: true, message: typeof message === "string" ? message : "", data: r.data };
     },
-    [token, mergeResult],
+    [token],
+  );
+  // A call whose effects arrive as events and in the next snapshot: refetch soon after it succeeds.
+  const callAndRefresh = useCallback(
+    async <T,>(fn: (t: string) => Promise<Result<T>>): Promise<ActionResult> => {
+      const r = await call(fn, () => void refreshRef.current());
+      return r.ok ? { ok: true, message: r.message } : r;
+    },
+    [call],
+  );
+
+  const run = useCallback(
+    async (fn: (t: string) => ReturnType<typeof api.act>): Promise<ActionResult> => {
+      const r = await call(fn, mergeResult);
+      return r.ok ? { ok: true, message: r.message } : r;
+    },
+    [call, mergeResult],
   );
 
   const actions = useMemo<GameContextValue["actions"]>(
@@ -150,30 +199,49 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       burn: (id) => run((t) => api.act(t, gameId, id, "burn")),
       invest: (id) => run((t) => api.act(t, gameId, id, "invest")),
       transfer: (id, toId) => run((t) => api.transfer(t, gameId, id, toId)),
-      startAuction: notYet,
+      // The dev game's simulated auction; online auctions use OnlineContext.auction.
+      startAuction: notOnline,
       recordBid: () => {},
-      settleAuction: notYet,
-      callSitdown: notYet,
-      createCrew: notYet,
-      inviteToCrew: notYet,
-      leaveCrew: notYet,
-      kickFromCrew: notYet,
+      settleAuction: notOnline,
+      callSitdown: (memberIds, crewOnly = false) => callAndRefresh((t) => api.callSitdown(t, gameId, memberIds, crewOnly)),
+      createCrew: (name) => callAndRefresh((t) => api.createCrew(t, gameId, name)),
+      inviteToCrew: async (playerId) => {
+        const r = await call(
+          (t) => api.inviteToCrew(t, gameId, playerId),
+          (d) => dispatch({ type: "crewInviteSent", toPlayerId: playerId, inviteId: d.invite.id }),
+        );
+        return r.ok ? { ok: true, message: r.message } : r;
+      },
+      leaveCrew: () => callAndRefresh((t) => api.leaveCrew(t, gameId)),
+      kickFromCrew: (playerId) => callAndRefresh((t) => api.kickFromCrew(t, gameId, playerId)),
       // Online games are started by the host in the lobby (no Play button online).
-      start: notYet,
+      start: notOnline,
       // Out for good; the game may end right away (last one standing). Events / a refetch bring the rest.
       flip: async () => {
-        if (!token) return { ok: false, error: "Log in to play online." };
-        const r = await api.flip(token, gameId);
-        if (!r.ok) {
-          if (r.status === 401) dropSession();
-          return { ok: false, error: r.error };
-        }
-        setSnapshot((s) => s && { ...s, game: r.data.game, players: s.players.map((p) => (p.id === r.data.player.id ? r.data.player : p)) });
-        void refreshRef.current();
-        return { ok: true, message: r.data.message };
+        const r = await call(
+          (t) => api.flip(t, gameId),
+          (d) => {
+            setSnapshot((s) => s && { ...s, game: d.game, players: s.players.map((p) => (p.id === d.player.id ? { ...p, ...d.player } : p)) });
+            void refreshRef.current();
+          },
+        );
+        return r.ok ? { ok: true, message: r.message } : r;
       },
     }),
-    [run, gameId, token],
+    [run, call, callAndRefresh, gameId],
+  );
+
+  // The latest 15 from the snapshot plus what arrived live, each once.
+  const news = useMemo(() => addNews((snapshot?.news ?? []).map(toNews), liveNews), [snapshot?.news, liveNews]);
+  const clearNews = useCallback(
+    async (throughId: number): Promise<ActionResult> => {
+      const r = await call(
+        (t) => api.clearNews(t, gameId, throughId),
+        (d) => setSnapshot((s) => s && { ...s, news_cleared_through: d.news_cleared_through }),
+      );
+      return r.ok ? { ok: true, message: "Cleared." } : r;
+    },
+    [call, gameId],
   );
 
   const value = useMemo<GameContextValue | null>(() => {
@@ -189,6 +257,7 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       byOwner.set(p.owned_by, [...(byOwner.get(p.owned_by) ?? []), p]);
     }
     const playersById = new Map(players.map((p) => [p.id, p]));
+    const crews = (snapshot.crews ?? []).map(toCrew);
     return {
       mode: "online",
       me,
@@ -202,25 +271,101 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       isNearby: () => false,
       // The server is the source of truth; the next snapshot replaces any local change.
       updateProperty: () => {},
-      // From live events since the page opened (the snapshot's own news list comes with the social contract).
       news,
+      newsClearedThrough: snapshot.news_cleared_through ?? 0,
+      clearNews,
       // TEMPORARY (Properties JSON tab): the server's property merged with its parcel-API details.
       debugProperties: snapshot.properties.map((p) => ({ ...p, parcel: parcels.current.get(p.bbl) ?? null })),
       clock: toClock(snapshot.game),
       over: toGameOver(snapshot.game, snapshot.players.find((p) => p.id === snapshot.me), Date.now()),
       finalStandings: snapshot.standings ? toStandings(snapshot.standings, players, properties) : undefined,
-      crews: [],
-      crewOf: () => undefined,
-      crewInvitePending: () => false,
+      crews,
+      crewOf: (playerId) => crews.find((c) => c.memberIds.includes(playerId)),
+      crewInvitePending: (playerId) => playerId in social.sentCrewInvites,
       actions,
     };
     // parcelsVersion: new parcel details arrived (they live in a ref).
-  }, [snapshot, parcelsVersion, actions, news]);
+  }, [snapshot, parcelsVersion, actions, news, clearNews, social.sentCrewInvites]);
+
+  // ---- online-only: DMs, sitdowns, invites, auctions, news pages, status cards ----
+  const onlineApi = useMemo<OnlineApi | null>(() => {
+    if (!snapshot) return null;
+    const g = gameId;
+    const sent = (channel: Channel) => (d: { message: ServerChatMessage }) => dispatch({ type: "sent", channel, message: d.message });
+    const thread = (d: { thread: DmThread }) => dispatch({ type: "thread", thread: d.thread });
+    const plain = async <T,>(p: Promise<OnlineResult<T>>): Promise<OnlineResult> => {
+      const r = await p;
+      return r.ok ? { ok: true, message: r.message, data: undefined } : r;
+    };
+    const auctionCall = async (fn: (t: string) => Promise<Result<AuctionResult>>): Promise<OnlineResult<Auction>> => {
+      const r = await call(fn, () => void refreshRef.current());
+      return r.ok ? { ok: true, message: r.message, data: r.data.auction } : r;
+    };
+    return {
+      meId: snapshot.me,
+      social,
+      invites: snapshot.my_invites ?? { crews: [], sitdowns: [], dms: [] },
+      mySitdowns: snapshot.my_sitdowns ?? [],
+      auctions: snapshot.auctions ?? [],
+      myAuctionInvites: snapshot.my_auction_invites ?? [],
+      penalties: snapshot.penalties ?? null,
+      dm: {
+        request: (pid, pitch) => plain(call((t) => api.requestDm(t, g, pid, pitch), thread)),
+        answer: (pid, answer) =>
+          plain(call((t) => api.answerDm(t, g, pid, answer), (d) => (thread(d), void refreshRef.current()))),
+        send: (pid, kind, body) => plain(call((t) => api.sendDm(t, g, pid, kind, body), sent({ kind: "dm", playerId: pid }))),
+      },
+      sitdown: {
+        answer: (sid, answer) => plain(call((t) => api.sitdownAction(t, g, sid, answer), () => void refreshRef.current())),
+        leave: (sid) => plain(call((t) => api.sitdownAction(t, g, sid, "leave"), () => void refreshRef.current())),
+        salute: (sid) => plain(call((t) => api.sitdownAction(t, g, sid, "salute"), () => void refreshRef.current())),
+        send: (sid, kind, body) => plain(call((t) => api.sendSitdown(t, g, sid, kind, body), sent({ kind: "sitdown", sitdownId: sid }))),
+      },
+      loadHistory: async (channel, older = false) => {
+        const key = channelKey(channel);
+        const before = older ? social.older[key] : undefined;
+        if (older && !before) return { ok: true, message: "", data: undefined };
+        const r = await call<{ messages: ServerChatMessage[]; next_before: string | null }>((t) =>
+          channel.kind === "dm" ? api.dmMessages(t, g, channel.playerId, before ?? undefined) : api.sitdownMessages(t, g, channel.sitdownId, before ?? undefined),
+        );
+        if (!r.ok) return r;
+        dispatch({ type: "history", channel, messages: r.data.messages, nextBefore: r.data.next_before });
+        return { ok: true, message: "", data: undefined };
+      },
+      setOpen: (channel, open) => dispatch({ type: "open", channel, open }),
+      answerCrewInvite: (iid, answer) => plain(call((t) => api.answerCrewInvite(t, g, iid, answer), () => void refreshRef.current())),
+      auction: {
+        start: (bbl, visibility, invites) => auctionCall((t) => api.startAuction(t, g, bbl, visibility, invites)),
+        invite: (aid, ids) => auctionCall((t) => api.inviteToAuction(t, g, aid, ids)),
+        bid: (aid, amount) => auctionCall((t) => api.bid(t, g, aid, amount)),
+        pass: (aid) => auctionCall((t) => api.pass(t, g, aid)),
+        get: async (aid) => {
+          const r = await call((t) => api.getAuction(t, g, aid));
+          return r.ok ? { ok: true, message: "", data: r.data } : r;
+        },
+      },
+      newsPage: async (before) => {
+        const r = await call((t) => api.news(t, g, before));
+        return r.ok ? { ok: true, message: "", data: { news: r.data.news, nextBefore: r.data.next_before } } : r;
+      },
+      statusCard: async (target, share) => {
+        const r = await call(
+          (t) => api.statusCard(t, g, target, share && (share.kind === "dm" ? { player_id: share.playerId } : { sitdown_id: share.sitdownId })),
+          (d) => d.message && share && dispatch({ type: "sent", channel: share, message: d.message }),
+        );
+        return r.ok ? { ok: true, message: "", data: r.data } : r;
+      },
+    };
+  }, [snapshot, social, call, gameId]);
 
   if (!session) return <OnlineProblem title="Log in to play online" text="Your session ended. Log in again from the menu." />;
   if (problem) return <OnlineProblem {...problem} />;
-  if (!value) return <div className="screen-loading">Loading the game…</div>;
-  return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
+  if (!value || !onlineApi) return <div className="screen-loading">Loading the game…</div>;
+  return (
+    <GameContext.Provider value={value}>
+      <OnlineContext.Provider value={onlineApi}>{children}</OnlineContext.Provider>
+    </GameContext.Provider>
+  );
 }
 
 function OnlineProblem({ title, text }: { title: string; text: string }) {

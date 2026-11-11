@@ -14,16 +14,18 @@ type Options = {
   handlers: EventHandlers;
   // Refetch the snapshot: debounced after unhandled events, at once after a reconnect's replay.
   refetch: () => void;
+  // After a reconnect's replay, besides the snapshot (e.g. reload lists that aren't in it).
+  onReconnect?: () => void;
   onStop: (reason: StopReason) => void;
 };
 
 // The live updates of one online game over its WebSocket (live.ts has the rules). Returns the
 // connection status: callers poll the snapshot only while it's "down".
-export function useGameEvents({ gameId, token, after, handlers, refetch, onStop }: Options): LiveStatus {
+export function useGameEvents({ gameId, token, after, handlers, refetch, onReconnect, onStop }: Options): LiveStatus {
   const [status, setStatus] = useState<LiveStatus>("connecting");
   // The latest callbacks, so the connection isn't reopened when they change.
-  const latest = useRef({ handlers, refetch, onStop });
-  latest.current = { handlers, refetch, onStop };
+  const latest = useRef({ handlers, refetch, onReconnect, onStop });
+  latest.current = { handlers, refetch, onReconnect, onStop };
   const started = after !== null;
 
   useEffect(() => {
@@ -40,7 +42,9 @@ export function useGameEvents({ gameId, token, after, handlers, refetch, onStop 
       },
       // After a reconnect, refetch once: the replay only covers the last hour of events.
       onReady: (reconnected) => {
-        if (reconnected) latest.current.refetch();
+        if (!reconnected) return;
+        latest.current.refetch();
+        latest.current.onReconnect?.();
       },
       onStatus: setStatus,
       onStop: (reason) => latest.current.onStop(reason),

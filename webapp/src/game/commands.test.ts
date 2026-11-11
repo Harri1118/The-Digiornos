@@ -206,3 +206,38 @@ describe("checks and cards", () => {
         expect(mine["Portfolio worth"]).toBe("$60,000");
     });
 });
+
+describe("nicknames (matching only; the display name is shown and inserted)", () => {
+    const ANTHONY = player("a", "Anthony Soprano");
+    const BLUNDETTO = player("b", "Tony Blundetto");
+    const PUSSY = player("p", 'Salvatore "Big Pussy" Bonpensiero');
+    const MELFI = player("m", "Dr. Jennifer Melfi");
+    const nctx: CommandContext = { me: ME, others: [BLUNDETTO, PUSSY, ANTHONY, MELFI], properties: [FIRST] };
+    const nlabels = (input: string) => suggest(input, nctx).map((s) => s.label);
+
+    test("/dm tony: Anthony Soprano (nickname) and Tony Blundetto; each once", () => {
+        expect(nlabels("/dm tony")).toEqual(["Anthony Soprano", "Tony Blundetto"]);
+        expect(suggest("/dm tony", nctx)[0]!.value).toBe("/dm Anthony Soprano");
+    });
+
+    test("a nickname alone keeps the list open; the display name closes it", () => {
+        expect(nlabels("/dm tony").length).toBe(2);
+        expect(nlabels("/dm Anthony Soprano")).toEqual([]);
+    });
+
+    test("parsing: a nickname finds the player; the longest name still wins", () => {
+        expect(parseCommand("/dm tony", nctx)).toEqual({ ok: true, command: { name: "dm", player: ANTHONY } });
+        expect(parseCommand("/dm tony blundetto", nctx)).toEqual({ ok: true, command: { name: "dm", player: BLUNDETTO } });
+        expect(parseCommand("/dm Big Pussy", nctx)).toEqual({ ok: true, command: { name: "dm", player: PUSSY } });
+        expect(parseCommand("/dm sal", nctx)).toEqual({ ok: true, command: { name: "dm", player: PUSSY } });
+        expect(parseCommand("/dm melfi", nctx)).toEqual({ ok: true, command: { name: "dm", player: MELFI } });
+        expect(parseCommand("/sitdown tony, melfi", nctx)).toEqual({ ok: true, command: { name: "sitdown", players: [ANTHONY, MELFI] } });
+        expect(parseCommand("/status all Pussy", nctx)).toMatchObject({ ok: true, command: { target: { kind: "player", player: PUSSY }, all: true } });
+    });
+
+    test("suggestions show and insert display names for nicknames", () => {
+        expect(nlabels("/dm puss")).toEqual(['Salvatore "Big Pussy" Bonpensiero']);
+        expect(nlabels("/dm melf")).toEqual(["Dr. Jennifer Melfi"]);
+        expect(suggest("/status mel", nctx).find((s) => s.kind === "player")).toMatchObject({ label: "Dr. Jennifer Melfi", value: "/status Dr. Jennifer Melfi" });
+    });
+});

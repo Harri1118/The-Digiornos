@@ -208,12 +208,14 @@ test("liveUrl: ws for http, wss for https; token and after in the query", () => 
 
 test("routeEvent: handled types run their handler; any other type means refetch", () => {
   const seen: unknown[] = [];
-  const handlers = { news: (p: unknown) => seen.push(p) };
+  const handlers = { news: (p: unknown) => void seen.push(p) };
   const frame = (type: string): LiveFrame => ({ id: 1, type, payload: { id: 7 }, created_at: "" });
   expect(routeEvent(frame("news"), handlers)).toBe("handled");
   expect(seen).toEqual([{ id: 7 }]);
   expect(routeEvent(frame("property"), handlers)).toBe("refetch");
   expect(routeEvent(frame("something_new"), handlers)).toBe("refetch");
+  // handled in place and the snapshot changed too
+  expect(routeEvent(frame("dm_request"), { dm_request: () => "refetch" })).toBe("refetch");
 });
 
 test("debounce: a burst of calls runs once, after the last", () => {

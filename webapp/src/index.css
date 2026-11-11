@@ -1703,6 +1703,105 @@ a.site-btn {
   color: var(--jailed-text);
 }
 
+/* Online: a player who left (flipped, or too long in debt) */
+.other-player-out {
+  color: var(--text-muted);
+}
+
+/* The chat button with an unread count (or "!" when they asked to talk) */
+.chat-icon-btn {
+  position: relative;
+}
+
+.unread-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 15px;
+  color: var(--on-accent);
+  text-align: center;
+  background: var(--buy-bg);
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+/* Online: Requests (DM requests, sitdown / crew / auction invites) at the top of the left panel */
+.requests {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: var(--chat-shared-bg);
+  border: 1px solid var(--chat-info-border);
+  border-radius: 10px;
+}
+
+.requests .panel-section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.requests-count {
+  padding: 0 6px;
+  font-size: 0.7rem;
+  color: var(--on-accent);
+  background: var(--buy-bg);
+  border-radius: 999px;
+}
+
+.requests-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.request {
+  display: flex;
+  gap: 8px;
+}
+
+.request-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--sell-text);
+}
+
+.request-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.request-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.request-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.request-feedback {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--chat-ok-text);
+}
+
+.request-feedback.is-error {
+  color: var(--chat-error-text);
+}
+
 .player-status-jailed {
   color: var(--jailed-text);
   background: var(--jailed-bg);
@@ -1735,6 +1834,44 @@ a.site-btn {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text-strong);
+}
+
+/* Online: in debt, and how long until you're out unless you get back above $0 */
+.debt-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--jailed-text);
+  background: var(--jailed-bg);
+  border: 1px solid var(--jailed-border);
+  border-radius: 8px;
+}
+
+.debt-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.debt-warning p {
+  margin: 0;
+}
+
+/* Online: the next hourly tax + upkeep charge */
+.penalty-next {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.penalty-next svg {
+  flex-shrink: 0;
 }
 
 .player-stats {
@@ -1992,6 +2129,16 @@ a.site-btn {
   flex: 1;
   flex-direction: column;
   min-width: 0;
+}
+
+.other-player-name-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.other-player-name-row .ai-badge {
+  flex-shrink: 0;
 }
 
 .other-player-name {
@@ -2322,6 +2469,12 @@ a.site-btn {
 }
 
 /* Under the feed: "View all news (N)" (opens the full log) and "Clear" (empties the feed only) */
+/* Online "View all news": the next page */
+.news-log-more {
+  justify-self: center;
+  margin: 8px auto;
+}
+
 .news-actions {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -3747,6 +3900,13 @@ a.site-btn {
   border-color: var(--jailed-border);
 }
 
+/* Online: members who were asked, declined or left (dimmed, with their status) */
+.sitdown-member.is-invited,
+.sitdown-member.is-declined,
+.sitdown-member.is-left {
+  opacity: 0.6;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sitdown-chevron {
     transition: none;
@@ -3917,6 +4077,103 @@ a.site-btn {
   max-width: 85%;
   background: var(--chat-shared-bg);
   border-bottom-right-radius: 4px;
+}
+
+/* A card someone else shared: on their side, with their name */
+.chat-system-shared.is-theirs {
+  align-self: flex-start;
+  border-bottom-right-radius: 8px;
+  border-bottom-left-radius: 4px;
+}
+
+/* A line across the chat (online sitdowns: "X has joined the sit-down.") */
+.chat-notice {
+  align-self: center;
+  margin: 0;
+  padding: 2px 10px;
+  font-size: 0.75rem;
+  font-style: italic;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Online chats: "Load older messages", above the log */
+.chat-older {
+  margin: 6px auto 0;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--sell-text);
+  background: transparent;
+  border: 1px solid var(--sell-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.chat-older:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Online DMs before they're accepted: the request form, the pitch, Accept / Decline */
+.dm-gate {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.dm-gate-text {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.dm-pitch {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+  font-style: italic;
+  color: var(--text-strong);
+  background: var(--bg-surface);
+  border-left: 3px solid var(--sell-border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.dm-pitch-input {
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  resize: vertical;
+}
+
+.dm-pitch-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.dm-gate-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dm-gate-actions .menu-hint {
+  margin-right: auto;
+}
+
+.chatbox-person-avatar {
+  width: 26px;
+  height: 26px;
 }
 
 .chat-system-text {
@@ -4141,4 +4398,23 @@ a.site-btn {
 
 .auction-error {
   color: var(--transfer-text);
+}
+
+/* Online auctions: the bid row, your bid cap, and the server's answer */
+.auction-bid {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 8px;
+}
+
+.auction-cap,
+.auction-ok {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.auction-ok {
+  color: var(--chat-ok-text);
 }

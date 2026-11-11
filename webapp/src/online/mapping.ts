@@ -2,9 +2,9 @@ import { PLAYER_STATUS, ROLE, type Player } from "@/entities/player/player";
 import { HEALTH, type Property } from "@/entities/property/property";
 import { profileIcon } from "@/data/profileIcons";
 import type { GameClock } from "@/game/setup";
-import type { GameOver, Standing } from "@/game/rules";
+import type { Crew, GameOver, Standing } from "@/game/rules";
 import type { NewsItem, NewsKind } from "@/data/sampleNews";
-import { isRunning, type Game, type Parcel, type ServerPlayer, type ServerProperty, type ServerStanding } from "./api";
+import { isRunning, type Game, type Parcel, type ServerCrew, type ServerNewsItem, type ServerPlayer, type ServerProperty, type ServerStanding } from "./api";
 
 // The server's shapes → the game's own types, so the same panels draw online and dev games.
 // Pure (tested in mapping.test.ts).
@@ -25,14 +25,21 @@ export function toPlayer(p: ServerPlayer): Player {
     name: p.name,
     balance: p.balance,
     role: ROLES[p.role] ?? ROLE.MADE,
-    status: STATUSES[p.status] ?? PLAYER_STATUS.ACTIVE,
+    // Presence: an active player whose live connection dropped shows as Disconnected (not out).
+    status: p.online === false && p.status === "active" ? PLAYER_STATUS.DISCONNECTED : (STATUSES[p.status] ?? PLAYER_STATUS.ACTIVE),
     foreclosures: p.foreclosures,
     // Humans: the profile icon they registered with (if it's one we know). Agents: their character's picture.
     icon: !p.character && profileIcon(p.avatar ?? undefined) ? p.avatar! : undefined,
     character: p.character ?? undefined,
     isAgent: p.kind === "agent",
+    out: p.out_reason ?? undefined,
   };
 }
+
+export const toCrew = (c: ServerCrew): Crew => ({ id: c.id, name: c.name, capoId: c.capo_player_id, memberIds: c.member_ids });
+
+// The server's news items (snapshot / "View all") as feed items.
+export const toNews = (n: ServerNewsItem): NewsItem => ({ id: n.id, kind: n.kind as NewsKind, text: n.text, at: Date.parse(n.at) });
 
 // `parcel` (from the parcel API) has the address and details; until it arrives the BBL stands in.
 export function toProperty(p: ServerProperty, parcel: Parcel | undefined): Property {

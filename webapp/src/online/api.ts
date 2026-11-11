@@ -67,6 +67,7 @@ export type ServerPlayer = {
   foreclosures: number;
   trade_cooldown_until: string | null;
   out_reason?: "flipped" | "debt" | null; // null = still in the game
+  online?: boolean; // presence: false = their live connection dropped (Disconnected), not out
   crew_id: string | null;
   joined_at: string;
 };
@@ -99,6 +100,85 @@ export type ServerStanding = {
   out_reason: "flipped" | "debt" | null; // null = still in at the end
 };
 
+// ---- social (tasks/contracts/social.md) ----
+
+export type Card = { title: string; rows: { label: string; value: string; alert?: boolean }[] };
+
+export type ServerChatMessage = {
+  id: string;
+  sender_player_id: string;
+  kind: "text" | "sticker" | "card" | "system";
+  body: string | null; // text, the sticker emoji, or a system line ("X has joined the sit-down."); null for cards
+  card: Card | null;
+  sent_at: string;
+};
+
+export type DmThread = {
+  id: string;
+  player_id: string; // the OTHER player
+  requested_by: string; // whoever sent the (latest) request
+  status: "requested" | "accepted" | "declined";
+  pitch: string;
+  requested_at: string;
+  answered_at: string | null;
+  last_message: ServerChatMessage | null;
+};
+export type DmRequest = { thread_id: string; from_player_id: string; pitch: string; requested_at: string };
+
+export type Sitdown = {
+  id: string;
+  caller_player_id: string;
+  crew_only: boolean;
+  started_at: string;
+  members: { player_id: string; status: "invited" | "joined" | "declined" | "left" }[];
+};
+
+export type ServerCrew = { id: string; name: string; capo_player_id: string; member_ids: string[] };
+export type CrewInvite = { id: string; crew_id: string; crew_name: string; from_player_id: string; to_player_id: string; merge: boolean; at: string };
+
+export type ServerNewsItem = { id: number; kind: string; text: string; actor_player_id: string | null; bbl: number | null; at: string };
+export type Page<T, C> = T & { next_before: C | null };
+
+// ---- economy (tasks/contracts/economy.md) ----
+
+export type AuctionBid = { player_id: string; amount: number; at: string };
+export type Auction = {
+  id: string;
+  bbl: number;
+  address: string;
+  seller_player_id: string;
+  visibility: "public" | "private";
+  status: "live" | "sold" | "no_bids" | "cancelled";
+  opening_price: number;
+  started_at: string;
+  ends_at: string;
+  sealed: boolean; // a private auction you're not a member of: the members-only fields are hidden
+  high_bid: AuctionBid | null;
+  min_bid: number | null;
+  bid_count: number | null;
+  bids: AuctionBid[]; // newest first
+  invited_player_ids: string[];
+  passed_player_ids: string[];
+  winner_player_id: string | null;
+  final_amount: number | null;
+  me: { member: boolean; invited: boolean; passed: boolean; can_bid: boolean; max_bid: number };
+};
+export type AuctionResult = { message: string; auction: Auction };
+
+export type Penalties = {
+  tax_rate_per_hour: number;
+  upkeep_base_per_hour: number;
+  upkeep_per_burn_per_hour: number;
+  disrepair_upkeep_multiplier: number;
+  charged_through_hour: number;
+  next_charge_hour: number;
+  next_charge_at: string | null;
+  my_next_tax: number;
+  my_next_upkeep: number;
+  debt_limit_seconds: number;
+  my_out_at: string | null; // in debt: when you're out unless you get back above $0
+};
+
 export type Snapshot = {
   game: Game;
   game_hours: number | null;
@@ -107,6 +187,16 @@ export type Snapshot = {
   properties: ServerProperty[];
   standings?: ServerStanding[] | null; // once the game has ended
   last_event_id?: number; // the newest event in this game when it was read: the live socket's first `after`
+  // social
+  crews?: ServerCrew[];
+  my_invites?: { crews: CrewInvite[]; sitdowns: Sitdown[]; dms: DmRequest[] };
+  my_sitdowns?: Sitdown[];
+  news?: ServerNewsItem[]; // the latest 15, oldest first, unfiltered
+  news_cleared_through?: number | null;
+  // economy
+  auctions?: Auction[]; // live ones, as I may see them
+  my_auction_invites?: string[];
+  penalties?: Penalties;
 };
 
 export type FlipResult = { message: string; player: ServerPlayer; game: Game };
@@ -198,6 +288,51 @@ export const api = {
   myRecord: (token: string) => backend<GameRecord>("/me/record", { token }),
   transfer: (token: string, gameId: string, bbl: number, toPlayerId: string) =>
     backend<ServerActionResult>(`/games/${gameId}/properties/${bbl}/transfer`, { method: "POST", body: { to_player_id: toPlayerId }, token }),
+
+  // ---- social ----
+  listDms: (t: string, g: string) => backend<{ threads: DmThread[] }>(`/games/${g}/dms`, { token: t }),
+  requestDm: (t: string, g: string, playerId: string, pitch: string) =>
+    backend<{ message: string; thread: DmThread }>(`/games/${g}/dms/${playerId}/request`, { method: "POST", body: { pitch }, token: t }),
+  answerDm: (t: string, g: string, playerId: string, answer: "accept" | "decline") =>
+    backend<{ message: string; thread: DmThread }>(`/games/${g}/dms/${playerId}/${answer}`, { method: "POST", token: t }),
+  sendDm: (t: string, g: string, playerId: string, kind: "text" | "sticker", body: string) =>
+    backend<{ message: ServerChatMessage }>(`/games/${g}/dms/${playerId}/messages`, { method: "POST", body: { kind, body }, token: t }),
+  dmMessages: (t: string, g: string, playerId: string, before?: string) =>
+    backend<Page<{ thread: DmThread | null; messages: ServerChatMessage[] }, string>>(`/games/${g}/dms/${playerId}/messages${before ? `?before=${before}` : ""}`, { token: t }),
+
+  callSitdown: (t: string, g: string, playerIds: string[], crewOnly: boolean) =>
+    backend<{ message: string; sitdown: Sitdown }>(`/games/${g}/sitdowns`, { method: "POST", body: { player_ids: playerIds, crew_only: crewOnly }, token: t }),
+  sitdownAction: (t: string, g: string, sitdownId: string, action: "accept" | "decline" | "leave" | "salute") =>
+    backend<{ message: string; sitdown?: Sitdown }>(`/games/${g}/sitdowns/${sitdownId}/${action}`, { method: "POST", token: t }),
+  sendSitdown: (t: string, g: string, sitdownId: string, kind: "text" | "sticker", body: string) =>
+    backend<{ message: ServerChatMessage }>(`/games/${g}/sitdowns/${sitdownId}/messages`, { method: "POST", body: { kind, body }, token: t }),
+  sitdownMessages: (t: string, g: string, sitdownId: string, before?: string) =>
+    backend<Page<{ sitdown: Sitdown; messages: ServerChatMessage[] }, string>>(`/games/${g}/sitdowns/${sitdownId}/messages${before ? `?before=${before}` : ""}`, { token: t }),
+
+  createCrew: (t: string, g: string, name: string) => backend<{ message: string; crew: ServerCrew }>(`/games/${g}/crews`, { method: "POST", body: { name }, token: t }),
+  inviteToCrew: (t: string, g: string, playerId: string) =>
+    backend<{ message: string; invite: CrewInvite }>(`/games/${g}/crews/invites`, { method: "POST", body: { player_id: playerId }, token: t }),
+  answerCrewInvite: (t: string, g: string, inviteId: string, answer: "accept" | "decline") =>
+    backend<{ message: string }>(`/games/${g}/crews/invites/${inviteId}/${answer}`, { method: "POST", token: t }),
+  leaveCrew: (t: string, g: string) => backend<{ message: string }>(`/games/${g}/crews/leave`, { method: "POST", token: t }),
+  kickFromCrew: (t: string, g: string, playerId: string) => backend<{ message: string }>(`/games/${g}/crews/kick`, { method: "POST", body: { player_id: playerId }, token: t }),
+
+  news: (t: string, g: string, before?: number) => backend<Page<{ news: ServerNewsItem[] }, number>>(`/games/${g}/news${before ? `?before=${before}` : ""}`, { token: t }),
+  clearNews: (t: string, g: string, throughId: number) =>
+    backend<{ news_cleared_through: number }>(`/games/${g}/news/clear`, { method: "POST", body: { through_id: throughId }, token: t }),
+  // /status: a server-built card; `share` posts it into a chat (an accepted DM or a joined sitdown).
+  statusCard: (t: string, g: string, target: { player_id: string } | { bbl: number }, share?: { player_id: string } | { sitdown_id: string }) =>
+    backend<{ card: Card; message: ServerChatMessage | null }>(`/games/${g}/status`, { method: "POST", body: { ...target, ...(share ? { share } : {}) }, token: t }),
+
+  // ---- auctions ----
+  startAuction: (t: string, g: string, bbl: number, visibility: "public" | "private", invitePlayerIds: string[] = []) =>
+    backend<AuctionResult>(`/games/${g}/auctions`, { method: "POST", body: { bbl, visibility, invite_player_ids: invitePlayerIds }, token: t }),
+  inviteToAuction: (t: string, g: string, auctionId: string, playerIds: string[]) =>
+    backend<AuctionResult>(`/games/${g}/auctions/${auctionId}/invites`, { method: "POST", body: { player_ids: playerIds }, token: t }),
+  bid: (t: string, g: string, auctionId: string, amount: number) =>
+    backend<AuctionResult>(`/games/${g}/auctions/${auctionId}/bids`, { method: "POST", body: { amount }, token: t }),
+  pass: (t: string, g: string, auctionId: string) => backend<AuctionResult>(`/games/${g}/auctions/${auctionId}/pass`, { method: "POST", token: t }),
+  getAuction: (t: string, g: string, auctionId: string) => backend<Auction>(`/games/${g}/auctions/${auctionId}`, { token: t }),
 
   // Parcel API: these BBLs' details (unknown ones are skipped), at most 1000 per call.
   parcels: (bbls: number[]) => call<Parcel[]>(PARCEL_URL, "/properties", { method: "POST", body: bbls }),

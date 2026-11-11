@@ -25,7 +25,7 @@ const ago = (at: number) => {
 };
 
 // One event: coloured stripe + kind label (colour coded by event kind), time, and text.
-function NewsEntry({ item }: { item: NewsItem }) {
+export function NewsEntry({ item }: { item: NewsItem }) {
     return (
         <article className={`news-item news-${item.kind}`}>
             <div className="news-item-meta">

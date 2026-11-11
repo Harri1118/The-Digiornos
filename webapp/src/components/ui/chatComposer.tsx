@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type M
 import { SendHorizontal } from "lucide-react";
 import { useGame, type ActionResult } from "@/context/gameContext";
 import { useUiActions } from "@/context/uiActions";
+import { useOnline } from "@/online/onlineContext";
+import type { Channel } from "@/online/social";
 import {
   bidError,
   HELP_CARD,
@@ -21,8 +23,11 @@ export type ChatMessage = { id: string; sender?: string } & (
   // `mine`: sent by the current player (right, blue bubble); otherwise by someone else in the chat.
   | { kind: "text"; mine: boolean; text: string }
   | { kind: "sticker"; mine: boolean; emoji: string }
-  // A command's result. "you": only the current player sees it; "chat": posted for everyone in this chat.
-  | { kind: "system"; tone: "ok" | "error" | "info"; visibility: "you" | "chat"; text?: string; card?: Card }
+  // A command's result. "you": only the current player sees it; "chat": posted for everyone in this chat
+  // (a shared /status card; `mine` false = someone else shared it, shown on their side with their name).
+  | { kind: "system"; tone: "ok" | "error" | "info"; visibility: "you" | "chat"; text?: string; card?: Card; mine?: boolean }
+  // A line across the chat, not from anyone (online sitdowns: "Silvio Dante has joined the sit-down.").
+  | { kind: "notice"; text: string }
 );
 
 // Builds a message with a fresh id (callers give everything else).
@@ -72,10 +77,19 @@ export function ChatLog({ messages }: { messages: ChatMessage[] }) {
   return (
     <div className="chatbox-log" ref={logRef} role="log" aria-live="polite">
       {messages.map((msg) => {
+        if (msg.kind === "notice") {
+          return (
+            <p key={msg.id} className="chat-notice">
+              {msg.text}
+            </p>
+          );
+        }
         if (msg.kind === "system") {
           const shared = msg.visibility === "chat";
+          const theirs = shared && msg.mine === false;
           return (
-            <div key={msg.id} className={`chat-system chat-system-${msg.tone} ${shared ? "chat-system-shared" : ""}`}>
+            <div key={msg.id} className={`chat-system chat-system-${msg.tone} ${shared ? "chat-system-shared" : ""} ${theirs ? "is-theirs" : ""}`}>
+              {theirs && msg.sender && <span className="chatbox-sender">{msg.sender}</span>}
               {msg.text && <p className="chat-system-text">{msg.text}</p>}
               {msg.card && <CardView card={msg.card} />}
               <span className="chat-system-note">{shared ? "Shared with the chat" : "Only you can see this"}</span>
@@ -104,7 +118,11 @@ export function ChatLog({ messages }: { messages: ChatMessage[] }) {
 
 type ChatComposerProps = {
   // Adds a message to this chat: the user's text and stickers, and command results (system messages).
+  // Online, the window sends text and stickers to the server (they come back as messages).
   onPost: (message: ChatMessage) => void;
+  // Online: which chat this is (a DM or a sitdown): /status cards come from the server, and `all`
+  // shares them into this chat.
+  channel?: Channel;
   // The draft lives in the window, so it survives minimizing (which unmounts the composer).
   value: string;
   onChange: (value: string) => void;
@@ -112,7 +130,8 @@ type ChatComposerProps = {
 
 // The input area: plain text is sent as a message; "/command …" runs a command (results only in this
 // chat, never echoed as text); ":sticker" opens the sticker picker.
-export default function ChatComposer({ onPost, value, onChange: setValue }: ChatComposerProps) {
+export default function ChatComposer({ onPost, value, onChange: setValue, channel }: ChatComposerProps) {
+  const online = useOnline();
   const { me, others, properties, actions, over } = useGame();
   const ui = useUiActions();
   const ctx = useMemo<CommandContext>(() => ({ me, others, properties, over: !!over }), [me, others, properties, over]);
@@ -164,9 +183,21 @@ export default function ChatComposer({ onPost, value, onChange: setValue }: Chat
       case "help":
         system("info", { card: HELP_CARD });
         return true;
-      case "status":
-        system("info", { card: statusCard(command.target, ctx) }, command.all ? "chat" : "you");
+      case "status": {
+        if (!online || !channel) {
+          system("info", { card: statusCard(command.target, ctx) }, command.all ? "chat" : "you");
+          return true;
+        }
+        // Online the server builds the card; shared ones come back as a chat message for everyone.
+        const target = command.target.kind === "player" ? { player_id: command.target.player.id } : { bbl: command.target.property.id };
+        const r = await online.statusCard(target, command.all ? channel : undefined);
+        if (!r.ok) {
+          system("error", { text: r.error });
+          return false;
+        }
+        if (!command.all) system("info", { card: r.data.card });
         return true;
+      }
       case "dm":
         ui.openChat(command.player.name);
         system("ok", { text: `Opened a chat with ${command.player.name}.` });
@@ -183,7 +214,7 @@ export default function ChatComposer({ onPost, value, onChange: setValue }: Chat
         return true;
       }
       case "sitdown": {
-        const result = ui.startSitdown(command.players);
+        const result = await ui.startSitdown(command.players);
         report(result);
         return result.ok;
       }

@@ -18,7 +18,7 @@ type InvitePanelProps = {
     players: Player[];
     onClose: () => void;
     // Starts the sitdown with the ticked players (refused e.g. in jail).
-    onBegin: (members: Player[]) => ActionResult;
+    onBegin: (members: Player[]) => Promise<ActionResult>;
 };
 
 // A floating, draggable window (like ChatBox), not a modal: the rest of the page stays usable.
@@ -121,8 +121,8 @@ export default function Invite({ title, players, onClose, onBegin }: InvitePanel
                         type="button"
                         className="invite-btn invite-btn-primary"
                         disabled={!enoughInvited}
-                        onClick={() => {
-                            const result = onBegin(invitable.filter((p) => invited.has(p.name)));
+                        onClick={async () => {
+                            const result = await onBegin(invitable.filter((p) => invited.has(p.name)));
                             if (!result.ok) return setError(result.error);
                             setError(null);
                             setInvited(new Set()); // fresh list next time this invite opens

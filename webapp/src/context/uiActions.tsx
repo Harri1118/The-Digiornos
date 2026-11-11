@@ -9,8 +9,9 @@ export type UiActions = {
     // Opens the auction window for a property; with `autoStart`, starts it at once (the /bid command).
     openAuction: (propertyId: number, autoStart?: Visibility) => void;
     openTransfer: (propertyId: number) => void;
-    // Calls a sitdown with these players and opens its group chat (refused e.g. in jail).
-    startSitdown: (members: Player[]) => ActionResult;
+    // Calls a sitdown with these players and opens its group chat (refused e.g. in jail). Online the
+    // server calls it (the invitees accept or decline) and its window opens from the snapshot.
+    startSitdown: (members: Player[], crewOnly?: boolean) => Promise<ActionResult>;
 };
 
 export const UiActionsContext = createContext<UiActions | null>(null);

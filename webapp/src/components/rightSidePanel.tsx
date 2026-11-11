@@ -5,7 +5,7 @@ import houseImg from "@/assets/house.svg";
 import houseBurntImg from "@/assets/house-burnt.svg";
 import { HEALTH, type Property } from "@/entities/property/property";
 import type { Player } from "@/entities/player/player";
-import { ONLINE_ONLY_MESSAGE, useGame, type ActionResult } from "@/context/gameContext";
+import { useGame, type ActionResult } from "@/context/gameContext";
 import { buyPrice, burnPayout, foreclosureChance, GAME_OVER_MESSAGE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
 
 type RightSidePanelProps = {
@@ -59,13 +59,15 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
     const jailed = isJailed(me);
     const notMine = property.foreclosed ? "Foreclosed: off the market for good" : "You don't own this property";
     const auctioned = property.on_auction ? "Up for auction until it closes" : null;
+    const viewAuction = mode === "online" && property.on_auction;
     const price = buyPrice(property, nearby);
     const burnt = property.status_health === HEALTH.DISREPAIR;
     const risk = foreclosureChance(property);
     const reasons = over ? allOver : {
         buy: property.foreclosed ? "Foreclosed: off the market for good" : mine ? "You already own it" : !onMarket ? "Not on the market" : me.balance < price ? `Not enough money (${formatUSD(price)})` : null,
         // Online games have no auctions yet.
-        auction: mode === "online" ? ONLINE_ONLY_MESSAGE : !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
+        // Online, a property up for auction opens its live auction for anyone (to watch or bid).
+        auction: viewAuction ? null : !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
         invest: !mine ? notMine : me.balance < INVEST_STEP ? `Not enough money (${formatUSD(INVEST_STEP)})` : null,
         sell: !mine ? notMine : auctioned,
         burn: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned ?? (burnt ? "Already burnt: invest to repair it first" : null),
@@ -170,8 +172,8 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                             <ShoppingCart size={16} aria-hidden="true" /> Buy
                             {buyPresses > 0 && <span key={buyPresses} className="panel-btn-burst" aria-hidden="true" />}
                         </button>
-                        <button type="button" className="panel-btn panel-btn-auction" disabled={!!reasons.auction} title={reasons.auction ?? "Put it up for auction"} onClick={() => onAuction(property)}>
-                            <Gavel size={16} aria-hidden="true" /> Auction
+                        <button type="button" className="panel-btn panel-btn-auction" disabled={!!reasons.auction} title={reasons.auction ?? (viewAuction ? "Watch or bid on its live auction" : "Put it up for auction")} onClick={() => onAuction(property)}>
+                            <Gavel size={16} aria-hidden="true" /> {viewAuction ? "View auction" : "Auction"}
                         </button>
                     </div>
                 <button

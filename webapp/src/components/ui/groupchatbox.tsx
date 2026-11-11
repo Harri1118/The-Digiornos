@@ -49,7 +49,7 @@ export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
   const post = (message: ChatMessage) => {
     setMessages((prev) => [...prev, message]);
     // Simulate a reply from a random member after 1 second to what the user says (not to command results).
-    if (message.kind === "system") return;
+    if (message.kind === "system" || message.kind === "notice") return;
     const said = message.kind === "text" ? message.text : message.emoji;
     setTimeout(() => {
       const sender = members[Math.floor(Math.random() * members.length)]?.name;

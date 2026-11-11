@@ -152,15 +152,15 @@ export function openLive(o: LiveOptions): LiveConnection {
   };
 }
 
-// Event types handled in place (chat, sitdown, news, invite, auction state); any other type, or an
-// unknown one, means "something changed": refetch the snapshot.
-export type EventHandlers = Partial<Record<string, (payload: unknown, frame: LiveFrame) => void>>;
+// Event types handled in place (chat, DM requests, news…); any other type, or an unknown one, means
+// "something changed": refetch the snapshot. A handler may also ask for a refetch (it updated its
+// own state, but the snapshot changed too, e.g. a DM request also lands in `my_invites`).
+export type EventHandlers = Partial<Record<string, (payload: unknown, frame: LiveFrame) => void | "refetch">>;
 
 export function routeEvent(frame: LiveFrame, handlers: EventHandlers): "handled" | "refetch" {
   const handle = handlers[frame.type];
   if (!handle) return "refetch";
-  handle(frame.payload, frame);
-  return "handled";
+  return handle(frame.payload, frame) === "refetch" ? "refetch" : "handled";
 }
 
 // Calls `fn` once, `ms` after the last of a burst of calls (a buy sends `property` + `player` + `news`).

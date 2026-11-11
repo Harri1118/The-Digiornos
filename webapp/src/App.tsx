@@ -14,6 +14,11 @@ import ChatBox from "./components/ui/chatbox";
 import Invite, { type SitdownRequest } from "./components/ui/invite";
 import GroupChatBox from "./components/ui/groupchatbox";
 import AuctionBox from "./components/ui/auctionbox";
+import OnlineDmWindow from "./components/online/dmWindow";
+import OnlineSitdownWindow from "./components/online/sitdownWindow";
+import OnlineAuctionWindow from "./components/online/auctionWindow";
+import { useOnline } from "./online/onlineContext";
+import type { Sitdown } from "./online/api";
 import Transfer from "./components/ui/transfer";
 import Scoreboard from "./components/ui/scoreboard";
 import PropertiesJson from "./components/ui/propertiesJson";
@@ -24,10 +29,11 @@ import SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";
 import type { Property } from "./entities/property/property";
 import { useGame, type ActionResult } from "./context/gameContext";
 import { UiActionsContext, type UiActions } from "./context/uiActions";
-import { PLAYER_AVATARS } from "./data/playerAvatars";
+import { playerPicture } from "./data/pictures";
 import type { Visibility } from "./game/rules";
 import type { Player } from "./entities/player/player";
 
+const NO_SITDOWNS: Sitdown[] = [];
 const markerSymbol = new SimpleMarkerSymbol({ color: "#c62828", size: 10, outline: { color: "white", width: 1.5 } });
 const selectedSymbol = new SimpleMarkerSymbol({ color: "#0b57d0", size: 16, outline: { color: "white", width: 2 } });
 
@@ -41,6 +47,7 @@ export function App() {
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const { me: player, others: otherPlayers, getProperty, actions, clock, over, mode } = useGame();
+  const onlineApi = useOnline();
   // Online games run on the server: no Menu button (you leave by flipping).
   const online = mode === "online";
   // A dev game opens Offline until Play (its stored clock has no start yet).
@@ -60,7 +67,7 @@ export function App() {
 
   // Chats, sitdown group chats and auctions share the docked starting spots: take the first one no open window uses.
   const firstFreeSlot = () => {
-    const used = new Set([...chats.filter((c) => c.open), ...sitdowns, ...auctions.filter((a) => a.open)].map((w) => w.slot));
+    const used = new Set([...chats.filter((c) => c.open), ...sitdowns, ...Object.values(sitdownWins).filter((w) => w.open), ...auctions.filter((a) => a.open)].map((w) => w.slot));
     let slot = 0;
     while (used.has(slot)) slot++;
     return slot;
@@ -99,20 +106,53 @@ export function App() {
     setSitdownInvites((prev) => prev.map((s) => (s.id === id ? { ...s, z } : s)));
   };
 
-  // Calls a sitdown (refused e.g. in jail) and opens its group chat.
-  const startSitdown = (members: Player[]): ActionResult => {
-    const result = actions.callSitdown(members.map((m) => m.id));
-    if (!result.ok) return result;
+  // Calls a sitdown (refused e.g. in jail) and opens its group chat. Online the server calls it and
+  // its window opens from the snapshot (my_sitdowns); in a dev game it opens here.
+  const startSitdown = async (members: Player[], crewOnly = false): Promise<ActionResult> => {
+    const result = await actions.callSitdown(members.map((m) => m.id), crewOnly);
+    if (!result.ok || online) return result;
     const z = ++zCounter.current;
     const slot = firstFreeSlot();
     setSitdowns((prev) => [...prev, { id: crypto.randomUUID(), members, slot, z }]);
     return result;
   };
   // "Begin" in an invite: start the sitdown, and close the invite if it started.
-  const beginSitdown = (inviteId: SitdownRequest["id"], members: Player[]): ActionResult => {
-    const result = startSitdown(members);
+  const beginSitdown = async (inviteId: SitdownRequest["id"], members: Player[]): Promise<ActionResult> => {
+    const result = await startSitdown(members, inviteId === "crew");
     if (result.ok) closeSitdownInvite(inviteId);
     return result;
+  };
+
+  // Online sitdown windows: one per sitdown I've joined (the snapshot's my_sitdowns), opened when I
+  // join (or call) one, gone when it ends or I leave. `open` false = hidden for now.
+  const onlineSitdowns = onlineApi?.mySitdowns ?? NO_SITDOWNS;
+  const [sitdownWins, setSitdownWins] = useState<Record<string, { open: boolean; slot: number; z: number }>>({});
+  useEffect(() => {
+    if (!online) return;
+    setSitdownWins((prev) => {
+      const ids = new Set(onlineSitdowns.map((s) => s.id));
+      const next: typeof prev = {};
+      for (const [id, w] of Object.entries(prev)) if (ids.has(id)) next[id] = w;
+      for (const s of onlineSitdowns) if (!next[s.id]) next[s.id] = { open: true, slot: firstFreeSlot(), z: ++zCounter.current };
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online, onlineSitdowns]);
+  // A hidden sitdown window comes back when a new message arrives in it.
+  const sitdownUnread = onlineApi?.social.unread;
+  useEffect(() => {
+    if (!sitdownUnread) return;
+    setSitdownWins((prev) => {
+      let next = prev;
+      for (const [id, w] of Object.entries(prev)) {
+        if (!w.open && (sitdownUnread[`sitdown:${id}`] ?? 0) > 0) next = { ...next, [id]: { ...w, open: true, z: ++zCounter.current } };
+      }
+      return next;
+    });
+  }, [sitdownUnread]);
+  const bringOnlineSitdownToFront = (id: string) => {
+    const z = ++zCounter.current;
+    setSitdownWins((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id]!, z } } : prev));
   };
   const endSitdown = (id: string) => setSitdowns((prev) => prev.filter((s) => s.id !== id));
   const bringSitdownToFront = (id: string) => {
@@ -155,14 +195,12 @@ export function App() {
   useEffect(() => {
     if (overReason) setScoreboardOpen(true);
   }, [overReason]);
-  // "Flip" (leave the game) asks for confirmation first. Confirming just closes it for now.
+  // "Flip" (leave the game) asks for confirmation first.
   const [flipConfirmOpen, setFlipConfirmOpen] = useState(false);
-  // "Clear" in the news feed hides every event up to this id (lives here so it survives collapsing the sidebar).
-  const [newsClearedThrough, setNewsClearedThrough] = useState(0);
 
   // All floating windows share one stacking order. zIndex uses each window's rank (not the raw
   // counter) so floating windows always stay below modals.
-  const allWindowZ = [...chats, ...sitdownInvites, ...sitdowns, ...auctions, ...(transfer ? [transfer] : [])].map((w) => w.z);
+  const allWindowZ = [...chats, ...sitdownInvites, ...sitdowns, ...Object.values(sitdownWins), ...auctions, ...(transfer ? [transfer] : [])].map((w) => w.z);
   const stackIndex = (z: number) => 10 + allWindowZ.filter((other) => other < z).length;
 
   // e.g. "Malformed · ZIP is missing its leading zero": the category alone doesn't say
@@ -320,7 +358,7 @@ function categoryLabel(a: SampleAddress) {
           </button>
           {leftOpen && 
             <div className="sidebar-content">
-              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} onSelectProperty={setSelectedId} newsClearedThrough={newsClearedThrough} onClearNews={setNewsClearedThrough}/>
+              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} onSelectProperty={setSelectedId} onOpenAuction={(id) => openAuction(id)} />
             </div>}
         </aside>
         <div className="map-wrapper">
@@ -337,11 +375,18 @@ function categoryLabel(a: SampleAddress) {
               style={{ "--chat-col": c.slot % 2, "--chat-row": Math.floor(c.slot / 2), zIndex: stackIndex(c.z) } as CSSProperties}
               onPointerDownCapture={() => bringChatToFront(c.name)}
             >
-              <ChatBox
-                title={c.name}
-                avatar={PLAYER_AVATARS[otherPlayers.find((p) => p.name === c.name)?.id ?? ""]}
-                onClose={() => closeChat(c.name)}
-              />
+              {online ? (
+                <OnlineDmWindow playerId={otherPlayers.find((p) => p.name === c.name)?.id ?? ""} visible={c.open} onClose={() => closeChat(c.name)} />
+              ) : (
+                <ChatBox
+                  title={c.name}
+                  avatar={(() => {
+                    const other = otherPlayers.find((p) => p.name === c.name);
+                    return (other && playerPicture(other)) ?? undefined;
+                  })()}
+                  onClose={() => closeChat(c.name)}
+                />
+              )}
             </div>
           ))}
           {sitdowns.map((s) => (
@@ -354,6 +399,21 @@ function categoryLabel(a: SampleAddress) {
               <GroupChatBox members={s.members} onSalute={() => endSitdown(s.id)} />
             </div>
           ))}
+          {onlineSitdowns.map((s) => {
+            const w = sitdownWins[s.id];
+            if (!w) return null;
+            return (
+              <div
+                key={s.id}
+                className="chat-dock"
+                hidden={!w.open}
+                style={{ "--chat-col": w.slot % 2, "--chat-row": Math.floor(w.slot / 2), zIndex: stackIndex(w.z) } as CSSProperties}
+                onPointerDownCapture={() => bringOnlineSitdownToFront(s.id)}
+              >
+                <OnlineSitdownWindow sitdown={s} visible={w.open} onHide={() => setSitdownWins((prev) => ({ ...prev, [s.id]: { ...w, open: false } }))} />
+              </div>
+            );
+          })}
           {auctions.map((a) => {
             const property = getProperty(a.propertyId);
             if (!property) return null;
@@ -365,7 +425,11 @@ function categoryLabel(a: SampleAddress) {
                 style={{ "--chat-col": a.slot % 2, "--chat-row": Math.floor(a.slot / 2), zIndex: stackIndex(a.z) } as CSSProperties}
                 onPointerDownCapture={() => bringAuctionToFront(a.propertyId)}
               >
-                <AuctionBox property={property} autoStart={a.autoStart} onClose={() => closeAuction(a.propertyId)} />
+                {online ? (
+                  <OnlineAuctionWindow propertyId={a.propertyId} autoStart={a.autoStart} onClose={() => closeAuction(a.propertyId)} />
+                ) : (
+                  <AuctionBox property={property} autoStart={a.autoStart} onClose={() => closeAuction(a.propertyId)} />
+                )}
               </div>
             );
           })}

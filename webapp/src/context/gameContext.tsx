@@ -9,9 +9,6 @@ import type { Crew, GameOver, GameState, Standing, Visibility } from "@/game/rul
 // What every action returns, so callers can show it: a success message or why it was refused.
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
 
-// Features the game server doesn't have yet are disabled in online games, with this reason.
-export const ONLINE_ONLY_MESSAGE = "Not in online games yet";
-
 // Two providers fill this in: GameProvider (dev: the whole game runs on this screen, rules.ts) and
 // OnlineGameProvider (online/onlineGameContext.tsx: the server's snapshot, REST actions).
 export type GameContextValue = {
@@ -36,6 +33,10 @@ export type GameContextValue = {
 
     // Recent news, oldest first.
     news: NewsItem[];
+    // "Clear" in Recent news hides every item up to this id (the full log keeps them). Online it's
+    // stored on the server per player; on this screen it lasts for the game.
+    newsClearedThrough: number;
+    clearNews: (throughId: number) => Promise<ActionResult>;
 
     // When the game started and ends (endsAt null: a dev game, no time limit).
     clock: GameClock;
@@ -55,8 +56,8 @@ export type GameContextValue = {
     debugProperties: unknown[];
 
     // Game actions by the current player (rules in game/rules.ts on this screen; the server's in
-    // online games). The trades are async, since online they're REST calls; the rest are dev-only
-    // (online they refuse with ONLINE_ONLY_MESSAGE).
+    // online games). Async wherever online makes a REST call. startAuction / recordBid / settleAuction
+    // run the simulated auction of a dev game (online auctions have their own window and calls).
     actions: {
         buy: (id: number) => Promise<ActionResult>;
         sell: (id: number) => Promise<ActionResult>;
@@ -66,11 +67,12 @@ export type GameContextValue = {
         startAuction: (id: number, visibility: Visibility) => ActionResult;
         recordBid: (id: number, bidderId: string, amount: number, visibility: Visibility) => void;
         settleAuction: (id: number, winnerId: string | null, amount: number) => ActionResult;
-        callSitdown: (memberIds: string[]) => ActionResult;
-        createCrew: (name: string) => ActionResult;
-        inviteToCrew: (playerId: string) => ActionResult;
-        leaveCrew: () => ActionResult;
-        kickFromCrew: (playerId: string) => ActionResult;
+        // crewOnly: "Call a crew sitdown" (every member must be in your crew).
+        callSitdown: (memberIds: string[], crewOnly?: boolean) => Promise<ActionResult>;
+        createCrew: (name: string) => Promise<ActionResult>;
+        inviteToCrew: (playerId: string) => Promise<ActionResult>;
+        leaveCrew: () => Promise<ActionResult>;
+        kickFromCrew: (playerId: string) => Promise<ActionResult>;
         // Leave the game ("Flip"): you're out, and the game is over for you.
         flip: () => Promise<ActionResult>;
         // Play: a dev game that opened Offline starts (its clock starts now). Online games start in the lobby.
@@ -92,6 +94,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     // The game the menu set up (players, starting balance) with the user's name and icon; started
     // if the stored clock says so (a reload of a started game).
     const [state, setState] = useState<GameState>(() => ({ ...newGameState(loadSettings(), loadSetup()), started: clock.startedAt !== null }));
+    // "Clear" in Recent news (lives here so it survives collapsing the sidebar).
+    const [newsClearedThrough, setNewsClearedThrough] = useState(0);
+    const clearNews = useCallback(async (throughId: number): Promise<ActionResult> => {
+        setNewsClearedThrough((c) => Math.max(c, throughId));
+        return { ok: true, message: "Cleared." };
+    }, []);
     // The latest state, so an action can compute its result synchronously and return it.
     const latest = useRef(state);
     latest.current = state;
@@ -127,17 +135,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
             recordBid: (id, bidderId, amount, visibility) =>
                 apply((s) => ({ ok: true, state: rules.recordBid(s, id, bidderId, amount, visibility), message: "" })),
             settleAuction: (id, winnerId, amount) => apply((s) => rules.settleAuction(s, id, winnerId, amount)),
-            callSitdown: (memberIds) => apply((s) => rules.callSitdown(s, memberIds)),
-            createCrew: (name) => apply((s) => rules.createCrew(s, name, crypto.randomUUID())),
-            inviteToCrew: (playerId) => {
+            callSitdown: async (memberIds) => apply((s) => rules.callSitdown(s, memberIds)),
+            createCrew: async (name) => apply((s) => rules.createCrew(s, name, crypto.randomUUID())),
+            inviteToCrew: async (playerId) => {
                 const result = apply((s) => rules.inviteToCrew(s, playerId));
                 const crewId = rules.crewOf(latest.current, latest.current.meId)?.id;
                 // They say yes after a moment (a no-op if the crew was dissolved or they were kicked meanwhile).
                 if (result.ok && crewId) setTimeout(() => apply((s) => rules.acceptCrewInvite(s, crewId, playerId)), CREW_ANSWER_MS);
                 return result;
             },
-            leaveCrew: () => apply((s) => rules.leaveCrew(s)),
-            kickFromCrew: (playerId) => apply((s) => rules.kickFromCrew(s, playerId)),
+            leaveCrew: async () => apply((s) => rules.leaveCrew(s)),
+            kickFromCrew: async (playerId) => apply((s) => rules.kickFromCrew(s, playerId)),
             flip: async () => commit(rules.endGame(latest.current, "flipped", Date.now())),
             start: () => {
                 const result = commit(rules.startGame(latest.current));
@@ -170,6 +178,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
             isNearby: (id) => nearbyIds.has(id),
             updateProperty,
             news: state.news,
+            newsClearedThrough,
+            clearNews,
             debugProperties: state.properties,
             clock,
             over: state.over,
@@ -181,7 +191,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             },
             actions,
         };
-    }, [state, clock, updateProperty, actions, nearbyIds]);
+    }, [state, clock, updateProperty, actions, nearbyIds, newsClearedThrough, clearNews]);
 
     return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
 }
