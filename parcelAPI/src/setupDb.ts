@@ -7,7 +7,7 @@ import { downloadZip, extractCSVLocations, extractZIPLocations } from "./injest/
 import { constructRows, constructRowsRawCSV } from "./parse/parse";
 import { prepareDb } from "./prepareDB/preparedb";
 
-// Resolved from this file (src/), so downloads land in datacollection/data/ wherever the process starts.
+// Resolved from this file (src/), so downloads land in parcelAPI/data/ wherever the process starts.
 const locations_path_zip = resolve(import.meta.dir, "../data/locations.zip");
 const prices_path_zip = resolve(import.meta.dir, "../data/prices.csv.zip");
 const prices_path_csv = resolve(import.meta.dir, "../data/prices.csv");

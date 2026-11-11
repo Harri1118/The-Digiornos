@@ -1,5 +1,5 @@
 {
-  "name": "datacollection",
+  "name": "parcel-api",
   "module": "src/index.ts",
   "type": "module",
   "private": true,

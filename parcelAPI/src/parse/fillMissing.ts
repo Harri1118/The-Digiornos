@@ -30,7 +30,7 @@ WHERE ZipCode IS NULL`;
 // 1 mile first; parcels with no ZIP code that close (e.g. landfill or marsh) look 3 miles out.
 const ZIP_SEARCH_MILES = [1, 3];
 
-// One pass of the price estimate (refined from db/example.sql). Every parcel in \`missing\` that still
+// One pass of the price estimate. Every parcel in \`missing\` that still
 // has no price gets one from comparable priced parcels within :miles, if there are at least 5:
 //   AssessTot  = its own value if it has one, else the neighbors' average +/- 5%
 //   AssessLand = its own value if it has one, else the neighbors' average, with the same +/- 5%

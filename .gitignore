@@ -41,9 +41,9 @@ __pycache__/
 *.sqlite-wal
 *.sqlite-shm
 
-# datacollection: downloaded source files (MapPLUTO ZIP, roll CSV) and built databases
-/datacollection/data/
-/datacollection/db/
+# parcelAPI: downloaded source files (MapPLUTO ZIP, roll CSV) and built databases
+/parcelAPI/data/
+/parcelAPI/db/
 
 # local notes / scratch (architecture notes, investigation logs, plans)
 ref/
