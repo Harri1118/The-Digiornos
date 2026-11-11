@@ -24,6 +24,9 @@ import Scoreboard from "./components/ui/scoreboard";
 import PropertiesJson from "./components/ui/propertiesJson";
 import Modal from "./components/ui/modal";
 import Point from "@arcgis/core/geometry/Point";
+import Extent from "@arcgis/core/geometry/Extent";
+import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils";
+import * as reactiveUtils from "@arcgis/core/core/reactiveUtils";
 import SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";
 import type { Property } from "./entities/property/property";
 import { useGame, type ActionResult } from "./context/gameContext";
@@ -34,6 +37,38 @@ import type { Player } from "./entities/player/player";
 const NO_SITDOWNS: Sitdown[] = [];
 const markerSymbol = new SimpleMarkerSymbol({ color: "#c62828", size: 10, outline: { color: "white", width: 1.5 } });
 const selectedSymbol = new SimpleMarkerSymbol({ color: "#0b57d0", size: 16, outline: { color: "white", width: 2 } });
+// The map stays on the NY–NJ–CT tri-state area (in Web Mercator, the basemap's projection).
+const TRI_STATE = webMercatorUtils.geographicToWebMercator(
+  new Extent({ xmin: -75.4, ymin: 39.9, xmax: -71.8, ymax: 41.7, spatialReference: { wkid: 4326 } }),
+) as Extent;
+// The five boroughs: the view with no markers, and the start before fitting to them.
+const NYC_CENTER: [number, number] = [-73.94, 40.7];
+const NYC_ZOOM = 10;
+
+// ArcGIS only keeps the view's centre inside `constraints.geometry`, and a fixed min zoom shows more
+// of the world on a bigger window. So from the view's size, scale and rotation: minScale stops
+// zooming out once the view (its bounding box, if rotated) would outgrow the tri-state, and the
+// centre may only go where the whole view stays inside it.
+function keepInTriState(view: MapView) {
+  const { width, height, rotation, resolution, scale } = view;
+  if (!width || !height || !resolution) return;
+  const angle = (rotation * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(angle));
+  const sin = Math.abs(Math.sin(angle));
+  const boxWidth = width * cos + height * sin;
+  const boxHeight = width * sin + height * cos;
+  const maxResolution = Math.min(TRI_STATE.width / boxWidth, TRI_STATE.height / boxHeight);
+  view.constraints.minScale = maxResolution * (scale / resolution);
+  const halfWidth = Math.min((boxWidth * resolution) / 2, TRI_STATE.width / 2);
+  const halfHeight = Math.min((boxHeight * resolution) / 2, TRI_STATE.height / 2);
+  view.constraints.geometry = new Extent({
+    xmin: TRI_STATE.xmin + halfWidth,
+    ymin: TRI_STATE.ymin + halfHeight,
+    xmax: TRI_STATE.xmax - halfWidth,
+    ymax: TRI_STATE.ymax - halfHeight,
+    spatialReference: TRI_STATE.spatialReference,
+  });
+}
 
 export function App() {
   const mapRef = useRef<HTMLDivElement>(null);
@@ -212,9 +247,25 @@ export function App() {
       const mapView = new MapView({
         container: mapRef.current!,
         map: new ArcGISMap({ basemap: "dark-gray-vector", layers: [layer] }),
-        //center: [-118.2437, 34.0522],
-        zoom: 5
+        center: NYC_CENTER,
+        zoom: NYC_ZOOM,
+        constraints: { maxZoom: 18 },
       });
+      mapView.addHandles([
+        reactiveUtils.watch(
+          () => [mapView.width, mapView.height, mapView.scale, mapView.rotation],
+          () => keepInTriState(mapView),
+          { initial: true },
+        ),
+        // A goTo that jumps the zoom is checked against the box for the old zoom: settle it inside.
+        reactiveUtils.when(
+          () => mapView.stationary,
+          () => {
+            const box = mapView.constraints.geometry;
+            if (box && !box.contains(mapView.center)) mapView.goTo(mapView.center).catch(() => {});
+          },
+        ),
+      ]);
       view = mapView;
       viewRef.current = mapView;
       // Dev games: a marker at each property's parcel point (online: none yet).
@@ -231,7 +282,7 @@ export function App() {
       );
     for (const graphic of graphics) graphicsRef.current.set(graphic.attributes.id, graphic);
     layer.addMany(graphics);
-    mapView.when(() => mapView.goTo(graphics)).catch(() => {});
+    if (graphics.length) mapView.when(() => mapView.goTo(graphics)).catch(() => {});
 
       // Clicking a point selects its row too, so the list and map never disagree.
       mapView.on("click", async (event) => {
@@ -257,10 +308,12 @@ export function App() {
   const selectedProperty: Property | null = (selectedId === null ? undefined : getProperty(selectedId)) ?? null;
   const transferProperty = transfer ? getProperty(transfer.propertyId) : undefined;
 
-  // Undo any rotation, pan or zoom: north-up again, framed around every marker.
+  // Undo any rotation, pan or zoom: north-up again, framed around every marker (no markers: NYC).
+  // goTo keeps to the view's constraints, so this stays inside the tri-state bounds.
   const recenter = () => {
+    const markers = [...graphicsRef.current.values()];
     viewRef.current
-      ?.goTo({ target: [...graphicsRef.current.values()], rotation: 0 })
+      ?.goTo(markers.length ? { target: markers, rotation: 0 } : { center: NYC_CENTER, zoom: NYC_ZOOM, rotation: 0 })
       .catch(() => {});
   };
 
