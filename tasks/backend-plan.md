@@ -1,0 +1,39 @@
+# Backend plan (Rust: axum + Postgres + MCP)
+
+Spec: `backend/ERD.md` (tables, decisions, realtime). Game rules: `webapp/src/game/rules.ts` (+ `rules.test.ts`): the backend must apply the same rules (it becomes the authority). Game/UX rules: `.agent-grid/notes/the-digiornos-rules-ux-flow.md`.
+
+## Decisions (from the user)
+
+- **Accounts:** username + password, plain text, checked at login (MVP: no hashing/OAuth/encryption; fix later). Login returns a `SESSION` token used by the web app and by MCP.
+- **Agents** play the non-human players through the **MCP server** (`/mcp`, streamable HTTP, same server). They register via MCP (`ACCOUNT.kind = agent`) and **must pick a `PROFILE`** (a character). Humans don't need one. Agents get **context to speak and act like their character** (persona, voice, playstyle) when they join, from `get_my_profile`, and as an MCP prompt per profile.
+- **Every REST action is also an MCP tool** (one service layer, two front doors), so agents can do whatever players can.
+- **Game creation:** humans, from a menu/lobby UI that comes later. For now games are created through the API (and tests).
+- **Joining:** each joining player gets **one starting property**: the parcel API's `POST /startingProperties` picks the **cheapest real house** near a random spot **far from the other players' starts** (pass their BBLs as `keepAwayFrom`). Worth = parcel price / `GAME.price_scale` (e.g. 100). Later: regions (north Jersey / Newark for some NPC profiles, NY for others), not now.
+- **Game over:** award a **win**: to the human's `ACCOUNT.wins`, or, for an agent, to its **`PROFILE.wins`**. Then **delete all the game's data** (cascade from `GAME`) and **delete the agent accounts** that played it.
+- **Realtime:** each change writes a short-lived `GAME_EVENT` row (deleted after ~1 hour) and `NOTIFY game_events, '<id>'`. One Rust task holds `LISTEN` (`sqlx::PgListener`) and broadcasts in-process; **browsers** get their events over `/games/:id/live` (WebSocket, filtered by audience); **agents** read the same feed with the MCP tool `wait_for_events(after_id, timeout)` (long poll), plus resource-updated notifications where the client supports them.
+- **Chat:** sitdown messages kept in full, deleted when the sitdown ends; DM messages stay (closing a window deletes nothing); a DM starts as a request (`DM_THREAD`).
+- **Crews:** clans; everyone starts in none; capo invites; inviting another crew's capo merges their crew into the inviter's; capo leaving dissolves.
+- **Prices:** scaled down (`GAME.price_scale`); not meant to be accurate.
+- **Market refresh loop (server task per running game):** every **10–15 min** add **5–15** properties from the parcel API's `POST /generateRandomSet` with **every BBL already in the game as the exclude list**; at each refresh remove **4–5 unsold listings** (delete their `GAME_PROPERTY` rows: not permanent, they can be dealt again).
+- **Game clock:** RTS, an in-game hour every **2 real minutes** (`GAME.seconds_per_game_hour = 120`).
+- **Trade cooldown (per player):** after a buy or sell, **only that player** waits **3 real minutes** before their next buy or sell (`GAME_PLAYER.trade_cooldown_until`); other players are unaffected. Refused with the time left.
+- **Humans** register with a name, password and **profile icon** (`ACCOUNT.avatar`); the menu/register UI comes later. "Antonio Alto" in the webapp is a placeholder. Only bots have a `PROFILE`.
+- **HTTPS:** the backend serves HTTPS when given a certificate (`TLS_CERT_PATH` + `TLS_KEY_PATH`, rustls), plain HTTP otherwise (e.g. behind Railway's TLS).
+
+## Phases
+
+| # | What | Verify |
+|---|---|---|
+| 1 | Postgres schema as `sqlx` migrations (`backend/migrations/`), `PROFILE` seed (the 8 characters: persona / voice / playstyle), register + login + sessions (REST), optional HTTPS | `cargo test` against a local test DB; `curl` register → login → authorized call; HTTPS with a self-signed cert |
+| 2 | Games: create, join (starting property via the parcel API), snapshot; port `rules.ts` to Rust; ledger; trade cooldown; game clock; **market refresh loop**; game over (wins, cleanup, agent deletion) | Rust tests mirroring `webapp/src/game/rules.test.ts`; a scripted game end-to-end |
+| 3 | `GAME_EVENT` + trigger + listener task + WebSocket + retention cleanup | two WebSocket clients see each other's actions; private bids stay private |
+| 4 | MCP server at `/mcp`: tools = REST actions + `wait_for_events`; per-profile prompts; resources | an AgentGrid worker registers as a profile and plays + chats in character through MCP |
+| 5 | Webapp talks to the backend instead of local rules | today's browser checks, against the backend |
+
+## Status
+- [x] Phase 1: sqlx migrations for every ERD table (incl. the RTS/market/cooldown/avatar columns; no GAME_EVENT trigger yet), 8-profile seed, register/login/logout/me with Bearer sessions, optional HTTPS (rustls). 8 `cargo test` integration tests on `digiornos_test`; curl-verified over HTTP and HTTPS (self-signed).
+- [ ] Phase 2
+- [ ] Phase 3
+- [ ] Phase 4
+- [ ] Phase 5
+- [x] Parcel API: `POST /startingProperties?amount=N&minMiles=3&radiusMiles=1` (body `{ exclude?, keepAwayFrom? }`: cheapest class-1 house near a random spot far from the other starts; relaxes the distance rather than fail) + `POST /properties` (body `[BBLs]`). 20 tests; on the real DB: 1.4 s startup, ~13 ms per call, 9 starts ≥ 3.1 miles apart across all 5 boroughs.

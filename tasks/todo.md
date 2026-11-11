@@ -1,0 +1,43 @@
+# Chat commands, stickers, auction invites, game actions (webapp)
+
+Client-side only: every action changes the game **on this screen** (shared property store + player
+balances). When the backend exists, the one `gameActions` module swaps its local updates for API calls.
+
+## Game rules (from the user; numbers marked *assumed* need a yes/no)
+
+| Action | Rule |
+|---|---|
+| Buy | Pay the property's worth (−10% if close by). Only properties nobody owns and not foreclosed. Needs enough balance. |
+| Sell | Get **worth × 1.3** (30% profit). Property goes back on the market at its worth. |
+| Burn | Get **worth × 1.6** (insurance, 60% profit). You keep it, burnt (burnt house image). *Assumed:* worth drops to 25% of what it was, and it can't be burnt again until repaired. |
+| Foreclosure | Burning the same property **4+ times** risks foreclosure: the bank seizes it and it's off the market for good (no owner, no actions). *Assumed:* from the 4th burn on, a 50% chance per burn, and a foreclosed burn pays nothing. |
+| Jail | From a player's **5th foreclosure** (across all their properties), each foreclosure has a chance of sending them to jail: **50%** at the 5th, **+15%** each foreclosure after that (65%, 80%, 95%, then 100%) until they're jailed (new player status "Jailed"). Jailed players can only **buy, invest and sell**: no burning, no auctions (holding one), no sitdowns (can't call one, can't be invited: greyed out in pickers). *Assumed:* jail lasts the rest of the game; chatting, `/dm`, `/status` and `/help` still work; transferring and bidding in others' auctions are blocked (not buy/invest/sell). |
+| Invest (repair / renovate) | *Assumed:* invest in steps of $5,000; each $1 adds $1.25 to worth and to Vested. Investing in a burnt property repairs it (Intact); once Vested ≥ half its worth it's Enhanced. More renovation → higher worth → bigger Sell/Burn payouts. APY stays display-only. |
+| Transfer | Give a property you own to another player (no payment). |
+| Auction (/bid) | Your property, **public** or **private**. 60 s countdown; the other players place simulated bids. At the end the top bidder pays you and gets the property; no bids → nothing happens. Public: everyone sees every bid. Private (sealed): bidders see only their own bid; you, the seller, see all. |
+
+Every public action (buy, sell, burn, foreclosure, transfer, auction start/result, sitdown) is also posted to **Recent news** (the feed becomes live state instead of sample data).
+
+## Steps
+
+- [x] 1. `gameActions`: one module for buy / sell / burn / invest / transfer / auction settle, updating the property store and player balances; Recent news becomes live state. Wire the right-panel buttons (Buy, Sell, Burn, Invest, Transfer) to it; Sell/Burn buttons show the real payout.
+      Includes foreclosure counts per player and jail (blocked actions disabled with a "You're in jail" reason; Jailed badge in the left panel, scoreboard and pickers).
+      → verify: in the browser, each button changes owner / balance / health / news correctly; `bun test` for the rules (payouts, foreclosure, jail, guards).
+- [x] 2. Auction: countdown, simulated rival bids, settle at the end, public/private visibility, and an **Invite** button (player picker; "Invite sent to …" in the auction log).
+      → verify: run an auction to the end in the browser; private hides rival bids from bidders.
+- [x] 3. Shared message box for the direct chat and sitdown chat (same look and behaviour as today).
+      → verify: both chats still send and reply.
+      Done: `components/ui/chatComposer.tsx` (ChatMessage type: text / sticker / system with tone ok·error·info and visibility you·chat; ChatLog; ChatComposer). The draft is held by each window so it survives minimize.
+      Verified (headless browser): DM + sitdown send, bot replies (sitdown replies name the sender), draft kept across minimize/restore.
+- [x] 4. Command reader + autocomplete: `/transfer <address> to <name>`, `/bid <address> public|private`, `/dm <player>`, `/sitdown <player>, <player>…`, `/status <property>|<player>` (+ `all` to show it to everyone in that chat), `/buy`, `/sell`, `/burn`, `/help`. Suggestion list above the box: ↑/↓, Enter/Tab or click to pick, Esc to close; suggestions fit the current argument (on-market properties for /buy, yours for /sell /burn /bid /transfer, players for /dm /sitdown / "to").
+      → verify: `bun test` for parsing (addresses with commas, multi-word names, errors); every command in the browser via keyboard and mouse.
+      Done: pure parse/suggest/status cards in `game/commands.ts` (23 tests in `commands.test.ts`).
+      Verified (headless browser, 63 checks): every command by keyboard (↑/↓ wrap, Enter, Tab, Esc) and mouse (click keeps focus); /help card, /status private + `all` first and last (shared card), /buy /sell /burn /transfer /bid (auction window opens) /dm /sitdown (window opens; min-players error), errors (unknown command, no match, wrong owner, rule refusal); commands never echoed, no bot reply.
+- [x] 5. `:sticker`: emoji sticker picker; picking one sends it as a sticker message.
+      → verify: in the browser, in both chat types.
+      Verified: DM by mouse, sitdown by keyboard (2-D arrows, Enter), as the whole input and as the last word (earlier text kept), Esc closes; animations off under prefers-reduced-motion.
+- [ ] 6. Final pass: type-check, `bun test`, full browser walkthrough; a second-model review of the diff.
+
+## Review
+- Steps 1–2 (lead): rules in `webapp/src/game/rules.ts` (22 `bun test` tests: payouts, foreclosure odds, jail odds, jail blocks, guards). One game state in `context/gameContext.tsx` (replaces PropertiesProvider; `useProperties()` unchanged); window openers in `context/uiActions.tsx`.
+  Headless browser run: Invest → Sell (×1.3) → Buy (−10% nearby) → Burn (×1.6, burnt image, Burn disabled) → Invest (repaired, Enhanced) → Transfer via window; a public and a private auction at once ran 60 s with rival bids, invite, settlement; public bids in the news, private ones not; jail disables Auction/Burn/Transfer/sitdowns, keeps Invest/Sell. No runtime errors.
