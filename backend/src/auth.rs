@@ -1,0 +1,160 @@
+//! Accounts and sessions: the service layer shared by REST (now) and MCP (phase 4).
+
+use axum::{
+    extract::{FromRef, FromRequestParts},
+    http::{header::AUTHORIZATION, request::Parts},
+};
+use sqlx::PgPool;
+
+use crate::entities::account::{Account, account_columns};
+use crate::error::{ApiError, ApiResult};
+
+const MAX_USERNAME: usize = 32;
+
+/// What kind of account to create. Agents must roleplay a profile (its picture is theirs);
+/// humans don't have one, but may pick a profile icon.
+pub enum NewAccount<'a> {
+    Human {
+        avatar: Option<&'a str>,
+    },
+    #[allow(dead_code)] // constructed by MCP registration (phase 4) and the tests
+    Agent {
+        profile_id: &'a str,
+    },
+}
+
+pub async fn register(
+    pool: &PgPool,
+    username: &str,
+    password: &str,
+    kind: NewAccount<'_>,
+) -> ApiResult<Account> {
+    let username = username.trim();
+    if username.is_empty() || username.chars().count() > MAX_USERNAME {
+        return Err(ApiError::bad_request(format!(
+            "username must be 1-{MAX_USERNAME} characters"
+        )));
+    }
+    if password.is_empty() {
+        return Err(ApiError::bad_request("password must not be empty"));
+    }
+    let (kind, avatar, profile_id) = match kind {
+        NewAccount::Human { avatar } => ("human", avatar, None),
+        NewAccount::Agent { profile_id } => {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM profile WHERE id = $1)")
+                    .bind(profile_id)
+                    .fetch_one(pool)
+                    .await?;
+            if !exists {
+                return Err(ApiError::not_found(format!(
+                    "unknown profile: {profile_id}"
+                )));
+            }
+            ("agent", None, Some(profile_id))
+        }
+    };
+
+    // MVP: plain text, hash before real users
+    let sql = concat!(
+        "INSERT INTO account (kind, username, password, avatar, profile_id) VALUES ($1, $2, $3, $4, $5) RETURNING ",
+        account_columns!()
+    );
+    sqlx::query_as(sql)
+        .bind(kind)
+        .bind(username)
+        .bind(password)
+        .bind(avatar)
+        .bind(profile_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|err| match &err {
+            sqlx::Error::Database(db) if db.is_unique_violation() => {
+                ApiError::conflict("username taken")
+            }
+            _ => err.into(),
+        })
+}
+
+/// Checks the credentials and opens a session. Same error for an unknown user and a wrong
+/// password, so the response doesn't reveal which usernames exist.
+pub async fn login(pool: &PgPool, username: &str, password: &str) -> ApiResult<(String, Account)> {
+    // MVP: plain text, hash before real users
+    let sql = concat!(
+        "SELECT ",
+        account_columns!(),
+        " FROM account WHERE username = $1 AND password = $2"
+    );
+    let account: Account = sqlx::query_as(sql)
+        .bind(username.trim())
+        .bind(password)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("wrong username or password"))?;
+
+    let token = new_token();
+    sqlx::query("INSERT INTO session (token, account_id) VALUES ($1, $2)")
+        .bind(&token)
+        .bind(account.id)
+        .execute(pool)
+        .await?;
+    Ok((token, account))
+}
+
+pub async fn logout(pool: &PgPool, token: &str) -> ApiResult<()> {
+    sqlx::query("DELETE FROM session WHERE token = $1")
+        .bind(token)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// The account behind a session token (and marks the session as seen), if the token is live.
+pub async fn account_for_token(pool: &PgPool, token: &str) -> ApiResult<Option<Account>> {
+    let sql = concat!(
+        "WITH s AS (UPDATE session SET last_seen_at = now() WHERE token = $1 RETURNING account_id) SELECT ",
+        account_columns!(),
+        " FROM account JOIN s ON s.account_id = account.id"
+    );
+    Ok(sqlx::query_as(sql).bind(token).fetch_optional(pool).await?)
+}
+
+/// 32 random bytes as hex: unguessable, and safe in a header or URL.
+fn new_token() -> String {
+    rand::random::<[u8; 32]>()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Extractor for handlers that need a logged-in account (`Authorization: Bearer <token>`).
+/// Rejects with a 401 JSON error otherwise.
+pub struct CurrentAccount {
+    pub account: Account,
+    pub token: String,
+}
+
+impl<S> FromRequestParts<S> for CurrentAccount
+where
+    PgPool: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let token = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| ApiError::unauthorized("missing bearer token"))?
+            .to_owned();
+        let pool = PgPool::from_ref(state);
+        let account = account_for_token(&pool, &token)
+            .await?
+            .ok_or_else(|| ApiError::unauthorized("invalid or expired session"))?;
+        Ok(Self { account, token })
+    }
+}

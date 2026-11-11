@@ -1,0 +1,25 @@
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use uuid::Uuid;
+
+/// An account as the API shows it (never the password).
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Account {
+    pub id: Uuid,
+    pub kind: String, // human | agent
+    pub username: String,
+    pub avatar: Option<String>,     // humans: the profile icon they picked
+    pub profile_id: Option<String>, // agents only: the character they roleplay
+    pub wins: i32,
+    pub losses: i32,
+    pub created_at: DateTime<Utc>,
+}
+
+/// The columns that make up an `Account`, for SELECT / RETURNING. A macro rather than a const
+/// because sqlx only takes `&'static str` SQL, so queries are built with `concat!`.
+macro_rules! account_columns {
+    () => {
+        "id, kind, username, avatar, profile_id, wins, losses, created_at"
+    };
+}
+pub(crate) use account_columns;
