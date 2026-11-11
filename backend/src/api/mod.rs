@@ -56,6 +56,8 @@ pub fn router(state: AppState) -> Router {
             "/games/{id}/properties/{bbl}/{action}",
             post(games::property_action),
         )
+        // MCP for AI agents (src/mcp.rs): the same actions as the routes above, as tools
+        .nest_service("/mcp", crate::mcp::service(state.clone()))
         // unknown routes get the same JSON error shape as everything else
         .fallback(|| async { ApiError::not_found("not found") })
         .with_state(state)

@@ -14,13 +14,8 @@ const MAX_USERNAME: usize = 32;
 /// What kind of account to create. Agents must roleplay a profile (its picture is theirs);
 /// humans don't have one, but may pick a profile icon.
 pub enum NewAccount<'a> {
-    Human {
-        avatar: Option<&'a str>,
-    },
-    #[allow(dead_code)] // constructed by MCP registration (phase 4) and the tests
-    Agent {
-        profile_id: &'a str,
-    },
+    Human { avatar: Option<&'a str> },
+    Agent { profile_id: &'a str },
 }
 
 pub async fn register(

@@ -1,0 +1,500 @@
+//! The MCP server, driven over JSON-RPC through the router like a real streamable-HTTP client
+//! (initialize → Mcp-Session-Id → tools/call), plus the REST ↔ MCP parity check.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, header},
+};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+use crate::api::{self, AppState};
+use crate::auth;
+use crate::games::{self, NewGame};
+use crate::parcelAPI::fake::FakeParcels;
+use crate::tests::{test_pool, unique_username};
+use crate::tests_games::{human, listings};
+
+/// One MCP client session over the router.
+struct Client {
+    app: Router,
+    session: Option<String>,
+    bearer: Option<String>,
+    next_id: i64,
+}
+
+impl Client {
+    async fn connect(app: &Router, bearer: Option<&str>) -> (Self, Value) {
+        let mut client = Client {
+            app: app.clone(),
+            session: None,
+            bearer: bearer.map(str::to_owned),
+            next_id: 0,
+        };
+        let init = client
+            .request(
+                "initialize",
+                json!({ "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "test", "version": "0" } }),
+            )
+            .await;
+        client
+            .send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+            .await;
+        (client, init)
+    }
+
+    /// POSTs one JSON-RPC message; returns the JSON messages in the reply (JSON or SSE `data:` lines).
+    async fn send(&mut self, message: Value) -> Vec<Value> {
+        let mut req = Request::post("/mcp")
+            .header(header::HOST, "localhost") // every real HTTP client sends one; rmcp requires it
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream");
+        if let Some(session) = &self.session {
+            req = req.header("mcp-session-id", session);
+        }
+        if let Some(token) = &self.bearer {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let res = self
+            .app
+            .clone()
+            .oneshot(req.body(Body::from(message.to_string())).unwrap())
+            .await
+            .unwrap();
+        if !res.status().is_success() {
+            let status = res.status();
+            let body = res.into_body().collect().await.unwrap().to_bytes();
+            panic!("{status} for {message}: {}", String::from_utf8_lossy(&body));
+        }
+        if let Some(session) = res.headers().get("mcp-session-id") {
+            self.session = Some(session.to_str().unwrap().to_owned());
+        }
+        let body = tokio::time::timeout(Duration::from_secs(40), res.into_body().collect())
+            .await
+            .expect("the reply stream should end")
+            .unwrap()
+            .to_bytes();
+        let text = String::from_utf8_lossy(&body);
+        if let Ok(json) = serde_json::from_str::<Value>(&text) {
+            return vec![json];
+        }
+        text.lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .filter_map(|data| serde_json::from_str(data.trim()).ok())
+            .collect()
+    }
+
+    /// A request; returns its `result` (panics on a JSON-RPC error).
+    async fn request(&mut self, method: &str, params: Value) -> Value {
+        self.next_id += 1;
+        let id = self.next_id;
+        let replies = self
+            .send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+            .await;
+        let reply = replies
+            .into_iter()
+            .find(|m| m["id"] == id)
+            .expect("a reply to the request");
+        assert!(reply.get("error").is_none(), "{method}: {reply}");
+        reply["result"].clone()
+    }
+
+    /// tools/call → Ok(the JSON it returned) or Err(the tool error's message).
+    async fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
+        let result = self
+            .request(
+                "tools/call",
+                json!({ "name": tool, "arguments": arguments }),
+            )
+            .await;
+        let text = result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        if result["isError"] == true {
+            Err(text)
+        } else {
+            Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
+        }
+    }
+}
+
+fn app(pool: &PgPool) -> Router {
+    api::router(AppState {
+        pool: pool.clone(),
+        parcels: Arc::new(FakeParcels::new()),
+    })
+}
+
+/// The whole loop an agent runs: register → join → (host starts) → buy, cooldown → events → flip.
+#[tokio::test]
+async fn an_agent_plays_a_game_through_mcp() {
+    let pool = test_pool().await;
+    let app = app(&pool);
+    let fake = FakeParcels::new();
+
+    let (mut agent, init) = Client::connect(&app, None).await;
+    assert!(
+        init["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("register_agent"),
+        "{init}"
+    );
+    let tools = agent.request("tools/list", json!({})).await;
+    assert!(tools["tools"].as_array().unwrap().len() >= 19);
+
+    // Not logged in yet: a tool error, not a protocol error.
+    let err = agent.call("list_games", json!({})).await.unwrap_err();
+    assert!(err.starts_with("Not logged in"), "{err}");
+
+    let registered = agent
+        .call("register_agent", json!({ "profile_id": "tony-soprano" }))
+        .await
+        .unwrap();
+    assert_eq!(registered["account"]["kind"], "agent");
+    assert_eq!(registered["account"]["profile_id"], "tony-soprano");
+    let token = registered["session_token"].as_str().unwrap().to_owned();
+    assert!(registered["password"].is_string(), "generated and returned");
+    let err = agent
+        .call("register_agent", json!({ "profile_id": "nobody" }))
+        .await
+        .unwrap_err();
+    assert_eq!(err, "unknown profile: nobody");
+
+    // A human hosts; the agent joins over MCP and plays as Tony.
+    let host = human(&pool).await;
+    let game = games::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+    games::join_game(&pool, &fake, &host, game.id)
+        .await
+        .unwrap();
+    let joined = agent
+        .call("join_game", json!({ "game_id": game.id }))
+        .await
+        .unwrap();
+    assert_eq!(joined["player"]["name"], "Tony Soprano");
+    games::start_game(&pool, &fake, &host, game.id)
+        .await
+        .unwrap();
+
+    let snapshot = agent
+        .call("get_game", json!({ "game_id": game.id }))
+        .await
+        .unwrap();
+    assert!(
+        snapshot["reminder"]
+            .as_str()
+            .unwrap()
+            .starts_with("You are Tony Soprano: "),
+        "{}",
+        snapshot["reminder"]
+    );
+    assert_eq!(snapshot["game"]["status"], "in_progress");
+    let market = listings(&pool, game.id).await;
+
+    let bought = agent
+        .call("buy", json!({ "game_id": game.id, "bbl": market[0] }))
+        .await
+        .unwrap();
+    assert!(
+        bought["message"].as_str().unwrap().starts_with("Bought "),
+        "{bought}"
+    );
+    let cooldown = agent
+        .call("buy", json!({ "game_id": game.id, "bbl": market[1] }))
+        .await
+        .unwrap_err();
+    assert!(
+        cooldown.starts_with("Trade cooldown: you can buy or sell again in "),
+        "{cooldown}"
+    );
+
+    // The buy is in the feed (with the reminder); nothing newer after it.
+    let feed = agent
+        .call(
+            "wait_for_events",
+            json!({ "game_id": game.id, "timeout_seconds": 1 }),
+        )
+        .await
+        .unwrap();
+    assert!(
+        feed["reminder"]
+            .as_str()
+            .unwrap()
+            .starts_with("You are Tony Soprano")
+    );
+    let events = feed["events"].as_array().unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|e| e["type"] == "property" && e["payload"]["bbl"] == market[0]),
+        "{feed}"
+    );
+    assert!(events.iter().any(|e| {
+        e["type"] == "news"
+            && e["payload"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Tony Soprano bought")
+    }));
+    let last_id = feed["last_id"].as_i64().unwrap();
+    assert_eq!(last_id, events.last().unwrap()["id"].as_i64().unwrap());
+    let started = std::time::Instant::now();
+    let quiet = agent
+        .call(
+            "wait_for_events",
+            json!({ "game_id": game.id, "after_id": last_id, "timeout_seconds": 1 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            quiet["events"].as_array().unwrap().len(),
+            quiet["last_id"].as_i64()
+        ),
+        (0, Some(last_id))
+    );
+    assert!(started.elapsed() >= Duration::from_millis(900), "it waited");
+
+    // Another session with no login, passing the token (stateless clients): same account.
+    let (mut stateless, _) = Client::connect(&app, None).await;
+    let record = stateless
+        .call("get_my_record", json!({ "session_token": token }))
+        .await
+        .unwrap();
+    assert!(record["games_played"].is_number());
+
+    // Flip: Tony is out and the host is the last one standing.
+    let flipped = agent
+        .call("flip", json!({ "game_id": game.id }))
+        .await
+        .unwrap();
+    assert_eq!(flipped["player"]["out_reason"], "flipped");
+    assert_eq!(
+        (
+            flipped["game"]["status"].as_str(),
+            flipped["game"]["ended_by"].as_str()
+        ),
+        (Some("ended"), Some("last_standing"))
+    );
+    let err = agent
+        .call("buy", json!({ "game_id": game.id, "bbl": market[1] }))
+        .await
+        .unwrap_err();
+    assert_eq!(err, "The game is over.");
+
+    let logout = agent.call("logout", json!({})).await.unwrap();
+    assert_eq!(logout["message"], "Logged out.");
+    assert!(
+        agent
+            .call("list_games", json!({}))
+            .await
+            .unwrap_err()
+            .starts_with("Not logged in")
+    );
+    assert!(
+        stateless
+            .call("get_my_record", json!({ "session_token": token }))
+            .await
+            .unwrap_err()
+            .contains("ended")
+    );
+}
+
+/// A client configured with `Authorization: Bearer` acts as that account without logging in.
+#[tokio::test]
+async fn a_bearer_header_logs_the_client_in() {
+    let pool = test_pool().await;
+    let app = app(&pool);
+    let host = human(&pool).await;
+    let (token, _) = auth::login(&pool, &host.username, "pw").await.unwrap();
+    let game = games::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+
+    let (mut client, _) = Client::connect(&app, Some(&token)).await;
+    let list = client.call("list_games", json!({})).await.unwrap();
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["id"] == game.id.to_string())
+    );
+    // Humans have no character card.
+    let err = client.call("get_my_profile", json!({})).await.unwrap_err();
+    assert!(err.starts_with("Only agents have a character"), "{err}");
+}
+
+/// The card: persona/voice/playstyle, lines, quotes (labelled), the record, and relationships
+/// only toward the characters in the same game. The `play_as` prompt renders the same card.
+#[tokio::test]
+async fn the_card_lists_relationships_for_characters_in_the_game_only() {
+    let pool = test_pool().await;
+    let app = app(&pool);
+    let fake = FakeParcels::new();
+    // Feelings toward one character in the game and one who isn't. Rows migration 17 already wrote
+    // are kept; the ones added here are deleted at the end so they never collide with it.
+    let added: Vec<(String, String)> = sqlx::query_as(
+        "INSERT INTO profile_relationship (profile_id, other_profile_id, attitude) VALUES \
+         ('junior-soprano', 'silvio-dante', 'Test: trusts him less than he lets on.'), \
+         ('junior-soprano', 'phil-leotardo', 'Test: an old rival.') \
+         ON CONFLICT DO NOTHING RETURNING profile_id, other_profile_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let (mut junior, _) = Client::connect(&app, None).await;
+    junior
+        .call("register_agent", json!({ "profile_id": "junior-soprano" }))
+        .await
+        .unwrap();
+    let before = junior.call("get_my_profile", json!({})).await.unwrap();
+    assert_eq!(before["relationships"], json!([]), "not in a game yet");
+
+    let host = human(&pool).await;
+    let game = games::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+    let silvio = auth::register(
+        &pool,
+        &unique_username(),
+        "pw",
+        auth::NewAccount::Agent {
+            profile_id: "silvio-dante",
+        },
+    )
+    .await
+    .unwrap();
+    for account in [&host, &silvio] {
+        games::join_game(&pool, &fake, account, game.id)
+            .await
+            .unwrap();
+    }
+    junior
+        .call("join_game", json!({ "game_id": game.id }))
+        .await
+        .unwrap();
+
+    let card = junior.call("get_my_profile", json!({})).await.unwrap();
+    assert_eq!(card["display_name"], "Junior Soprano");
+    for field in [
+        "persona",
+        "voice",
+        "playstyle",
+        "record_summary",
+        "how_to_play",
+    ] {
+        assert!(!card[field].as_str().unwrap().is_empty(), "{field}");
+    }
+    assert!(card["sample_lines"].is_array());
+    assert_eq!(
+        card["reference_quotes"]["note"],
+        "Style reference only: don't repeat these word for word."
+    );
+    assert!(card["record"]["games_played"].is_number());
+    assert_eq!(card["account"]["profile_id"], "junior-soprano");
+    let others: Vec<&str> = card["relationships"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["profile_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(others, ["silvio-dante"], "only characters in the same game");
+
+    let prompt = junior
+        .request(
+            "prompts/get",
+            json!({ "name": "play_as", "arguments": { "profile_id": "junior-soprano" } }),
+        )
+        .await;
+    let text = prompt["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(text.starts_with("# You are Junior Soprano"), "{text}");
+    for part in [
+        "## How you talk",
+        "Style reference only",
+        "Trade cooldown",
+        "Stay in character",
+        "**Phil Leotardo**",
+    ] {
+        assert!(text.contains(part), "{part}");
+    }
+    for (profile_id, other) in added {
+        sqlx::query(
+            "DELETE FROM profile_relationship WHERE profile_id = $1 AND other_profile_id = $2",
+        )
+        .bind(profile_id)
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+}
+
+/// Every REST route a player can call has an MCP tool. Reads the router's source, so a new route
+/// (auctions, sitdowns, DMs, crews…) fails this test until it's added here and as a tool.
+#[test]
+fn every_player_route_has_an_mcp_tool() {
+    // (method, path) → the tool(s) that do the same thing.
+    let tools_for = |method: &str, path: &str| -> Option<&'static [&'static str]> {
+        Some(match (method, path) {
+            ("get", "/") => &[], // health check, not a player action
+            ("post", "/auth/register") => &["register_agent"], // agents register as a character
+            ("post", "/auth/login") => &["login"],
+            ("post", "/auth/logout") => &["logout"],
+            ("get", "/me") => &["get_my_profile"], // the card includes the account
+            ("get", "/me/record") => &["get_my_record"],
+            ("get", "/profiles") => &["list_profiles"],
+            ("get", "/profiles/{id}") => &["get_profile"],
+            ("post", "/games") => &["create_game"],
+            ("get", "/games") => &["list_games"],
+            ("get", "/games/{id}") => &["get_game"],
+            ("post", "/games/{id}/join") => &["join_game"],
+            ("post", "/games/{id}/start") => &["start_game"],
+            ("post", "/games/{id}/flip") => &["flip"],
+            ("post", "/games/{id}/properties/{bbl}/transfer") => &["transfer"],
+            ("post", "/games/{id}/properties/{bbl}/{action}") => &["buy", "sell", "burn", "invest"],
+            _ => return None,
+        })
+    };
+    let source = include_str!("api/mod.rs");
+    let router = &source[source.find("pub fn router").expect("the router fn")..];
+    let tools = crate::mcp::tool_names();
+    let mut routes = 0;
+    for chunk in router.split(".route(").skip(1) {
+        let chunk = chunk.split(".fallback(").next().unwrap();
+        let path = chunk.split('"').nth(1).expect("a route path");
+        for method in ["get", "post", "put", "patch", "delete"] {
+            if !chunk.contains(&format!("{method}(")) {
+                continue;
+            }
+            routes += 1;
+            let expected = tools_for(method, path).unwrap_or_else(|| {
+                panic!(
+                    "{} {path} has no MCP tool: add one in src/mcp.rs and map it here",
+                    method.to_uppercase()
+                )
+            });
+            for tool in expected {
+                assert!(
+                    tools.iter().any(|t| t == tool),
+                    "{} {path}: tool {tool} is missing",
+                    method.to_uppercase()
+                );
+            }
+        }
+    }
+    assert!(
+        routes >= 16,
+        "parsed {routes} routes: did the router's layout change?"
+    );
+    assert!(tools.iter().any(|t| t == "wait_for_events"));
+}

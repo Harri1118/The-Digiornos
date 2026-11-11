@@ -1,0 +1,264 @@
+//! Keeping agents in character: the character card (`get_my_profile`, the `play_as` prompt), the
+//! game guide (server instructions + prompt), and the one-line reminder on game results.
+
+use serde::Serialize;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::entities::account::Account;
+use crate::entities::profile::Profile;
+use crate::error::{ApiError, ApiResult};
+use crate::records::{self, Owner, Record};
+
+/// How to play, for agents: the rules that matter for decisions (webapp rules note, §2–6c).
+pub const GAME_GUIDE: &str = "\
+The DiGiornos: a real-time property game on a map of real New York addresses. You play a mob character.
+- Everyone starts with cash (usually $100,000) and one starting property. Prices are scaled-down real ones.
+- Buy a listing on the market (pay its worth). Sell yours for worth x 1.3. Invest $5,000 to add $6,250 of worth \
+(repairs a burnt property; Enhanced once vested >= half the worth). Burn yours for worth x 1.6 in insurance: it \
+stays yours, burnt, at 25% of its worth, and can't burn again until repaired. Transfer gives a property away.
+- From a property's 4th burn on, each burn has a 50% chance the bank forecloses: no payout, gone for good. \
+From your 5th foreclosure on you risk jail (50%, then +15% each time); jailed players can only buy, invest and sell.
+- Trade cooldown: after a buy or sell, you (only you) wait 3 minutes before your next buy or sell. Burn, invest \
+and transfer have no cooldown.
+- The market refreshes every 10-15 minutes: new listings appear, a few unsold ones disappear.
+- Time runs fast: one in-game hour every 2 real minutes. Games last about 10 minutes (ends_at in get_game).
+- You're out if you Flip (leave for good) or stay in debt (below $0) for over 10 minutes.
+- The game ends when time runs out (everyone ranked by net worth = cash + property worth) or when one player is \
+left standing (they win; the rest by net worth). 1st place gets a win; every placement goes on your record.
+Loop: get_game to see the board, act (buy/sell/burn/invest/transfer), then wait_for_events (pass last_id back as \
+after_id) to see what everyone else did, and repeat until the game is over.";
+
+pub const STAY_IN_CHARACTER: &str = "Stay in character in every message and decision: speak in your voice, and let \
+your playstyle decide your moves (what you buy, when you burn, who you trust).";
+
+pub const QUOTES_NOTE: &str = "Style reference only: don't repeat these word for word.";
+
+#[derive(Debug, Serialize)]
+pub struct Relationship {
+    pub profile_id: String,
+    pub display_name: String,
+    pub attitude: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReferenceQuotes {
+    pub note: &'static str,
+    pub quotes: Vec<String>,
+}
+
+/// Everything an agent needs to play its character.
+#[derive(Debug, Serialize)]
+pub struct Card {
+    pub id: String,
+    pub display_name: String,
+    pub avatar: String,
+    pub persona: String,
+    pub voice: String,
+    pub playstyle: String,
+    /// Original lines in the character's voice: examples to write new ones like.
+    pub sample_lines: Vec<String>,
+    pub reference_quotes: ReferenceQuotes,
+    /// How this character feels about the other characters (those in the agent's game, when it's in one).
+    pub relationships: Vec<Relationship>,
+    pub record: Record,
+    pub record_summary: String, // e.g. "Last game you finished 4th of 6. Overall: 3 games, 1 win, 2 podiums."
+}
+
+/// Whose relationships the card lists.
+pub enum Others {
+    /// Only the characters playing in this game.
+    InGame(Uuid),
+    /// Nobody: not in a game.
+    None,
+    /// Every character this one has feelings about (the prompt, which has no game).
+    All,
+}
+
+pub async fn card(pool: &PgPool, profile: Profile, others: Others) -> ApiResult<Card> {
+    let relationships = match others {
+        Others::None => Vec::new(),
+        Others::InGame(game_id) => {
+            sqlx::query_as::<_, (String, String, String)>(
+                "SELECT r.other_profile_id, p.display_name, r.attitude FROM profile_relationship r \
+                 JOIN profile p ON p.id = r.other_profile_id \
+                 WHERE r.profile_id = $1 AND r.other_profile_id IN \
+                    (SELECT character FROM game_player WHERE game_id = $2 AND character IS NOT NULL) \
+                 ORDER BY p.display_name",
+            )
+            .bind(&profile.id)
+            .bind(game_id)
+            .fetch_all(pool)
+            .await?
+        }
+        Others::All => {
+            sqlx::query_as::<_, (String, String, String)>(
+                "SELECT r.other_profile_id, p.display_name, r.attitude FROM profile_relationship r \
+                 JOIN profile p ON p.id = r.other_profile_id WHERE r.profile_id = $1 ORDER BY p.display_name",
+            )
+            .bind(&profile.id)
+            .fetch_all(pool)
+            .await?
+        }
+    }
+    .into_iter()
+    .map(|(profile_id, display_name, attitude)| Relationship { profile_id, display_name, attitude })
+    .collect();
+    let record = records::record(pool, Owner::Profile(&profile.id)).await?;
+    Ok(Card {
+        record_summary: record_summary(&record),
+        record,
+        relationships,
+        reference_quotes: ReferenceQuotes {
+            note: QUOTES_NOTE,
+            quotes: profile.reference_quotes,
+        },
+        sample_lines: profile.sample_lines,
+        id: profile.id,
+        display_name: profile.display_name,
+        avatar: profile.avatar,
+        persona: profile.persona,
+        voice: profile.voice,
+        playstyle: profile.playstyle,
+    })
+}
+
+/// The caller's card: agents only (humans have no character). Relationships are the ones toward
+/// the characters in the agent's current game.
+pub async fn my_card(pool: &PgPool, account: &Account) -> ApiResult<Card> {
+    let profile_id = account.profile_id.as_deref().ok_or_else(|| {
+        ApiError::not_found("Only agents have a character: call register_agent with a profile_id.")
+    })?;
+    let profile = records::profile(pool, profile_id).await?;
+    let others = match current_game(pool, account).await? {
+        Some(game_id) => Others::InGame(game_id),
+        None => Others::None,
+    };
+    card(pool, profile, others).await
+}
+
+/// The game the account is playing: its newest game that hasn't ended, else its newest one.
+pub async fn current_game(pool: &PgPool, account: &Account) -> ApiResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT gp.game_id FROM game_player gp JOIN game g ON g.id = gp.game_id WHERE gp.account_id = $1 \
+         ORDER BY g.status = 'ended', gp.joined_at DESC LIMIT 1",
+    )
+    .bind(account.id)
+    .fetch_optional(pool)
+    .await?)
+}
+
+/// "You are Hesh Rabkin: <first sentence of the voice>", so long sessions don't drift.
+/// None for humans (no character).
+pub async fn reminder(pool: &PgPool, account: &Account) -> ApiResult<Option<String>> {
+    let Some(profile_id) = &account.profile_id else {
+        return Ok(None);
+    };
+    let profile = records::profile(pool, profile_id).await?;
+    Ok(Some(format!(
+        "You are {}: {}",
+        profile.display_name,
+        first_sentence(&profile.voice)
+    )))
+}
+
+fn first_sentence(text: &str) -> &str {
+    match text.find(". ") {
+        Some(end) => &text[..=end],
+        None => text.trim(),
+    }
+}
+
+fn ordinal(n: i32) -> String {
+    let suffix = match (n % 100, n % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
+fn plural(n: i64, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+pub fn record_summary(record: &Record) -> String {
+    let Some(last) = record.recent.first() else {
+        return "No finished games yet.".into();
+    };
+    let how = match last.out_reason.as_deref() {
+        Some("flipped") => " (you flipped)",
+        Some("debt") => " (out: in debt too long)",
+        _ => "",
+    };
+    format!(
+        "Last game you finished {} of {}{how}. Overall: {}, {}, {}.",
+        ordinal(last.place),
+        last.players,
+        plural(record.games_played, "game"),
+        plural(record.wins, "win"),
+        plural(record.podiums, "podium"),
+    )
+}
+
+impl Card {
+    /// The card as prompt text (the `play_as` prompt).
+    pub fn to_markdown(&self) -> String {
+        let list = |items: &[String]| -> String {
+            if items.is_empty() {
+                "- (none yet)\n".into()
+            } else {
+                items.iter().map(|i| format!("- {i}\n")).collect()
+            }
+        };
+        let relationships = if self.relationships.is_empty() {
+            "- (none recorded)\n".to_owned()
+        } else {
+            self.relationships
+                .iter()
+                .map(|r| format!("- **{}**: {}\n", r.display_name, r.attitude))
+                .collect()
+        };
+        format!(
+            "# You are {name}\n\n## Who you are\n{persona}\n\n## How you talk\n{voice}\n\n## How you play\n{playstyle}\n\n\
+             ## Lines in your voice (examples: write new ones like these)\n{lines}\n\
+             ## Reference quotes ({note})\n{quotes}\n\
+             ## How you feel about other characters (if they're in your game)\n{relationships}\n\
+             ## Your record\n{summary}\n",
+            name = self.display_name,
+            persona = self.persona,
+            voice = self.voice,
+            playstyle = self.playstyle,
+            lines = list(&self.sample_lines),
+            note = self.reference_quotes.note,
+            quotes = list(&self.reference_quotes.quotes),
+            summary = self.record_summary,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinals_and_first_sentences() {
+        let got: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 101]
+            .into_iter()
+            .map(ordinal)
+            .collect();
+        assert_eq!(
+            got,
+            [
+                "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "101st"
+            ]
+        );
+        assert_eq!(
+            first_sentence("Warm and blunt. Talks a lot."),
+            "Warm and blunt."
+        );
+        assert_eq!(first_sentence("No full stop here"), "No full stop here");
+    }
+}

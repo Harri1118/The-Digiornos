@@ -4,12 +4,15 @@ use axum_server::tls_rustls::RustlsConfig;
 
 mod api;
 mod auth;
+mod character;
 mod db;
 mod entities;
 mod error;
+mod events;
 mod game_over;
 mod games;
 mod market;
+mod mcp;
 #[allow(non_snake_case)] // the folder's name; the module is the parcel API client
 mod parcelAPI;
 mod records;
@@ -20,6 +23,8 @@ mod tests;
 mod tests_game_over;
 #[cfg(test)]
 mod tests_games;
+#[cfg(test)]
+mod tests_mcp;
 
 #[tokio::main]
 async fn main() {
@@ -117,4 +122,5 @@ async fn shutdown_signal() {
         _ = terminate => {}
     }
     println!("Shutting down: finishing in-flight requests");
+    mcp::shutdown(); // close agents' open MCP streams so they don't hold the shutdown up
 }
