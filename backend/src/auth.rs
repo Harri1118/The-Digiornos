@@ -5,6 +5,8 @@ use axum::{
     http::{header::AUTHORIZATION, request::Parts},
 };
 use sqlx::PgPool;
+use std::collections::HashSet;
+use std::sync::OnceLock;
 
 use crate::entities::account::{Account, account_columns};
 use crate::error::{ApiError, ApiResult};
@@ -151,5 +153,44 @@ where
             .await?
             .ok_or_else(|| ApiError::unauthorized("invalid or expired session"))?;
         Ok(Self { account, token })
+    }
+}
+
+/// Admins: the usernames in `ADMIN_USERNAMES` (comma list, case-insensitive; unset or empty means
+/// no admins). Read once, at the first check; Railway restarts the service when it changes.
+static ADMINS: OnceLock<HashSet<String>> = OnceLock::new();
+
+fn admins() -> &'static HashSet<String> {
+    ADMINS.get_or_init(|| parse_admins(&std::env::var("ADMIN_USERNAMES").unwrap_or_default()))
+}
+
+fn parse_admins(list: &str) -> HashSet<String> {
+    list.split(',')
+        .map(|name| name.trim().to_lowercase())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// Tests pick their admins before any check runs (`tests::test_pool` calls this first).
+#[cfg(test)]
+pub fn init_admins_for_tests(list: &str) {
+    ADMINS.get_or_init(|| parse_admins(list));
+}
+
+/// Whether this account is an admin. Agents never are, whatever their username.
+pub fn is_admin(account: &Account) -> bool {
+    account.kind == "human" && admins().contains(&account.username.to_lowercase())
+}
+
+/// For admin-only routes: take a `CurrentAccount` (that's the 401 without a valid token), then
+/// `require_admin(&current.account)?` → 403 "Admins only." for non-admins and agents.
+pub fn require_admin(account: &Account) -> ApiResult<()> {
+    if is_admin(account) {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            axum::http::StatusCode::FORBIDDEN,
+            "Admins only.",
+        ))
     }
 }

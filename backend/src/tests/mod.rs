@@ -1,6 +1,7 @@
 //! Integration tests against TEST_DATABASE_URL (digiornos_test). Tests share the database and
 //! run in parallel, so each one uses its own random usernames and only checks rows it created.
 
+mod admin;
 mod api;
 mod auth;
 mod db;
@@ -27,7 +28,11 @@ use crate::entities::account::Account;
 use crate::game::{self, NewGame};
 use crate::parcel_api::fake::FakeParcels;
 
+/// `ADMIN_USERNAMES` for the tests (any case matches; see `tests/admin.rs`).
+pub(crate) const TEST_ADMINS: &str = " Test-Admin-1 , test-admin-2";
+
 pub(crate) async fn test_pool() -> PgPool {
+    crate::auth::init_admins_for_tests(TEST_ADMINS);
     dotenvy::dotenv().ok();
     let url = std::env::var("TEST_DATABASE_URL")
         .expect("TEST_DATABASE_URL must be set (see .env.example)");
@@ -160,4 +165,20 @@ pub(crate) async fn wins(pool: &PgPool, account: &Account) -> i32 {
         .fetch_one(pool)
         .await
         .unwrap()
+}
+
+/// A session for the admin `test-admin-1` (in TEST_ADMINS). The account is shared across tests and
+/// runs, so this registers it the first time and logs in after that.
+pub(crate) async fn admin_token(pool: &PgPool) -> String {
+    let _ = crate::auth::register(
+        pool,
+        "test-admin-1",
+        "pw",
+        NewAccount::Human { avatar: None },
+    )
+    .await;
+    crate::auth::login(pool, "test-admin-1", "pw")
+        .await
+        .unwrap()
+        .0
 }

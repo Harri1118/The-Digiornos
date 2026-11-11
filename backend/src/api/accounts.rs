@@ -1,5 +1,5 @@
 use axum::{Json, extract::State, extract::rejection::JsonRejection, http::StatusCode};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -54,7 +54,18 @@ pub async fn logout(State(pool): State<PgPool>, current: CurrentAccount) -> ApiR
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// GET /me: the logged-in account.
-pub async fn me(current: CurrentAccount) -> Json<Account> {
-    Json(current.account)
+/// GET /me: the logged-in account, plus `is_admin` (the webapp shows the Admin tab).
+#[derive(Serialize)]
+pub struct Me {
+    #[serde(flatten)]
+    pub account: Account,
+    pub is_admin: bool,
+}
+
+pub async fn me(current: CurrentAccount) -> Json<Me> {
+    let is_admin = auth::is_admin(&current.account);
+    Json(Me {
+        account: current.account,
+        is_admin,
+    })
 }
