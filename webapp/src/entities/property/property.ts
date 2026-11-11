@@ -20,7 +20,7 @@ export type PropertyDetails = {
 export type Property = {
   id: number,
   address: string;
-  rawObj: SampleAddress;
+  rawObj?: SampleAddress; // the sample address (dev games); online properties come from the parcel API
   owned_by: string | null; // owner's player id (Player.id); null = unowned
   worth: number;
   status_health: HEALTH;
@@ -34,19 +34,28 @@ export type Property = {
 
 const SAMPLE_WORTH = 24500;
 
-// Sample entries until the backend sends them: every address, with the first ten on the map owned
-// by me and the next ones by one other player each (the rest of the map is on the market).
+// How many starting properties I get, at most (fewer when many bots play).
+const MY_STARTING = 10;
+// How many sample addresses stay on the market at least, while there are enough.
+const MIN_ON_MARKET = 5;
+
+// Sample entries for dev games: only the addresses on the map. The sample also holds addresses that
+// never geocoded (PO boxes, "0", intersection directions, street-only lines), which aren't places.
+// Every other player gets one, and I get what's left after keeping 5 on the market (so there's
+// something to buy): min(10, on the map − bots − 5) but at least 1. With more bots than that
+// covers (over 38 with 39 on the map), the extra bots start with none. The rest is on the market.
 export function loadProperties(meId: string, otherIds: string[]): Property[] {
-  const owners = [...Array<string>(10).fill(meId), ...otherIds];
-  let mapped = 0;
-  return sampleAddresses.map((a) => {
+  const onMap = sampleAddresses.filter((a) => a.location != null);
+  const mine = Math.max(1, Math.min(MY_STARTING, onMap.length - otherIds.length - MIN_ON_MARKET));
+  const owners = [...Array<string>(mine).fill(meId), ...otherIds];
+  return onMap.map((a, i) => {
     // Every third property has renovation money in it, so the "vested" row has something to show.
     const vested = a.id % 3 === 0 ? 2000 + (a.id % 5) * 1500 : 0;
     return {
       id: a.id,
       address: a.address,
       rawObj: a,
-      owned_by: a.location != null ? owners[mapped++] ?? null : null,
+      owned_by: owners[i] ?? null,
       worth: SAMPLE_WORTH,
       status_health: HEALTH.INTACT,
       details: {

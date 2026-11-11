@@ -9,9 +9,9 @@ import type { GameState } from "./rules";
 
 // The human's own settings (Settings on the menu). Until accounts exist, "Antonio Alto" is a placeholder.
 export type UserSettings = { name: string; iconId: string };
-// "New game" on the menu: which bot characters play, everyone's starting cash, and how long the game lasts.
-// Same shape as the backend's POST /games: `dev: true` is a test game with no time limit
-// (`durationMinutes: null`); otherwise `durationMinutes` is one of GAME_LENGTHS.
+// "New game → Dev" on the menu: which bot characters play and everyone's starting cash. Same shape as
+// the backend's POST /games: a game on this screen is always a dev game (`dev: true`, no time limit,
+// `durationMinutes: null`); timed games (GAME_LENGTHS) are online games, on the server.
 export type GameSetup = { botIds: string[]; startingBalance: number; durationMinutes: number | null; dev: boolean };
 // When the current game started and when it ends (ms since epoch; null = never, a dev game). Stored as
 // times, not a duration, so a reload of /game keeps counting down instead of starting over.
@@ -19,14 +19,14 @@ export type GameClock = { startedAt: number; endsAt: number | null };
 
 export const MAX_NAME = 24;
 export const STARTING_BALANCES = [50_000, 100_000, 250_000] as const;
-// 10 minutes for now; longer games later.
+// Online game lengths: 10 minutes for now; longer games later.
 export const GAME_LENGTHS = [10, 15, 20, 30] as const;
 
 // The bot characters a game can include (ids match playerAvatars.ts).
 export const BOTS: Player[] = loadOtherPlayers();
 
 export const DEFAULT_SETTINGS: UserSettings = { name: defaultPlayer().name, iconId: PROFILE_ICONS[0]!.id };
-export const DEFAULT_SETUP: GameSetup = { botIds: BOTS.map((b) => b.id), startingBalance: 100_000, durationMinutes: 10, dev: false };
+export const DEFAULT_SETUP: GameSetup = { botIds: BOTS.map((b) => b.id), startingBalance: 100_000, durationMinutes: null, dev: true };
 
 // Why a display name can't be used, or null when it's fine (checked after trimming).
 export function nameError(name: string): string | null {
@@ -54,24 +54,20 @@ export function cleanSetup(raw: unknown): GameSetup {
         // A game needs at least one opponent.
         botIds: ids.length ? ids : DEFAULT_SETUP.botIds,
         startingBalance: STARTING_BALANCES.some((b) => b === r.startingBalance) ? r.startingBalance! : DEFAULT_SETUP.startingBalance,
-        // dev and durationMinutes always agree: a dev game has no length.
-        durationMinutes: r.dev === true ? null : GAME_LENGTHS.some((m) => m === r.durationMinutes) ? r.durationMinutes! : DEFAULT_SETUP.durationMinutes,
-        dev: r.dev === true,
+        // Always a dev game here (setups stored before timed local games were dropped included).
+        durationMinutes: null,
+        dev: true,
     };
 }
 
-export const newClock = (setup: GameSetup, now: number): GameClock => ({
-    startedAt: now,
-    endsAt: setup.dev || setup.durationMinutes === null ? null : now + setup.durationMinutes * 60_000,
-});
+// When this screen's game started. Local games are dev games: no end time (online games get theirs
+// from the server's ends_at).
+export const newClock = (now: number): GameClock => ({ startedAt: now, endsAt: null });
 
-// A stored clock that fits this setup, or null (then a new one starts). A dev game never ends,
-// whatever end time is stored.
-export function cleanClock(raw: unknown, setup: GameSetup): GameClock | null {
+// A stored clock, or null (then a new one starts).
+export function cleanClock(raw: unknown): GameClock | null {
     const r = (raw ?? {}) as Partial<GameClock>;
-    if (!Number.isFinite(r.startedAt)) return null;
-    if (setup.dev) return { startedAt: r.startedAt!, endsAt: null };
-    return Number.isFinite(r.endsAt) && r.endsAt! > r.startedAt! ? { startedAt: r.startedAt!, endsAt: r.endsAt! } : null;
+    return Number.isFinite(r.startedAt) ? newClock(r.startedAt!) : null;
 }
 
 // The local game for these settings: me + the chosen bots, everyone with the starting balance.
@@ -119,12 +115,12 @@ export const loadSetup = () => cleanSetup(read(SETUP_KEY));
 export const saveSetup = (s: GameSetup) => write(SETUP_KEY, s);
 
 // Start game on the menu: a new game gets a fresh clock.
-export const startClock = (setup: GameSetup) => write(CLOCK_KEY, newClock(setup, Date.now()));
+export const startClock = () => write(CLOCK_KEY, newClock(Date.now()));
 // /game: the running game's clock (also after a reload); opening /game with none starts one.
-export function loadOrStartClock(setup: GameSetup): GameClock {
-    const stored = cleanClock(read(CLOCK_KEY), setup);
+export function loadOrStartClock(): GameClock {
+    const stored = cleanClock(read(CLOCK_KEY));
     if (stored) return stored;
-    const clock = newClock(setup, Date.now());
+    const clock = newClock(Date.now());
     write(CLOCK_KEY, clock);
     return clock;
 }

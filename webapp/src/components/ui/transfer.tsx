@@ -77,8 +77,8 @@ export default function Transfer({ property, players, onClose }: TransferProps) 
                             type="button"
                             className="invite-btn invite-btn-primary"
                             disabled={!recipient}
-                            onClick={() => {
-                                const result = actions.transfer(property.id, recipient!);
+                            onClick={async () => {
+                                const result = await actions.transfer(property.id, recipient!);
                                 if (result.ok) onClose();
                                 else setError(result.error);
                             }}

@@ -5,7 +5,7 @@ import houseImg from "@/assets/house.svg";
 import houseBurntImg from "@/assets/house-burnt.svg";
 import { HEALTH, type Property } from "@/entities/property/property";
 import type { Player } from "@/entities/player/player";
-import { useGame, type ActionResult } from "@/context/gameContext";
+import { ONLINE_ONLY_MESSAGE, useGame, type ActionResult } from "@/context/gameContext";
 import { buyPrice, burnPayout, foreclosureChance, GAME_OVER_MESSAGE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
 
 type RightSidePanelProps = {
@@ -31,7 +31,7 @@ const BOROUGHS: Record<string, string> = { MN: "Manhattan", BX: "Bronx", BK: "Br
 const orDash = <T,>(value: T | null, format: (v: T) => string) => (value === null ? "—" : format(value));
 
 export default function RightSidePanel({ property, me, players, onAuction, onTransfer }: RightSidePanelProps) {
-    const { actions, isNearby, over } = useGame();
+    const { actions, isNearby, over, mode } = useGame();
     const ownerId = property?.owned_by ?? null;
     const owner = property?.foreclosed
         ? "Bank (foreclosed)"
@@ -64,13 +64,18 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
     const risk = foreclosureChance(property);
     const reasons = over ? allOver : {
         buy: property.foreclosed ? "Foreclosed: off the market for good" : mine ? "You already own it" : !onMarket ? "Not on the market" : me.balance < price ? `Not enough money (${formatUSD(price)})` : null,
-        auction: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
+        // Online games have no auctions yet.
+        auction: mode === "online" ? ONLINE_ONLY_MESSAGE : !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
         invest: !mine ? notMine : me.balance < INVEST_STEP ? `Not enough money (${formatUSD(INVEST_STEP)})` : null,
         sell: !mine ? notMine : auctioned,
         burn: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned ?? (burnt ? "Already burnt: invest to repair it first" : null),
         transfer: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
     };
-    const run = (action: (id: number) => ActionResult) => setFeedback({ propertyId: property.id, result: action(property.id) });
+    // Async: online, the action is a server call. The result is shown for the property it was about.
+    const run = async (action: (id: number) => Promise<ActionResult>) => {
+        const id = property.id;
+        setFeedback({ propertyId: id, result: await action(id) });
+    };
     const shown = feedback?.propertyId === property.id ? feedback.result : null;
     return (
         <div className="panel">

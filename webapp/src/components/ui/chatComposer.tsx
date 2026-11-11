@@ -142,6 +142,10 @@ export default function ChatComposer({ onPost, value, onChange: setValue }: Chat
       popup.scrollTop = option.offsetTop + option.offsetHeight - popup.clientHeight;
   }, [highlight, optionCount]);
 
+  // The draft as it is now (a command's server call may finish after the user typed on).
+  const latestValue = useRef(value);
+  latestValue.current = value;
+
   const edit = (next: string) => {
     setValue(next);
     setHighlight(0);
@@ -153,8 +157,9 @@ export default function ChatComposer({ onPost, value, onChange: setValue }: Chat
   const report = (result: ActionResult) =>
     result.ok ? system("ok", { text: result.message }) : system("error", { text: result.error });
 
-  // Runs a parsed command. Returns false when it was refused (so the input keeps the text to fix).
-  const run = (command: Command): boolean => {
+  // Runs a parsed command. Resolves to false when it was refused (so the input keeps the text to fix).
+  // Async: the trades are server calls in online games.
+  const run = async (command: Command): Promise<boolean> => {
     switch (command.name) {
       case "help":
         system("info", { card: HELP_CARD });
@@ -183,14 +188,14 @@ export default function ChatComposer({ onPost, value, onChange: setValue }: Chat
         return result.ok;
       }
       case "transfer": {
-        const result = actions.transfer(command.property.id, command.to.id);
+        const result = await actions.transfer(command.property.id, command.to.id);
         report(result);
         return result.ok;
       }
       case "buy":
       case "sell":
       case "burn": {
-        const result = actions[command.name](command.property.id);
+        const result = await actions[command.name](command.property.id);
         report(result);
         return result.ok;
       }
@@ -211,15 +216,16 @@ export default function ChatComposer({ onPost, value, onChange: setValue }: Chat
   };
 
   // A <form> submit covers both the Send button and Enter in the input (when no popup is open).
-  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const text = value.trim();
     if (!text) return;
     if (stickersOpen) return sendSticker(highlight);
     if (text.startsWith("/")) {
       const parsed = parseCommand(text, ctx);
-      const done = parsed.ok ? run(parsed.command) : (system("error", { text: parsed.error }), false);
-      if (done) edit("");
+      const done = parsed.ok ? await run(parsed.command) : (system("error", { text: parsed.error }), false);
+      // Only clear what's still the same command (the user may have typed on while a server call ran).
+      if (done && latestValue.current.trim() === text) edit("");
       return;
     }
     onPost(chatMessage({ kind: "text", mine: true, text }));

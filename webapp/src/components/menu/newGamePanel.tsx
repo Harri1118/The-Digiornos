@@ -1,16 +1,127 @@
 import { useState, type SubmitEvent } from "react";
-import { Bot, FlaskConical, Play } from "lucide-react";
+import { Bot, FlaskConical, Globe, LogIn, Play } from "lucide-react";
 import { PLAYER_AVATARS } from "@/data/playerAvatars";
 import { BOTS, GAME_LENGTHS, loadSetup, saveSetup, startClock, STARTING_BALANCES, type GameSetup } from "@/game/setup";
 import { navigate } from "@/lib/navigation";
+import { api } from "@/online/api";
+import { useSession } from "@/online/session";
 import MenuPanel from "./menuPanel";
 
 const formatUSD = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-// Sets up the local game (who plays, starting cash), saves it so a reload of /game keeps it, and starts it.
+type Mode = "normal" | "dev";
+
+// New game: Normal (online, on the game server: a lobby others join, timed) or Dev (this screen
+// only: you + simulated bot characters, no time limit, for testing). Normal is the default.
+export default function NewGamePanel({ onClose, onLogIn }: { onClose: () => void; onLogIn: () => void }) {
+  const [mode, setMode] = useState<Mode>("normal");
+
+  return (
+    <MenuPanel title="New game" onClose={onClose}>
+      {/* Two tabs; Dev is set apart (dashed amber) so it isn't picked by accident */}
+      <div className="mode-switch" role="radiogroup" aria-label="Game mode">
+        <label className="mode-option">
+          <input type="radio" name="game-mode" checked={mode === "normal"} onChange={() => setMode("normal")} className="visually-hidden" />
+          <span>
+            <Globe size={15} aria-hidden="true" /> Normal <span className="mode-option-note">online</span>
+          </span>
+        </label>
+        <label className="mode-option mode-option-dev">
+          <input type="radio" name="game-mode" checked={mode === "dev"} onChange={() => setMode("dev")} className="visually-hidden" />
+          <span>
+            <FlaskConical size={15} aria-hidden="true" /> DEV <span className="mode-option-note">this screen, no limit</span>
+          </span>
+        </label>
+      </div>
+      {mode === "normal" ? <NormalGameForm onLogIn={onLogIn} /> : <DevGameForm />}
+    </MenuPanel>
+  );
+}
+
+function BalanceChoice({ name, value, onChange }: { name: string; value: number; onChange: (amount: number) => void }) {
+  return (
+    <fieldset className="menu-fieldset">
+      <legend className="menu-label">Starting balance (everyone)</legend>
+      <div className="segmented">
+        {STARTING_BALANCES.map((amount) => (
+          <label key={amount} className="segmented-option">
+            <input type="radio" name={name} checked={value === amount} onChange={() => onChange(amount)} className="visually-hidden" />
+            <span>{formatUSD(amount)}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+// Normal: creates a game on the server (you host it and join it), then opens its lobby.
+function NormalGameForm({ onLogIn }: { onLogIn: () => void }) {
+  const session = useSession();
+  const [minutes, setMinutes] = useState<number>(GAME_LENGTHS[0]);
+  const [balance, setBalance] = useState(100_000);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!session) {
+    return (
+      <div className="menu-form">
+        <p className="menu-note">Online games need an account: log in or register (name, password and profile icon).</p>
+        <div className="menu-form-actions">
+          <button type="button" className="menu-btn menu-btn-primary" onClick={onLogIn}>
+            <LogIn size={18} aria-hidden="true" /> Log in or register
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const created = await api.createGame(session.token, { duration_minutes: minutes, starting_balance: balance });
+    if (!created.ok) {
+      setBusy(false);
+      return setError(created.error);
+    }
+    // The host plays too, so they join their own game like everyone else.
+    const joined = await api.join(session.token, created.data.id);
+    setBusy(false);
+    if (!joined.ok) return setError(joined.error);
+    navigate(`/lobby/${created.data.id}`);
+  };
+
+  return (
+    <form className="menu-form" onSubmit={handleSubmit}>
+      <p className="menu-note">
+        <Bot size={15} aria-hidden="true" /> Opponents are the players who join your lobby. AI bots will join online games later.
+      </p>
+      <fieldset className="menu-fieldset">
+        <legend className="menu-label">Game length</legend>
+        <div className="segmented">
+          {GAME_LENGTHS.map((m) => (
+            <label key={m} className="segmented-option">
+              <input type="radio" name="game-length" checked={minutes === m} onChange={() => setMinutes(m)} className="visually-hidden" />
+              <span>{m} min</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <BalanceChoice name="online-balance" value={balance} onChange={setBalance} />
+      <div className="menu-form-actions">
+        {error && <span className="menu-hint is-error" role="alert">{error}</span>}
+        <button type="submit" className="menu-btn menu-btn-primary menu-btn-start" disabled={busy}>
+          <Globe size={18} aria-hidden="true" /> {busy ? "Creating…" : "Create game"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// Dev: the local game (who plays, starting cash), saved so a reload of /game keeps it.
 // Starts from the last setup used.
-export default function NewGamePanel({ onClose }: { onClose: () => void }) {
+function DevGameForm() {
   const [setup, setSetup] = useState<GameSetup>(loadSetup);
   const none = setup.botIds.length === 0;
 
@@ -25,99 +136,48 @@ export default function NewGamePanel({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     if (none) return;
     saveSetup(setup);
-    // A new game: fresh clock (the stored one is what keeps a reload of /game counting down).
-    startClock(setup);
+    // A new game: fresh clock (the stored one keeps the elapsed time across a reload of /game).
+    startClock();
     navigate("/game");
   };
 
   return (
-    <MenuPanel title="New game" onClose={onClose}>
-      <form className="menu-form" onSubmit={handleSubmit}>
-        <fieldset className="menu-fieldset">
-          <legend className="menu-label">Opponents</legend>
-          <p className="menu-note">
-            <Bot size={15} aria-hidden="true" /> Every opponent is a bot: an AI agent playing this character.
-          </p>
-          <div className="bot-picker">
-            {BOTS.map((b) => (
-              <label key={b.id} className="bot-option">
-                <input
-                  type="checkbox"
-                  checked={setup.botIds.includes(b.id)}
-                  onChange={() => toggleBot(b.id)}
-                  className="visually-hidden"
-                />
-                <img className="bot-option-photo" src={PLAYER_AVATARS[b.id]} alt="" />
-                <span className="bot-option-name">{b.name}</span>
-                <span className="bot-option-badge" aria-hidden="true">
-                  <Bot size={12} /> AI
-                </span>
-              </label>
-            ))}
-          </div>
-          <span className={`menu-hint ${none ? "is-error" : ""}`} role="status">
-            {none ? "Pick at least one opponent." : `${setup.botIds.length} of ${BOTS.length} playing`}
-          </span>
-        </fieldset>
-
-        <fieldset className="menu-fieldset">
-          <legend className="menu-label">Starting balance (everyone)</legend>
-          <div className="segmented">
-            {STARTING_BALANCES.map((amount) => (
-              <label key={amount} className="segmented-option">
-                <input
-                  type="radio"
-                  name="starting-balance"
-                  checked={setup.startingBalance === amount}
-                  onChange={() => setSetup((s) => ({ ...s, startingBalance: amount }))}
-                  className="visually-hidden"
-                />
-                <span>{formatUSD(amount)}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset className="menu-fieldset">
-          <legend className="menu-label">Game length</legend>
-          <div className="length-choices">
-            <div className="segmented">
-              {GAME_LENGTHS.map((minutes) => (
-                <label key={minutes} className="segmented-option">
-                  <input
-                    type="radio"
-                    name="game-length"
-                    checked={!setup.dev && setup.durationMinutes === minutes}
-                    onChange={() => setSetup((s) => ({ ...s, durationMinutes: minutes, dev: false }))}
-                    className="visually-hidden"
-                  />
-                  <span>{minutes} min</span>
-                </label>
-              ))}
-            </div>
-            {/* Set apart (dashed, amber) so it's never picked by accident: a test game with no time limit */}
-            <label className="dev-option" title="No time limit: the game only ends when you flip. For testing.">
+    <form className="menu-form" onSubmit={handleSubmit}>
+      <p className="menu-note">Runs on this screen only, with simulated bots and no time limit: it ends when you flip. For testing.</p>
+      <fieldset className="menu-fieldset">
+        <legend className="menu-label">Opponents</legend>
+        <p className="menu-note">
+          <Bot size={15} aria-hidden="true" /> Every opponent is a bot: an AI agent playing this character.
+        </p>
+        <div className="bot-picker">
+          {BOTS.map((b) => (
+            <label key={b.id} className="bot-option">
               <input
-                type="radio"
-                name="game-length"
-                checked={setup.dev}
-                onChange={() => setSetup((s) => ({ ...s, durationMinutes: null, dev: true }))}
+                type="checkbox"
+                checked={setup.botIds.includes(b.id)}
+                onChange={() => toggleBot(b.id)}
                 className="visually-hidden"
               />
-              <span>
-                <FlaskConical size={14} aria-hidden="true" /> DEV <span className="dev-option-note">no limit</span>
+              <img className="bot-option-photo" src={PLAYER_AVATARS[b.id]} alt="" />
+              <span className="bot-option-name">{b.name}</span>
+              <span className="bot-option-badge" aria-hidden="true">
+                <Bot size={12} /> AI
               </span>
             </label>
-          </div>
-          {setup.dev && <span className="menu-hint">Dev game: no countdown, it only ends when you flip.</span>}
-        </fieldset>
-
-        <div className="menu-form-actions">
-          <button type="submit" className="menu-btn menu-btn-primary menu-btn-start" disabled={none}>
-            <Play size={18} aria-hidden="true" /> Start game
-          </button>
+          ))}
         </div>
-      </form>
-    </MenuPanel>
+        <span className={`menu-hint ${none ? "is-error" : ""}`} role="status">
+          {none ? "Pick at least one opponent." : `${setup.botIds.length} of ${BOTS.length} playing`}
+        </span>
+      </fieldset>
+
+      <BalanceChoice name="dev-balance" value={setup.startingBalance} onChange={(amount) => setSetup((s) => ({ ...s, startingBalance: amount }))} />
+
+      <div className="menu-form-actions">
+        <button type="submit" className="menu-btn menu-btn-primary menu-btn-start" disabled={none}>
+          <Play size={18} aria-hidden="true" /> Start dev game
+        </button>
+      </div>
+    </form>
   );
 }

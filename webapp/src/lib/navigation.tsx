@@ -11,6 +11,12 @@ const subscribe = (onChange: () => void) => {
 
 export const usePathname = () => useSyncExternalStore(subscribe, () => window.location.pathname);
 
+// The game id in "/<prefix>/<uuid>" (e.g. gameIdIn("/game/1b9…", "game")), or null.
+export function gameIdIn(path: string, prefix: "game" | "lobby"): string | null {
+  const m = new RegExp(`^/${prefix}/([0-9a-f-]{36})/?$`, "i").exec(path);
+  return m ? m[1]!.toLowerCase() : null;
+}
+
 export function navigate(path: string) {
   if (path === window.location.pathname) return;
   window.history.pushState(null, "", path);

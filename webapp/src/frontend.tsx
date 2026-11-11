@@ -10,22 +10,37 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import Menu from "./components/menu/menu";
 import { GameProvider } from "./context/gameContext";
-import { usePathname } from "./lib/navigation";
+import { gameIdIn, usePathname } from "./lib/navigation";
+import { OnlineGameProvider } from "./online/onlineGameContext";
 
 // The game (map, panels, ArcGIS) loads only when /game is opened, not on the menu.
 const App = lazy(() => import("./App"));
 
-// "/" is the menu; "/game" is the game. Any other path shows the menu.
+const loading = <div className="screen-loading">Loading the game…</div>;
+
+// "/" is the menu (also "/lobby/<id>", an online game's lobby); "/game" is a dev game on this screen;
+// "/game/<id>" is an online game on the server. Any other path shows the menu.
 function Screen() {
   const path = usePathname();
   if (path === "/game" || path === "/game/") {
     return (
       // Mounted fresh each time /game opens: a new local game from the menu's setup.
       <GameProvider>
-        <Suspense fallback={<div className="screen-loading">Loading the game…</div>}>
+        <Suspense fallback={loading}>
           <App />
         </Suspense>
       </GameProvider>
+    );
+  }
+  const onlineId = gameIdIn(path, "game");
+  if (onlineId) {
+    return (
+      // key: switching games starts from a fresh snapshot.
+      <OnlineGameProvider key={onlineId} gameId={onlineId}>
+        <Suspense fallback={loading}>
+          <App />
+        </Suspense>
+      </OnlineGameProvider>
     );
   }
   return <Menu />;

@@ -1,0 +1,73 @@
+import { useSyncExternalStore } from "react";
+import { api, type Account, type Result } from "./api";
+
+// The logged-in account for online games: the session token (sent as `Authorization: Bearer`) and
+// the account, kept in localStorage so it survives reloads. Components read it with useSession().
+
+export type Session = { token: string; account: Account };
+
+const KEY = "digiornos.session";
+const listeners = new Set<() => void>();
+let current: Session | null = read();
+
+function read(): Session | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Session | null;
+    return s && typeof s.token === "string" && s.account?.id ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+function set(session: Session | null) {
+  current = session;
+  try {
+    if (session) localStorage.setItem(KEY, JSON.stringify(session));
+    else localStorage.removeItem(KEY);
+  } catch {
+    // storage blocked: the session lasts until the page reloads
+  }
+  listeners.forEach((l) => l());
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+export const getSession = () => current;
+export const useSession = () => useSyncExternalStore(subscribe, getSession);
+
+export async function logIn(username: string, password: string): Promise<Result<Session>> {
+  const r = await api.login(username, password);
+  if (!r.ok) return r;
+  set(r.data);
+  return { ok: true, data: r.data };
+}
+
+// Registers, then logs straight in (registering doesn't open a session by itself).
+export async function register(username: string, password: string, avatar: string): Promise<Result<Session>> {
+  const r = await api.register(username, password, avatar);
+  if (!r.ok) return r;
+  return logIn(username, password);
+}
+
+export async function logOut() {
+  const s = current;
+  set(null);
+  if (s) await api.logout(s.token); // best effort: the session is gone here either way
+}
+
+// Called by API users on a 401: the token expired or was revoked, so forget it.
+export function dropSession() {
+  set(null);
+}
+
+// Checks the stored session is still live (and refreshes the account). An unreachable server keeps it.
+export async function checkSession() {
+  const s = current;
+  if (!s) return;
+  const r = await api.me(s.token);
+  if (r.ok) set({ token: s.token, account: r.data });
+  else if (r.status === 401) set(null);
+}

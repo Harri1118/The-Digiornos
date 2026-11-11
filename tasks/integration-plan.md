@@ -38,4 +38,5 @@ User's request: "Let's have a normal game mode vs dev game mode. Begin integrati
 
 ## Status
 - [x] Backend: CORS (`CORS_ORIGINS`), game over (time limit / Flip / last standing / 10 min in debt) with standings, placements and wins, teardown after `GAME_OVER_GRACE_SECONDS` (default 120), records (`GET /me/record`, `/profiles`, `/profiles/:id`), 10 more bot profiles (18). Migrations 5 + 6. 40 `cargo test` tests; curl-verified on :8099 against the real parcel API.
-- [ ] Frontend: modes, auth, lobby, backend-driven /game, JSON tab, end flow
+- [x] Frontend: modes, auth, lobby, backend-driven /game, JSON tab, end flow
+      Verified headless against a local backend (b63af5b+) + parcel API: register / log in / log out / bad password / bot-name refused; create (10 min, $250k) → lobby → guest joins (list and deep link) → host starts → both in /game/<id>; buy / cooldown message / invest; disabled features; Properties JSON (server + parcel); reload; logged-out visit; a 1-minute game ends → server standings → actions 409 → Back to menu → teardown 404 → menu note; Flip (2 players: last standing; 3 players: others play on); /me/record; dev mode unchanged.

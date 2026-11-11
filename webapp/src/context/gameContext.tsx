@@ -1,15 +1,22 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Property } from "@/entities/property/property";
 import type { Player } from "@/entities/player/player";
 import type { NewsItem } from "@/data/sampleNews";
 import { loadOrStartClock, loadSettings, loadSetup, newGameState, type GameClock } from "@/game/setup";
 import * as rules from "@/game/rules";
-import type { Crew, GameOver, GameState, Visibility } from "@/game/rules";
+import type { Crew, GameOver, GameState, Standing, Visibility } from "@/game/rules";
 
 // What every action returns, so callers can show it: a success message or why it was refused.
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
 
-type GameContextValue = {
+// Features the game server doesn't have yet are disabled in online games, with this reason.
+export const ONLINE_ONLY_MESSAGE = "Not in online games yet";
+
+// Two providers fill this in: GameProvider (dev: the whole game runs on this screen, rules.ts) and
+// OnlineGameProvider (online/onlineGameContext.tsx: the server's snapshot, REST actions).
+export type GameContextValue = {
+    // "local": a dev game on this screen; "online": a game on the server.
+    mode: "local" | "online";
     // Players: the current player ("me") and everyone else.
     me: Player;
     others: Player[];
@@ -34,6 +41,9 @@ type GameContextValue = {
     clock: GameClock;
     // Set once the game is over (time ran out, or you flipped); every action is refused after that.
     over: GameOver | undefined;
+    // Online, once the server has ended the game: its final standings (its places). Otherwise the
+    // scoreboard ranks the players itself (rules.standings).
+    finalStandings?: Standing[];
 
     // Crews (clans). Everyone starts in none.
     crews: Crew[];
@@ -41,14 +51,18 @@ type GameContextValue = {
     // An invite from my crew to this player is waiting for their answer.
     crewInvitePending: (playerId: string) => boolean;
 
-    // Game actions by the current player (rules in game/rules.ts). Run on this screen for now;
-    // the backend will run them for real.
+    // TEMPORARY (the "Properties JSON" header tab): every property object as this mode has it.
+    debugProperties: unknown[];
+
+    // Game actions by the current player (rules in game/rules.ts on this screen; the server's in
+    // online games). The trades are async, since online they're REST calls; the rest are dev-only
+    // (online they refuse with ONLINE_ONLY_MESSAGE).
     actions: {
-        buy: (id: number) => ActionResult;
-        sell: (id: number) => ActionResult;
-        burn: (id: number) => ActionResult;
-        invest: (id: number) => ActionResult;
-        transfer: (id: number, toId: string) => ActionResult;
+        buy: (id: number) => Promise<ActionResult>;
+        sell: (id: number) => Promise<ActionResult>;
+        burn: (id: number) => Promise<ActionResult>;
+        invest: (id: number) => Promise<ActionResult>;
+        transfer: (id: number, toId: string) => Promise<ActionResult>;
         startAuction: (id: number, visibility: Visibility) => ActionResult;
         recordBid: (id: number, bidderId: string, amount: number, visibility: Visibility) => void;
         settleAuction: (id: number, winnerId: string | null, amount: number) => ActionResult;
@@ -58,14 +72,14 @@ type GameContextValue = {
         leaveCrew: () => ActionResult;
         kickFromCrew: (playerId: string) => ActionResult;
         // Leave the game ("Flip"): you're out, and the game is over for you.
-        flip: () => ActionResult;
+        flip: () => Promise<ActionResult>;
     };
 };
 
 // Other players are simulated until the backend (and agents) exist: they accept crew invites after this long.
 const CREW_ANSWER_MS = 1500;
 
-const GameContext = createContext<GameContextValue | null>(null);
+export const GameContext = createContext<GameContextValue | null>(null);
 const NONE: Property[] = [];
 
 // The game the menu set up (players, starting balance) with the user's name and icon.
@@ -74,8 +88,9 @@ const initialState = (): GameState => newGameState(loadSettings(), loadSetup());
 export function GameProvider({ children }: { children: ReactNode }) {
     // Sample game for now; the backend's game snapshot replaces this.
     const [state, setState] = useState(initialState);
-    // The clock survives a reload of /game (it's stored); Start game on the menu resets it.
-    const [clock] = useState(() => loadOrStartClock(loadSetup()));
+    // The clock survives a reload of /game (it's stored); Start game on the menu resets it. Local games
+    // are dev games: no time limit (endsAt null), they end only when you flip.
+    const [clock] = useState(loadOrStartClock);
     // The latest state, so an action can compute its result synchronously and return it.
     const latest = useRef(state);
     latest.current = state;
@@ -89,32 +104,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }, []);
     const apply = useCallback((run: (s: GameState) => rules.Result) => commit(rules.play(latest.current, run)), [commit]);
 
-    // Time's up: the game ends at the clock's end time (right away if a reload comes after it).
-    useEffect(() => {
-        if (clock.endsAt === null) return; // dev game: never ends on time
-        const end = () => commit(rules.endGame(latest.current, "time", clock.endsAt!));
-        const id = setTimeout(end, Math.max(0, clock.endsAt - Date.now()));
-        return () => clearTimeout(id);
-    }, [clock, commit]);
-
     const updateProperty = useCallback((id: number, changes: Partial<Omit<Property, "id">>) => {
         setState((prev) => ({ ...prev, properties: prev.properties.map((p) => (p.id === id ? { ...p, ...changes } : p)) }));
     }, []);
 
     // Nearby uses the original catalogue order, so it doesn't shift as entries change.
     const nearbyIds = useMemo(
-        () => new Set(state.properties.filter((p) => p.rawObj.location != null).slice(0, 10).map((p) => p.id)),
+        () => new Set(state.properties.filter((p) => p.rawObj?.location != null).slice(0, 10).map((p) => p.id)),
         [],
     );
 
     const actions = useMemo<GameContextValue["actions"]>(() => {
         const nearby = (id: number) => nearbyIds.has(id);
         return {
-            buy: (id) => apply((s) => rules.buy(s, id, nearby(id))),
-            sell: (id) => apply((s) => rules.sell(s, id)),
-            burn: (id) => apply((s) => rules.burn(s, id, Math.random)),
-            invest: (id) => apply((s) => rules.invest(s, id)),
-            transfer: (id, toId) => apply((s) => rules.transfer(s, id, toId)),
+            buy: async (id) => apply((s) => rules.buy(s, id, nearby(id))),
+            sell: async (id) => apply((s) => rules.sell(s, id)),
+            burn: async (id) => apply((s) => rules.burn(s, id, Math.random)),
+            invest: async (id) => apply((s) => rules.invest(s, id)),
+            transfer: async (id, toId) => apply((s) => rules.transfer(s, id, toId)),
             startAuction: (id, visibility) => apply((s) => rules.startAuction(s, id, visibility)),
             recordBid: (id, bidderId, amount, visibility) =>
                 apply((s) => ({ ok: true, state: rules.recordBid(s, id, bidderId, amount, visibility), message: "" })),
@@ -130,7 +137,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             },
             leaveCrew: () => apply((s) => rules.leaveCrew(s)),
             kickFromCrew: (playerId) => apply((s) => rules.kickFromCrew(s, playerId)),
-            flip: () => commit(rules.endGame(latest.current, "flipped", Date.now())),
+            flip: async () => commit(rules.endGame(latest.current, "flipped", Date.now())),
         };
     }, [apply, commit, nearbyIds]);
 
@@ -146,6 +153,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             else byOwner.set(p.owned_by, [p]);
         }
         return {
+            mode: "local",
             me: playersById.get(state.meId)!,
             others: state.players.filter((p) => p.id !== state.meId),
             players: state.players,
@@ -156,6 +164,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             isNearby: (id) => nearbyIds.has(id),
             updateProperty,
             news: state.news,
+            debugProperties: state.properties,
             clock,
             over: state.over,
             crews: state.crews,

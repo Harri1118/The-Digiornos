@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Graphic from "@arcgis/core/Graphic";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer";
 import ArcGISMap from "@arcgis/core/Map";
-import { ChevronLeft, ChevronRight, House, LocateFixed, LogOut, Trophy } from "lucide-react";
+import { Braces, ChevronLeft, ChevronRight, House, LocateFixed, LogOut, Trophy } from "lucide-react";
 import { Link } from "./lib/navigation";
 import ElapsedTime, { DevBadge, TimeLeft } from "./components/elapsedTime";
 import LeftSidePanel from "./components/leftSidePanel";
@@ -16,6 +16,7 @@ import GroupChatBox from "./components/ui/groupchatbox";
 import AuctionBox from "./components/ui/auctionbox";
 import Transfer from "./components/ui/transfer";
 import Scoreboard from "./components/ui/scoreboard";
+import PropertiesJson from "./components/ui/propertiesJson";
 import Modal from "./components/ui/modal";
 import {CATEGORY_LABELS, sampleAddresses, type SampleAddress} from "./data/sampleAddresses";
 import Point from "@arcgis/core/geometry/Point";
@@ -39,7 +40,9 @@ export function App() {
   const [announcement, setAnnouncement] = useState("");
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const { me: player, others: otherPlayers, getProperty, actions, clock, over } = useGame();
+  const { me: player, others: otherPlayers, getProperty, actions, clock, over, mode } = useGame();
+  // Online games run on the server: no Menu button (you leave by flipping).
+  const online = mode === "online";
   // One floating window per player. Closed windows stay mounted (hidden) so each keeps its
   // message history and dragged position. `slot` picks the starting spot; `z` is the stacking order.
   const [chats, setChats] = useState<{ name: string; open: boolean; slot: number; z: number }[]>([]);
@@ -141,11 +144,15 @@ export function App() {
 
   // Scoreboard is a full-screen modal (covers everything), opened from the header.
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
+  // TEMPORARY: the "Properties JSON" header tab.
+  const [jsonOpen, setJsonOpen] = useState(false);
   // When the game ends (time's up, or you flipped), the scoreboard opens as the final standings.
   // It can be closed to look around; the Scoreboard button reopens it.
+  // Keyed on the reason: online, `over` is rebuilt on every poll, which mustn't reopen it after closing.
+  const overReason = over?.reason;
   useEffect(() => {
-    if (over) setScoreboardOpen(true);
-  }, [over]);
+    if (overReason) setScoreboardOpen(true);
+  }, [overReason]);
   // "Flip" (leave the game) asks for confirmation first. Confirming just closes it for now.
   const [flipConfirmOpen, setFlipConfirmOpen] = useState(false);
   // "Clear" in the news feed hides every event up to this id (lives here so it survives collapsing the sidebar).
@@ -232,6 +239,9 @@ function categoryLabel(a: SampleAddress) {
       <Modal isOpen={scoreboardOpen} onClose={() => setScoreboardOpen(false)} className="modal-content-fullscreen">
         <Scoreboard players={[player, ...otherPlayers]} meId={player.id} over={over} />
       </Modal>
+      <Modal isOpen={jsonOpen} onClose={() => setJsonOpen(false)} className="modal-content-fullscreen">
+        <PropertiesJson />
+      </Modal>
       <Modal isOpen={flipConfirmOpen} onClose={() => setFlipConfirmOpen(false)} className="modal-content-confirm">
         <div className="confirm">
           <h2 className="confirm-title">Are you sure you want to rat out?</h2>
@@ -266,11 +276,17 @@ function categoryLabel(a: SampleAddress) {
           </span>
           <ElapsedTime startedAt={clock.startedAt} stoppedAt={over?.at} />
           {clock.endsAt === null ? <DevBadge /> : <TimeLeft endsAt={clock.endsAt} over={!!over} />}
-          {/* Back to the menu. No confirmation: the local game isn't saved anyway (a reload resets it too),
-              and Start game on the menu sets up a fresh one. */}
-          <Link to="/" className="site-btn">
-            <House size={15} aria-hidden="true" /> Menu
-          </Link>
+          {/* Dev games only: back to the menu. No confirmation: the local game isn't saved anyway (a reload
+              resets it too), and Start game on the menu sets up a fresh one. Online, you leave by flipping. */}
+          {!online && (
+            <Link to="/" className="site-btn">
+              <House size={15} aria-hidden="true" /> Menu
+            </Link>
+          )}
+          {/* TEMPORARY: the property objects as JSON, until the map shows the parcels */}
+          <button type="button" className="site-btn" onClick={() => setJsonOpen(true)} aria-haspopup="dialog">
+            <Braces size={15} aria-hidden="true" /> Properties JSON
+          </button>
           <button type="button" className="site-btn" onClick={() => setScoreboardOpen(true)} aria-haspopup="dialog">
             <Trophy size={15} aria-hidden="true" /> Scoreboard
           </button>
@@ -298,7 +314,7 @@ function categoryLabel(a: SampleAddress) {
           </button>
           {leftOpen && 
             <div className="sidebar-content">
-              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} newsClearedThrough={newsClearedThrough} onClearNews={setNewsClearedThrough}/>
+              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} onSelectProperty={setSelectedId} newsClearedThrough={newsClearedThrough} onClearNews={setNewsClearedThrough}/>
             </div>}
         </aside>
         <div className="map-wrapper">

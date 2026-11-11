@@ -1,6 +1,6 @@
 import { House, Trophy } from "lucide-react";
 import type { Player } from "@/entities/player/player";
-import { useProperties } from "@/context/gameContext";
+import { useGame } from "@/context/gameContext";
 import { isJailed, standings, type GameOver } from "@/game/rules";
 import { Link } from "@/lib/navigation";
 import { AvatarContent } from "../playerAvatar";
@@ -16,6 +16,14 @@ type ScoreboardProps = {
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
+// The first sentence under the title once the game is over (for me).
+const OVER_TEXT: Record<GameOver["reason"], string> = {
+    time: "Time's up: the game is over.",
+    last_standing: "Only one player is left standing: the game is over.",
+    flipped: "You flipped: you're out of the game.",
+    debt: "You were in debt for too long: you're out of the game.",
+};
+
 const ordinal = (n: number) => {
     const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
     return `${n}${suffix}`;
@@ -23,20 +31,25 @@ const ordinal = (n: number) => {
 
 // Modal body: ranks every player by net worth (cash + portfolio; rules.standings).
 export default function Scoreboard({ players, meId, over }: ScoreboardProps) {
-    const { properties } = useProperties();
-    const rows = standings(players, properties);
-    const flipped = over?.reason === "flipped";
+    const { properties, finalStandings } = useGame();
+    // Online, once the server has ended the game, its standings; otherwise ranked here (you marked
+    // "Flipped" if you flipped).
+    const rows =
+        finalStandings ??
+        standings(players, properties).map((r) => (r.player.id === meId && over?.reason === "flipped" ? { ...r, out: "flipped" as const } : r));
     const myRank = rows.find((r) => r.player.id === meId)?.rank;
+    // You're out but the others play on: these standings aren't final yet.
+    const stillRunning = !!over && !finalStandings && (over.reason === "flipped" || over.reason === "debt");
 
     return (
         <div className="scoreboard">
             <header>
                 <h2 className="scoreboard-title">
-                    <Trophy size={18} aria-hidden="true" /> {over ? "Final standings" : "Scoreboard"}
+                    <Trophy size={18} aria-hidden="true" /> {over && !stillRunning ? "Final standings" : "Scoreboard"}
                 </h2>
                 <p className="scoreboard-subtitle">
                     {over
-                        ? `${flipped ? "You flipped: you're out of the game." : "Time's up: the game is over."} You finished ${ordinal(myRank ?? rows.length)} of ${rows.length}, ranked by net worth (cash + portfolio).`
+                        ? `${OVER_TEXT[over.reason]} ${stillRunning ? `You're ${ordinal(myRank ?? rows.length)} of ${rows.length} for now; the others play on.` : `You finished ${ordinal(myRank ?? rows.length)} of ${rows.length}`}, ranked by net worth (cash + portfolio).`
                         : "Ranked by net worth (cash + portfolio)"}
                 </p>
             </header>
@@ -66,8 +79,9 @@ export default function Scoreboard({ players, meId, over }: ScoreboardProps) {
                                         </span>
                                         {r.player.name}
                                         {isMe && <span className="scoreboard-you">You</span>}
-                                        {over && r.rank === 1 && <span className="scoreboard-winner">Winner</span>}
-                                        {isMe && flipped && <span className="scoreboard-jailed">Flipped</span>}
+                                        {over && !stillRunning && r.rank === 1 && <span className="scoreboard-winner">Winner</span>}
+                                        {r.out === "flipped" && <span className="scoreboard-jailed">Flipped</span>}
+                                        {r.out === "debt" && <span className="scoreboard-jailed">Out (debt)</span>}
                                         {isJailed(r.player) && <span className="scoreboard-jailed">Jailed</span>}
                                     </th>
                                     <td className="num">{r.properties}</td>

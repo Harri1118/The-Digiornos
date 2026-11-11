@@ -35,7 +35,9 @@ export type GameState = {
     over?: GameOver;
 };
 
-export type GameOver = { reason: "time" | "flipped"; at: number };
+// Why the game is over for the current player: time ran out, they flipped, one player was left
+// standing, or (online) they were in debt too long. Dev games only end by flipping.
+export type GameOver = { reason: "time" | "flipped" | "last_standing" | "debt"; at: number };
 
 export type Visibility = "public" | "private";
 // A number in [0, 1), like Math.random. Tests pass their own to make the odds predictable.
@@ -336,6 +338,7 @@ export type Standing = {
     portfolio: number; // worth of the properties they own
     netWorth: number;  // cash + portfolio
     rank: number;      // 1 = first; equal net worth shares a rank ("1, 2, 2, 4")
+    out?: "flipped" | "debt"; // left the game before the end
 };
 
 // Everyone ranked by net worth (cash + property value), highest first; ties by name.

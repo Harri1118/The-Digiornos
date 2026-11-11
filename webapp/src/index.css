@@ -123,13 +123,32 @@ body {
   border: 0;
 }
 
-/* While the game's code loads after opening /game */
+/* While the game's code loads after opening /game (also why an online game can't be shown) */
 .screen-loading {
   display: grid;
   place-items: center;
   height: 100%;
   font-family: system-ui, -apple-system, sans-serif;
   color: var(--text-muted);
+}
+
+.screen-problem {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 420px;
+  padding: 24px;
+  text-align: center;
+}
+
+.screen-problem-title {
+  margin: 0;
+  font-size: 1.4rem;
+  color: var(--text-strong);
+}
+
+.screen-problem-text {
+  margin: 0;
 }
 
 /* ==========================================================================
@@ -177,9 +196,11 @@ body {
   color: var(--text-muted);
 }
 
-/* The bot characters, as a row of overlapping faces */
+/* The bot characters, as rows of overlapping faces (wraps: there are many) */
 .menu-cast {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 6px;
   margin: 0;
   padding: 0 0 0 10px;
   list-style: none;
@@ -552,47 +573,207 @@ a.menu-btn {
   text-decoration: none;
 }
 
-/* Game length: the minutes, then the dev choice set apart (dashed, amber) so it isn't picked by accident */
-.length-choices {
+/* New game: Normal | Dev, and Log in | Register: tabs as radio buttons. Dev is set apart (dashed,
+   amber) so it isn't picked by accident. */
+.mode-switch {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
+  gap: 10px;
+  margin-bottom: 20px;
 }
 
-.dev-option > span {
+.mode-option > span {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 8px 12px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--auction-text);
-  border: 1px dashed var(--auction-border);
+  gap: 6px;
+  padding: 9px 14px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   border-radius: 10px;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.dev-option > span:hover {
-  background: var(--auction-bg);
+.mode-option > span:hover {
+  background: var(--bg-surface-hover);
 }
 
-.dev-option:has(input:checked) > span {
-  background: var(--auction-bg-hover);
-  border-style: solid;
+.mode-option:has(input:checked) > span {
+  border-color: var(--focus);
+  background: var(--chat-option-active);
 }
 
-.dev-option:has(input:focus-visible) > span {
+.mode-option:has(input:focus-visible) > span {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-.dev-option-note {
+.mode-option-dev > span {
+  letter-spacing: 0.03em;
+  color: var(--auction-text);
+  background: transparent;
+  border: 1px dashed var(--auction-border);
+}
+
+.mode-option-dev > span:hover {
+  background: var(--auction-bg);
+}
+
+.mode-option-dev:has(input:checked) > span {
+  background: var(--auction-bg-hover);
+  border-style: solid;
+  border-color: var(--auction-border);
+}
+
+.mode-option-note {
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text-muted);
+}
+
+/* Online games list and a lobby's players */
+.game-list,
+.lobby-players {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.game-row .menu-btn {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  font-size: 0.9rem;
+}
+
+.game-row-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.game-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.game-row-meta {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.game-row-status {
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.game-row-status.is-lobby {
+  color: var(--sell-text);
+  border-color: var(--sell-border);
+}
+
+.game-row-status.is-running {
+  color: var(--nearby-text);
+  border-color: var(--nearby-border);
+}
+
+.lobby-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.lobby-player-name {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.lobby-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--auction-text);
+  border: 1px solid var(--auction-border);
+  border-radius: 999px;
+}
+
+/* Why the menu was opened (e.g. "That game is over and was cleared from the server") */
+.menu-note-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  color: var(--text);
+  background: var(--chat-option-active);
+  border: 1px solid var(--chat-info-border);
+  border-radius: 10px;
+}
+
+.menu-note-banner .icon-btn {
+  margin-left: auto;
+}
+
+/* Hero: Log in / Log out on the account card; who you are in dev games, under the buttons */
+.menu-profile-action {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.menu-profile-anon {
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  color: var(--text-muted);
+  background: var(--bg-surface-hover);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.menu-dev-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.menu-dev-identity-icon {
+  display: flex;
+  width: 22px;
+  height: 22px;
 }
 
 .menu-btn-start {
@@ -1019,11 +1200,17 @@ a.site-btn {
   transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
-.icon-btn:hover,
+.icon-btn:hover:not(:disabled),
 .icon-btn.is-active {
   color: var(--text-strong);
   background: var(--bg-surface);
   border-color: var(--border-strong);
+}
+
+/* e.g. chat in an online game (not there yet): the tooltip says why */
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* Minimize + close (or Salute) buttons in a floating window's header (chat, sitdown invite, sitdown group chat) */
@@ -2629,6 +2816,42 @@ a.site-btn {
   background: var(--auction-bg);
   border: 1px solid var(--auction-border);
   border-radius: 999px;
+}
+
+/* TEMPORARY: the Properties JSON tab (a full-screen modal, like the scoreboard) */
+.properties-json {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+}
+
+.properties-json-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.properties-json-text {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.properties-json-text:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .scoreboard-actions {

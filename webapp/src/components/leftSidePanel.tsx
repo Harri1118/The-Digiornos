@@ -8,7 +8,7 @@ import PortfolioOverview from "./portfolioOverview";
 import PlayerStats from "./playerStats";
 import NewsFeed, { NewsLog } from "./newsFeed";
 import type { SitdownRequest } from "./ui/invite";
-import { useGame, useProperties } from "@/context/gameContext";
+import { ONLINE_ONLY_MESSAGE, useGame, useProperties } from "@/context/gameContext";
 import CollapsibleSection from "./collapsibleSection";
 import { AvatarContent } from "./playerAvatar";
 
@@ -16,6 +16,8 @@ type LeftSidePanelProps = {
     player: Player;
     onOpenChat: (playerName: string) => void;
     onCallSitdown: (sitdown: SitdownRequest) => void;
+    // Shows a property in the right panel (the rows in the property lists).
+    onSelectProperty: (id: number) => void;
     // News events with id <= this were cleared from the feed (still in the full log).
     newsClearedThrough: number;
     onClearNews: (throughId: number) => void;
@@ -24,19 +26,22 @@ type LeftSidePanelProps = {
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsClearedThrough, onClearNews }: LeftSidePanelProps){
+export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSelectProperty, newsClearedThrough, onClearNews }: LeftSidePanelProps){
     //const [myLocations, setLocations] = useState(0);
 
-    const { properties, propertiesOf, others: otherPlayers, news, crewOf } = useGame();
+    const { properties, propertiesOf, others: otherPlayers, news, crewOf, mode } = useGame();
     // Your crew's members; everyone else (including other crews) is an opponent. Everyone starts as an opponent.
     const myCrew = crewOf(player.id);
     const friends = otherPlayers.filter((p) => myCrew?.memberIds.includes(p.id));
     const opponents = otherPlayers.filter((p) => !myCrew?.memberIds.includes(p.id));
     // Jailed players can't call sitdowns.
-    const sitdownBlocked = isJailed(player) ? JAIL_MESSAGE : undefined;
+    // Online games have no sitdowns yet.
+    const sitdownBlocked = mode === "online" ? ONLINE_ONLY_MESSAGE : isJailed(player) ? JAIL_MESSAGE : undefined;
     const myProperties = propertiesOf(player.id);
     // Placeholder until real location: the first ten properties on the map.
-    const nearbyProperties = useMemo(() => properties.filter((p) => p.rawObj.location != null).slice(0, 10), [properties]);
+    const nearbyProperties = useMemo(() => properties.filter((p) => p.rawObj?.location != null).slice(0, 10), [properties]);
+    // What can be bought: nobody owns it and the bank hasn't foreclosed it.
+    const marketProperties = useMemo(() => properties.filter((p) => p.owned_by === null && !p.foreclosed), [properties]);
 
     const portfolioWorth = myProperties.reduce((sum, p) => sum + p.worth, 0);
 
@@ -86,11 +91,15 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsC
                 <PortfolioOverview player={player} />
             </Modal>
             <CollapsibleSection title="My properties" defaultOpen>
-                <PropertyList properties={myProperties} emptyText="No properties owned." />
+                <PropertyList properties={myProperties} emptyText="No properties owned." onSelect={onSelectProperty} />
+            </CollapsibleSection>
+
+            <CollapsibleSection title="On the market">
+                <PropertyList properties={marketProperties} emptyText="Nothing on the market right now." onSelect={onSelectProperty} />
             </CollapsibleSection>
 
             <CollapsibleSection title="Close by properties">
-                <PropertyList properties={nearbyProperties} emptyText="No properties close by." />
+                <PropertyList properties={nearbyProperties} emptyText="No properties close by." onSelect={onSelectProperty} />
             </CollapsibleSection>
 
             <CollapsibleSection title="Crew">
@@ -135,7 +144,9 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsC
 
 // Not in a crew: name one to found it (you become its Capo).
 function CreateCrewForm() {
-    const { actions } = useGame();
+    const { actions, mode } = useGame();
+    // Online games have no crews yet.
+    const online = mode === "online";
     const [name, setName] = useState("");
     const [error, setError] = useState<string | null>(null);
     return (
@@ -148,7 +159,9 @@ function CreateCrewForm() {
                 setError(result.ok ? null : result.error);
             }}
         >
-            <p className="crew-create-hint">You're not in a crew. Name one to found it; you'll be its Capo.</p>
+            <p className="crew-create-hint">
+                {online ? `Crews: ${ONLINE_ONLY_MESSAGE.toLowerCase()}.` : "You're not in a crew. Name one to found it; you'll be its Capo."}
+            </p>
             <div className="crew-create-row">
                 <input
                     className="crew-create-input"
@@ -157,8 +170,9 @@ function CreateCrewForm() {
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Crew name"
                     aria-label="Crew name"
+                    disabled={online}
                 />
-                <button type="submit" className="crew-btn" disabled={!name.trim()}>
+                <button type="submit" className="crew-btn" disabled={online || !name.trim()}>
                     <Users size={14} aria-hidden="true" /> Create
                 </button>
             </div>
@@ -211,13 +225,15 @@ function OtherPlayerItem({ player, variant, onOpenChat, onShowStats }: { player:
     const [menuOpen, setMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
     const owned = useProperties().propertiesOf(player.id);
-    const { me, crewOf, crewInvitePending, actions } = useGame();
+    const { me, crewOf, crewInvitePending, actions, mode } = useGame();
+    // Online games have no chat or crews yet.
+    const online = mode === "online";
     const myCrew = crewOf(me.id);
     const theirCrew = crewOf(player.id);
     const isCapo = myCrew?.capoId === me.id;
     const inMyCrew = !!myCrew && myCrew === theirCrew;
     const pending = crewInvitePending(player.id);
-    const inviteBlocked = !myCrew ? "Create a crew first" : !isCapo ? "Only your crew's Capo can invite players" : pending ? "Waiting for their answer" : null;
+    const inviteBlocked = online ? ONLINE_ONLY_MESSAGE : !myCrew ? "Create a crew first" : !isCapo ? "Only your crew's Capo can invite players" : pending ? "Waiting for their answer" : null;
     const leadsAnotherCrew = !!theirCrew && !inMyCrew && theirCrew.capoId === player.id;
 
     // Close the "..." menu on an outside click or Escape.
@@ -257,7 +273,7 @@ function OtherPlayerItem({ player, variant, onOpenChat, onShowStats }: { player:
                     </span>
                 </button>
 
-                <button type="button" className="icon-btn" aria-label={`Chat with ${player.name}`} title="Chat" onClick={() => onOpenChat(player.name)}>
+                <button type="button" className="icon-btn" aria-label={`Chat with ${player.name}`} title={online ? `Chat: ${ONLINE_ONLY_MESSAGE.toLowerCase()}` : "Chat"} disabled={online} onClick={() => onOpenChat(player.name)}>
                     <MessageCircle size={16} aria-hidden="true" />
                 </button>
 
@@ -340,7 +356,8 @@ const HEALTH_STYLE: Record<HEALTH, { className: string; label: string }> = {
     [HEALTH.DISREPAIR]: { className: "is-disrepair", label: "Disrepair" },
 };
 
-function PropertyList({ properties, emptyText }: { properties: Property[]; emptyText: string }) {
+// `onSelect`: clicking a row shows that property in the right panel.
+function PropertyList({ properties, emptyText, onSelect }: { properties: Property[]; emptyText: string; onSelect?: (id: number) => void }) {
     if (properties.length === 0) {
         return (
             <p className="panel-empty">
@@ -358,6 +375,7 @@ function PropertyList({ properties, emptyText }: { properties: Property[]; empty
                             type="button"
                             className={`player-property ${health.className}`}
                             title={`${item.address} (${health.label})`}
+                            onClick={onSelect && (() => onSelect(item.id))}
                         >
                             <MapPin size={16} className="player-property-icon" aria-hidden="true" />
                             <span className="player-property-address">{item.address}</span>

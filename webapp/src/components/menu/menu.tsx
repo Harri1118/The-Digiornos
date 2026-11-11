@@ -1,32 +1,80 @@
-import { useRef, useState } from "react";
-import { Play, Settings } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Globe, Info, LogIn, LogOut, Play, Settings, UserRound, X } from "lucide-react";
 import { BOTS, loadSettings, type UserSettings } from "@/game/setup";
 import { PLAYER_AVATARS } from "@/data/playerAvatars";
+import { gameIdIn, navigate, usePathname } from "@/lib/navigation";
+import { checkSession, logOut, useSession } from "@/online/session";
+import { takeMenuNote } from "@/lib/menuNote";
 import { ProfileIconView } from "../playerAvatar";
 import SettingsPanel from "./settingsPanel";
 import NewGamePanel from "./newGamePanel";
+import AccountPanel from "./accountPanel";
+import OnlineGamesPanel from "./onlineGamesPanel";
+import LobbyPanel from "./lobbyPanel";
 
-type Panel = "new-game" | "settings" | null;
+type Panel = "new-game" | "online" | "account" | "settings" | null;
 
-// The menu screen (/): title, who you are, and the two panels (New game, Settings). The panels are
-// part of the page, next to the title, not floating windows.
+// The menu screen (/): title, your online account, and the panels (New game, Online games, Account,
+// Settings for dev games; /lobby/<id> shows an online game's lobby). The panels are part of the page,
+// next to the title, not floating windows.
 export default function Menu() {
+  const session = useSession();
+  const path = usePathname();
+  const lobbyId = gameIdIn(path, "lobby");
   const [settings, setSettings] = useState<UserSettings>(loadSettings);
   const [panel, setPanel] = useState<Panel>(null);
-  const newGameBtn = useRef<HTMLButtonElement>(null);
-  const settingsBtn = useRef<HTMLButtonElement>(null);
+  // Why we're back here, if we were sent back (e.g. the online game was cleared from the server).
+  const [note, setNote] = useState(takeMenuNote);
+  const buttons = {
+    "new-game": useRef<HTMLButtonElement>(null),
+    online: useRef<HTMLButtonElement>(null),
+    account: useRef<HTMLButtonElement>(null),
+    settings: useRef<HTMLButtonElement>(null),
+  };
+
+  // A stored session may have expired since the last visit.
+  useEffect(() => {
+    void checkSession();
+  }, []);
 
   // Closing a panel puts focus back on the button that opened it.
   const close = () => {
-    (panel === "settings" ? settingsBtn : newGameBtn).current?.focus();
+    if (panel) buttons[panel].current?.focus();
     setPanel(null);
   };
-  const toggle = (next: Exclude<Panel, null>) => setPanel((p) => (p === next ? null : next));
+  const toggle = (next: Exclude<Panel, null>) => {
+    if (lobbyId) navigate("/"); // leave the lobby view for the chosen panel
+    setPanel((p) => (p === next && !lobbyId ? null : next));
+  };
+  const openAccount = () => {
+    if (lobbyId) navigate("/");
+    setPanel("account");
+  };
+  const panelButton = (id: Exclude<Panel, null>, label: string, icon: React.ReactNode, primary = false) => (
+    <button
+      ref={buttons[id]}
+      type="button"
+      className={`menu-btn ${primary ? "menu-btn-primary" : ""}`}
+      aria-expanded={panel === id && !lobbyId}
+      aria-controls="menu-panel"
+      onClick={() => toggle(id)}
+    >
+      {icon} {label}
+    </button>
+  );
 
   return (
     <main className="menu">
       <div className="menu-layout">
         <section className="menu-hero" aria-labelledby="menu-title">
+          {note && (
+            <p className="menu-note-banner" role="status">
+              <Info size={16} aria-hidden="true" /> {note}
+              <button type="button" className="icon-btn" onClick={() => setNote(null)} aria-label="Dismiss" title="Dismiss">
+                <X size={14} aria-hidden="true" />
+              </button>
+            </p>
+          )}
           <h1 id="menu-title" className="menu-title">The DiGiornos</h1>
           <p className="menu-tagline">Buy, renovate, burn and auction real properties against the family.</p>
 
@@ -39,47 +87,51 @@ export default function Menu() {
             ))}
           </ul>
 
+          {/* Your online account (the identity in online games) */}
           <div className="menu-profile">
             <span className="menu-profile-avatar" aria-hidden="true">
-              <ProfileIconView iconId={settings.iconId} />
+              {session ? <ProfileIconView iconId={session.account.avatar ?? undefined} /> : <UserRound className="menu-profile-anon" />}
             </span>
             <span className="menu-profile-text">
-              <span className="menu-profile-label">Playing as</span>
-              <span className="menu-profile-name">{settings.name}</span>
+              <span className="menu-profile-label">{session ? "Online as" : "Online games"}</span>
+              <span className="menu-profile-name">{session ? session.account.username : "Not logged in"}</span>
             </span>
+            {session ? (
+              <button type="button" className="site-btn menu-profile-action" onClick={() => void logOut()}>
+                <LogOut size={15} aria-hidden="true" /> Log out
+              </button>
+            ) : (
+              <button type="button" className="site-btn menu-profile-action" onClick={openAccount}>
+                <LogIn size={15} aria-hidden="true" /> Log in
+              </button>
+            )}
           </div>
 
           <div className="menu-actions">
-            <button
-              ref={newGameBtn}
-              type="button"
-              className="menu-btn menu-btn-primary"
-              aria-expanded={panel === "new-game"}
-              aria-controls="menu-panel"
-              onClick={() => toggle("new-game")}
-            >
-              <Play size={18} aria-hidden="true" /> New game
-            </button>
-            <button
-              ref={settingsBtn}
-              type="button"
-              className="menu-btn"
-              aria-expanded={panel === "settings"}
-              aria-controls="menu-panel"
-              onClick={() => toggle("settings")}
-            >
-              <Settings size={18} aria-hidden="true" /> Settings
-            </button>
+            {panelButton("new-game", "New game", <Play size={18} aria-hidden="true" />, true)}
+            {panelButton("online", "Online games", <Globe size={18} aria-hidden="true" />)}
+            {panelButton("account", "Account", <UserRound size={18} aria-hidden="true" />)}
+            {panelButton("settings", "Settings", <Settings size={18} aria-hidden="true" />)}
           </div>
+
+          {/* Who you are in dev games (Settings) */}
+          <p className="menu-dev-identity">
+            <span className="menu-dev-identity-icon" aria-hidden="true">
+              <ProfileIconView iconId={settings.iconId} />
+            </span>
+            Dev games: playing as {settings.name}
+          </p>
         </section>
 
-        {panel === "new-game" && <NewGamePanel onClose={close} />}
-        {panel === "settings" && (
-          <SettingsPanel
-            settings={settings}
-            onSaved={setSettings}
-            onClose={close}
-          />
+        {lobbyId ? (
+          <LobbyPanel key={lobbyId} gameId={lobbyId} onLogIn={openAccount} />
+        ) : (
+          <>
+            {panel === "new-game" && <NewGamePanel onClose={close} onLogIn={() => setPanel("account")} />}
+            {panel === "online" && <OnlineGamesPanel onClose={close} onLogIn={() => setPanel("account")} />}
+            {panel === "account" && <AccountPanel onClose={close} />}
+            {panel === "settings" && <SettingsPanel settings={settings} onSaved={setSettings} onClose={close} />}
+          </>
         )}
       </div>
     </main>

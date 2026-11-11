@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { loadProperties } from "@/entities/property/property";
 import { BOTS, cleanClock, cleanSettings, cleanSetup, DEFAULT_SETTINGS, DEFAULT_SETUP, nameError, newClock, newGameState } from "./setup";
 
 describe("settings", () => {
@@ -20,46 +21,61 @@ describe("settings", () => {
 });
 
 describe("game setup", () => {
-    test("defaults: all 8 bots, $100k, 10 minutes, not dev", () => {
+    test("defaults: all 31 bots, $100k, a dev game (no time limit)", () => {
         expect(cleanSetup(null)).toEqual(DEFAULT_SETUP);
-        expect(DEFAULT_SETUP.botIds).toHaveLength(8);
+        expect(DEFAULT_SETUP.botIds).toHaveLength(31);
+        expect(BOTS.slice(-23)).toMatchObject([
+            { id: "player-9", name: "Vito Spatafore" },
+            { id: "player-10", name: "Ralph Cifaretto" },
+            { id: "player-11", name: "Johnny Sack" },
+            { id: "player-12", name: "Richie Aprile" },
+            { id: "player-13", name: "Carmine Lupertazzi Sr." },
+            { id: "player-14", name: "Sungyon Kim" },
+            { id: "player-15", name: "Massive Genius" },
+            { id: "player-16", name: "Noah Tannenbaum" },
+            { id: "player-17", name: "Furio Giunta" },
+            { id: "player-18", name: "Annalisa Zucca" },
+            { id: "player-19", name: "Adriana La Cerva" },
+            { id: "player-20", name: "Artie Bucco" },
+            { id: "player-21", name: "Livia Soprano" },
+            { id: "player-22", name: "Carmela Soprano" },
+            { id: "player-23", name: "Jackie Aprile Sr." },
+            { id: "player-24", name: "Jackie Aprile Jr." },
+            { id: "player-25", name: "A.J. Soprano" },
+            { id: "player-26", name: "Charmaine Bucco" },
+            { id: "player-27", name: "Hesh Rabkin" },
+            { id: "player-28", name: "Carmine Lupertazzi Jr." },
+            { id: "player-29", name: "Meadow Soprano" },
+            { id: "player-30", name: "Dr. Jennifer Melfi" },
+            { id: "player-31", name: 'Salvatore "Big Pussy" Bonpensiero' },
+        ]);
     });
 
     test("stored setup: unknown bots dropped, none left = all; unknown balance = default", () => {
-        expect(cleanSetup({ botIds: ["player-3", "nobody", "player-1"], startingBalance: 250_000, durationMinutes: 30 })).toEqual({
+        expect(cleanSetup({ botIds: ["player-3", "nobody", "player-1"], startingBalance: 250_000 })).toEqual({
             botIds: ["player-1", "player-3"], // roster order
             startingBalance: 250_000,
-            durationMinutes: 30,
-            dev: false,
+            durationMinutes: null,
+            dev: true,
         });
-        expect(cleanSetup({ durationMinutes: 12 }).durationMinutes).toBe(10);
     });
 
-    test("dev game: no time limit (durationMinutes null), like the backend's dev: true", () => {
-        expect(cleanSetup({ dev: true, durationMinutes: 20 })).toMatchObject({ dev: true, durationMinutes: null });
-        expect(cleanSetup({ dev: "yes", durationMinutes: null })).toMatchObject({ dev: false, durationMinutes: 10 });
+    test("local games are always dev games, like the backend's dev: true (old timed setups too)", () => {
+        expect(cleanSetup({ dev: false, durationMinutes: 20 })).toMatchObject({ dev: true, durationMinutes: null });
         expect(cleanSetup({ botIds: [], startingBalance: 7 })).toEqual(DEFAULT_SETUP);
     });
 });
 
 describe("game clock", () => {
-    const DEV = cleanSetup({ dev: true });
-
-    test("ends `durationMinutes` after it starts; a dev game never ends", () => {
-        expect(newClock({ ...DEFAULT_SETUP, durationMinutes: 15 }, 1_000)).toEqual({ startedAt: 1_000, endsAt: 1_000 + 15 * 60_000 });
-        expect(newClock(DEV, 1_000)).toEqual({ startedAt: 1_000, endsAt: null });
+    test("a local (dev) game never ends on time", () => {
+        expect(newClock(1_000)).toEqual({ startedAt: 1_000, endsAt: null });
     });
 
-    test("stored clock: invalid -> null (a new one starts)", () => {
-        expect(cleanClock({ startedAt: 5, endsAt: 10 }, DEFAULT_SETUP)).toEqual({ startedAt: 5, endsAt: 10 });
-        expect(cleanClock({ startedAt: 10, endsAt: 5 }, DEFAULT_SETUP)).toBeNull();
-        expect(cleanClock({ startedAt: 5, endsAt: null }, DEFAULT_SETUP)).toBeNull();
-        expect(cleanClock({ endsAt: "soon" }, DEFAULT_SETUP)).toBeNull();
-        expect(cleanClock(null, DEFAULT_SETUP)).toBeNull();
-    });
-
-    test("dev game: a stored end time is ignored", () => {
-        expect(cleanClock({ startedAt: 5, endsAt: 10 }, DEV)).toEqual({ startedAt: 5, endsAt: null });
+    test("stored clock: keeps the start, ignores any end time; invalid -> null (a new one starts)", () => {
+        expect(cleanClock({ startedAt: 5, endsAt: 10 })).toEqual({ startedAt: 5, endsAt: null });
+        expect(cleanClock({ endsAt: 10 })).toBeNull();
+        expect(cleanClock("garbage")).toBeNull();
+        expect(cleanClock(null)).toBeNull();
     });
 });
 
@@ -93,5 +109,43 @@ describe("newGameState", () => {
         expect(d.players.map((p) => p.name)).toEqual(["Antonio Alto", ...BOTS.map((b) => b.name)]);
         expect(d.players.every((p) => p.balance === 100_000)).toBe(true);
         expect(BOTS.every((b) => d.properties.filter((p) => p.owned_by === b.id).length === 1)).toBe(true);
+    });
+});
+
+describe("starting properties (39 addresses on the map)", () => {
+    const bots = (n: number) => Array.from({ length: n }, (_, i) => `bot-${i + 1}`);
+    const owned = (props: ReturnType<typeof loadProperties>, id: string) => props.filter((p) => p.owned_by === id).length;
+
+    test("31 bots (the whole cast): each keeps 1, 5 stay on the market, mine shrink to 3", () => {
+        const s = newGameState(DEFAULT_SETTINGS, DEFAULT_SETUP);
+        expect(BOTS).toHaveLength(31);
+        expect(owned(s.properties, s.meId)).toBe(3);
+        expect(BOTS.every((b) => owned(s.properties, b.id) === 1)).toBe(true);
+        expect(s.properties.filter((p) => p.owned_by == null)).toHaveLength(5);
+    });
+
+    test("only addresses on the map become properties (no PO boxes, \"0\", directions)", () => {
+        const props = loadProperties("me", bots(2));
+        expect(props).toHaveLength(39);
+        expect(props.every((p) => p.rawObj?.location != null)).toBe(true);
+        expect(props.some((p) => p.address === "0" || /^PO BOX/i.test(p.address))).toBe(false);
+    });
+
+    test("few bots: I get the full 10", () => {
+        const props = loadProperties("me", bots(2));
+        expect(owned(props, "me")).toBe(10);
+        expect(bots(2).map((b) => owned(props, b))).toEqual([1, 1]);
+    });
+
+    test("38 bots: I keep at least 1, every bot still gets 1", () => {
+        const props = loadProperties("me", bots(38));
+        expect(owned(props, "me")).toBe(1);
+        expect(bots(38).every((b) => owned(props, b) === 1)).toBe(true);
+    });
+
+    test("over 38 bots: the extra bots start with none", () => {
+        const props = loadProperties("me", bots(45));
+        expect(owned(props, "me")).toBe(1);
+        expect(bots(45).map((b) => owned(props, b))).toEqual([...Array(38).fill(1), ...Array(7).fill(0)]);
     });
 });

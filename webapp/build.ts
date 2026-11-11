@@ -17,6 +17,9 @@ const result = await Bun.build({
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
+  // Inline the public config (BUN_PUBLIC_BACKEND_URL, BUN_PUBLIC_PARCEL_URL; see src/online/config.ts),
+  // like bunfig.toml's [serve.static] env does for `bun run start` / the dev server.
+  env: "BUN_PUBLIC_*",
 });
 
 for (const output of result.outputs) {

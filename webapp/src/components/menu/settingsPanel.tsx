@@ -1,7 +1,6 @@
 import { useState, type SubmitEvent } from "react";
-import { PROFILE_ICONS } from "@/data/profileIcons";
 import { MAX_NAME, nameError, saveSettings, type UserSettings } from "@/game/setup";
-import { ProfileIconView } from "../playerAvatar";
+import IconPicker from "./iconPicker";
 import MenuPanel from "./menuPanel";
 
 type SettingsPanelProps = {
@@ -10,7 +9,8 @@ type SettingsPanelProps = {
   onClose: () => void;
 };
 
-// Display name and profile icon, saved in localStorage; the next game uses them.
+// Display name and profile icon for dev games, saved in localStorage; the next dev game uses them.
+// (Online games use the account's name and icon.)
 export default function SettingsPanel({ settings, onSaved, onClose }: SettingsPanelProps) {
   const [name, setName] = useState(settings.name);
   const [iconId, setIconId] = useState(settings.iconId);
@@ -34,6 +34,7 @@ export default function SettingsPanel({ settings, onSaved, onClose }: SettingsPa
   return (
     <MenuPanel title="Settings" onClose={onClose}>
       <form className="menu-form" onSubmit={handleSubmit} noValidate>
+        <p className="menu-note">Your name and icon in dev games. Online games use your account.</p>
         <div className="menu-field">
           <label htmlFor="settings-name" className="menu-label">Display name</label>
           <input
@@ -55,31 +56,14 @@ export default function SettingsPanel({ settings, onSaved, onClose }: SettingsPa
           </span>
         </div>
 
-        <fieldset className="menu-fieldset">
-          <legend className="menu-label">Profile icon</legend>
-          {/* Real radio buttons (visually hidden): arrow keys move between icons. */}
-          <div className="icon-picker">
-            {PROFILE_ICONS.map((icon) => (
-              <label key={icon.id} className="icon-option" title={icon.label}>
-                <input
-                  type="radio"
-                  name="profile-icon"
-                  value={icon.id}
-                  checked={iconId === icon.id}
-                  onChange={() => {
-                    setIconId(icon.id);
-                    setSaved(false);
-                  }}
-                  className="visually-hidden"
-                />
-                <span className="icon-option-disc" aria-hidden="true">
-                  <ProfileIconView iconId={icon.id} />
-                </span>
-                <span className="visually-hidden">{icon.label}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <IconPicker
+          name="profile-icon"
+          value={iconId}
+          onChange={(id) => {
+            setIconId(id);
+            setSaved(false);
+          }}
+        />
 
         <div className="menu-form-actions">
           <span className="menu-saved" role="status">{saved ? "Saved" : ""}</span>
