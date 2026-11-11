@@ -19,18 +19,24 @@ pub struct Game {
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     pub ended_at: Option<DateTime<Utc>>,
+    pub ended_by: Option<String>, // time_limit | last_standing, once ended
+    /// When the time limit runs out: started_at + duration_minutes (None before the start, or for
+    /// a dev game, which has no limit). Computed in SQL, not stored.
+    pub ends_at: Option<DateTime<Utc>>,
 }
 
 macro_rules! game_columns {
     () => {
         "id, host_account_id, status, starting_balance, price_scale, property_count, seconds_per_game_hour, \
-         next_market_refresh_at, duration_minutes, created_at, started_at, ended_at"
+         next_market_refresh_at, duration_minutes, created_at, started_at, ended_at, ended_by, \
+         started_at + make_interval(mins => duration_minutes) AS ends_at"
     };
 }
 pub(crate) use game_columns;
 
 pub const LOBBY: &str = "lobby";
 pub const IN_PROGRESS: &str = "in_progress";
+pub const ENDED: &str = "ended";
 
 impl Game {
     /// In-game hours since the start (RTS clock: one hour per `seconds_per_game_hour` real seconds),

@@ -10,9 +10,10 @@ use uuid::Uuid;
 use crate::entities::account::Account;
 use crate::entities::game::player::{Player, player_columns, player_from};
 use crate::entities::game::property::{Property, property_columns};
-use crate::entities::game::{Game, IN_PROGRESS, LOBBY, game_columns};
+use crate::entities::game::{ENDED, Game, LOBBY, game_columns};
 use crate::entities::parcel::property::Parcel;
 use crate::error::{ApiError, ApiResult};
+use crate::game_over::{self, Standing};
 use crate::market;
 use crate::parcelAPI::ParcelApi;
 use crate::rules::{self, Outcome};
@@ -218,6 +219,14 @@ pub async fn start_game(
     if game.status != LOBBY {
         return Err(ApiError::conflict("This game has already started."));
     }
+    // A game with nobody in it would just run out its clock (the host joins like everyone else).
+    let players: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM game_player WHERE game_id = $1")
+        .bind(game_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if players == 0 {
+        return Err(ApiError::conflict("Nobody has joined this game yet."));
+    }
     sqlx::query(
         "UPDATE game SET status = 'in_progress', started_at = now(), next_market_refresh_at = now() WHERE id = $1",
     )
@@ -237,17 +246,23 @@ pub async fn start_game(
 
 // ---- snapshot ----
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Snapshot {
     pub game: Game,
     pub game_hours: Option<f64>, // in-game hours elapsed (None before the start)
     pub me: Uuid,                // the caller's player id
     pub players: Vec<Player>,
     pub properties: Vec<Property>, // owned, on the market, and foreclosed; parcel details by bbl from the parcel API
+    pub standings: Option<Vec<Standing>>, // once the game has ended
 }
 
 /// Everything a member needs to draw the game.
-pub async fn snapshot(pool: &PgPool, account: &Account, game_id: Uuid) -> ApiResult<Snapshot> {
+pub async fn snapshot(
+    pool: &PgPool,
+    account: &Account,
+    game_id: Uuid,
+    now: DateTime<Utc>,
+) -> ApiResult<Snapshot> {
     let game = find_game(pool, game_id).await?;
     let me = member_id(pool, game_id, account).await?;
     let sql = concat!(
@@ -263,8 +278,14 @@ pub async fn snapshot(pool: &PgPool, account: &Account, game_id: Uuid) -> ApiRes
         " FROM game_property WHERE game_id = $1 ORDER BY bbl"
     );
     let properties = sqlx::query_as(sql).bind(game_id).fetch_all(pool).await?;
+    let standings = if game.status == ENDED {
+        Some(game_over::standings(&mut *pool.acquire().await?, &game).await?)
+    } else {
+        None
+    };
     Ok(Snapshot {
-        game_hours: game.game_hours(Utc::now()),
+        standings,
+        game_hours: game.game_hours(now),
         game,
         me,
         players,
@@ -300,28 +321,36 @@ pub async fn act(
     game_id: Uuid,
     bbl: i64,
     action: Action,
+    now: DateTime<Utc>,
 ) -> ApiResult<ActionResult> {
     let game = find_game(pool, game_id).await?;
     let me_id = member_id(pool, game_id, account).await?;
-    if game.status != IN_PROGRESS {
-        let why = if game.status == LOBBY {
-            "The game hasn't started yet."
-        } else {
-            "The game is over."
-        };
-        return Err(ApiError::conflict(why));
-    }
+    game_over::refuse_unless_running(&game, now)?;
     // The address is only for the messages; it's static, so look it up before taking any locks.
     let address = address_of(parcels, bbl).await;
 
     let mut tx = pool.begin().await?;
+    // A share lock on the game: actions run side by side, but the game can't end mid-action
+    // (ending takes it FOR UPDATE), and an action after the end sees it.
+    let sql = concat!(
+        "SELECT ",
+        game_columns!(),
+        " FROM game WHERE id = $1 FOR SHARE"
+    );
+    let game: Game = sqlx::query_as(sql)
+        .bind(game_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    game_over::refuse_unless_running(&game, now)?;
     let me = load_player(&mut tx, me_id, true).await?;
+    if me.out_reason.is_some() {
+        return Err(ApiError::conflict("You're out of this game."));
+    }
     let property = load_property(&mut tx, game_id, bbl, true)
         .await?
         .ok_or_else(|| ApiError::not_found("That property doesn't exist."))?;
 
     let trades = matches!(action, Action::Buy | Action::Sell);
-    let now = Utc::now();
     if trades && let Some(until) = me.trade_cooldown_until.filter(|until| *until > now) {
         let secs = (until - now).num_milliseconds().div_euclid(1000) + 1;
         return Err(ApiError::new(
@@ -353,7 +382,7 @@ pub async fn act(
     .map_err(ApiError::conflict)?;
 
     let cooldown = trades.then(|| now + TRADE_COOLDOWN);
-    write_outcome(&mut tx, &outcome, cooldown).await?;
+    write_outcome(&mut tx, &outcome, cooldown, now).await?;
     let player = load_player(&mut tx, me_id, false).await?;
     tx.commit().await?;
     Ok(ActionResult {
@@ -367,6 +396,7 @@ async fn write_outcome(
     tx: &mut PgConnection,
     o: &Outcome,
     cooldown: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
 ) -> ApiResult<()> {
     let (p, me) = (&o.property, &o.player);
     sqlx::query(
@@ -385,13 +415,15 @@ async fn write_outcome(
     .await?;
     sqlx::query(
         "UPDATE game_player SET balance = $2, foreclosures = $3, status = $4, \
-         trade_cooldown_until = COALESCE($5, trade_cooldown_until) WHERE id = $1",
+         trade_cooldown_until = COALESCE($5, trade_cooldown_until), \
+         in_debt_since = CASE WHEN $2 < 0 THEN COALESCE(in_debt_since, $6) END WHERE id = $1",
     )
     .bind(me.id)
     .bind(me.balance)
     .bind(me.foreclosures)
     .bind(&me.status)
     .bind(cooldown)
+    .bind(now) // in debt from now, unless already; out of debt clears it (the debt clock: game_over.rs)
     .execute(&mut *tx)
     .await?;
     if let Some((amount, reason)) = o.cash {
@@ -450,7 +482,7 @@ pub async fn lock_game(tx: &mut PgConnection, game_id: Uuid) -> ApiResult<Game> 
 }
 
 /// The caller's player id in this game (403 if they don't play in it).
-async fn member_id(pool: &PgPool, game_id: Uuid, account: &Account) -> ApiResult<Uuid> {
+pub(crate) async fn member_id(pool: &PgPool, game_id: Uuid, account: &Account) -> ApiResult<Uuid> {
     sqlx::query_scalar("SELECT id FROM game_player WHERE game_id = $1 AND account_id = $2")
         .bind(game_id)
         .bind(account.id)
@@ -464,7 +496,11 @@ async fn member_id(pool: &PgPool, game_id: Uuid, account: &Account) -> ApiResult
         })
 }
 
-async fn load_player(tx: &mut PgConnection, player_id: Uuid, lock: bool) -> ApiResult<Player> {
+pub(crate) async fn load_player(
+    tx: &mut PgConnection,
+    player_id: Uuid,
+    lock: bool,
+) -> ApiResult<Player> {
     let sql = if lock {
         concat!(
             "SELECT ",

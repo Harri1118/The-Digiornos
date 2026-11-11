@@ -1,6 +1,7 @@
 pub mod api;
 pub mod games;
 pub mod player;
+pub mod profiles;
 
 pub use api::*;
 
@@ -9,9 +10,11 @@ use std::sync::Arc;
 use axum::{
     Router,
     extract::FromRef,
+    http::{HeaderValue, Method, header},
     routing::{get, post},
 };
 use sqlx::PgPool;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::error::ApiError;
 use crate::parcelAPI::ParcelApi;
@@ -37,10 +40,14 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(player::login::login))
         .route("/auth/logout", post(player::login::logout))
         .route("/me", get(player::id::me))
+        .route("/me/record", get(profiles::my_record))
+        .route("/profiles", get(profiles::list))
+        .route("/profiles/{id}", get(profiles::get))
         .route("/games", post(games::create).get(games::list))
         .route("/games/{id}", get(games::snapshot))
         .route("/games/{id}/join", post(games::join))
         .route("/games/{id}/start", post(games::start))
+        .route("/games/{id}/flip", post(games::flip))
         .route(
             "/games/{id}/properties/{bbl}/transfer",
             post(games::transfer),
@@ -52,4 +59,30 @@ pub fn router(state: AppState) -> Router {
         // unknown routes get the same JSON error shape as everything else
         .fallback(|| async { ApiError::not_found("not found") })
         .with_state(state)
+}
+
+/// CORS for the webapp (another origin). `origins` is CORS_ORIGINS: a comma list, or unset / `*`
+/// for any origin. Fine for the MVP: auth is a bearer header, never a cookie, so a foreign page
+/// can't ride on a user's session. Unparseable entries are skipped (logged), never fatal.
+pub fn cors(origins: Option<&str>) -> CorsLayer {
+    let origins = origins
+        .map(str::trim)
+        .filter(|o| !o.is_empty() && *o != "*");
+    let allow_origin = match origins {
+        None => AllowOrigin::any(),
+        Some(list) => AllowOrigin::list(
+            list.split(',')
+                .map(str::trim)
+                .filter(|o| !o.is_empty())
+                .filter_map(|o| {
+                    HeaderValue::from_str(o.trim_end_matches('/'))
+                        .inspect_err(|_| eprintln!("CORS_ORIGINS: skipping invalid origin {o:?}"))
+                        .ok()
+                }),
+        ),
+    };
+    CorsLayer::new()
+        .allow_origin(allow_origin)
+        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
 }

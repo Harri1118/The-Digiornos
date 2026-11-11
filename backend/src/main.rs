@@ -7,13 +7,17 @@ mod auth;
 mod db;
 mod entities;
 mod error;
+mod game_over;
 mod games;
 mod market;
 #[allow(non_snake_case)] // the folder's name; the module is the parcel API client
 mod parcelAPI;
+mod records;
 mod rules;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_game_over;
 #[cfg(test)]
 mod tests_games;
 
@@ -30,7 +34,9 @@ async fn main() {
     let parcels: Arc<dyn parcelAPI::ParcelApi> =
         Arc::new(parcelAPI::HttpParcelApi::new(&parcel_url));
     tokio::spawn(market::run(pool.clone(), parcels.clone()));
-    let app = api::router(api::AppState { pool, parcels });
+    tokio::spawn(game_over::run(pool.clone(), game_over_grace()));
+    let app = api::router(api::AppState { pool, parcels })
+        .layer(api::cors(env::var("CORS_ORIGINS").ok().as_deref()));
 
     let port: u16 = env::var("PORT")
         .map(|p| p.parse().expect("PORT must be a port number"))
@@ -68,10 +74,35 @@ async fn main() {
     println!("Server stopped");
 }
 
+/// How long an ended game stays (so clients can show the standings) before it's deleted:
+/// GAME_OVER_GRACE_SECONDS, default 120. A bad value falls back to the default rather than stop a deploy.
+fn game_over_grace() -> chrono::Duration {
+    const DEFAULT: i64 = 120;
+    let secs = match env::var("GAME_OVER_GRACE_SECONDS") {
+        Err(_) => DEFAULT,
+        Ok(v) => v
+            .trim()
+            .parse()
+            .ok()
+            .filter(|s: &i64| *s >= 0)
+            .unwrap_or_else(|| {
+                eprintln!(
+                    "GAME_OVER_GRACE_SECONDS={v:?} isn't a number of seconds; using {DEFAULT}"
+                );
+                DEFAULT
+            }),
+    };
+    chrono::Duration::seconds(secs)
+}
+
 // Resolves on Ctrl-C or SIGTERM. In a container the server is PID 1, which ignores SIGTERM unless it
 // handles it, so without this a redeploy's old copy keeps running until the platform force-kills it.
 async fn shutdown_signal() {
-    let ctrl_c = async { tokio::signal::ctrl_c().await.expect("failed to listen for Ctrl-C") };
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to listen for Ctrl-C")
+    };
     #[cfg(unix)]
     let terminate = async {
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())

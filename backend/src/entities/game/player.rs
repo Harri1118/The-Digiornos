@@ -17,6 +17,7 @@ pub struct Player {
     pub foreclosures: i32,
     pub trade_cooldown_until: Option<DateTime<Utc>>,
     pub in_debt_since: Option<DateTime<Utc>>,
+    pub out_reason: Option<String>, // flipped | debt; None = still in the game
     pub crew_id: Option<Uuid>,
     pub joined_at: DateTime<Utc>,
 }
@@ -29,7 +30,7 @@ macro_rules! player_columns {
     () => {
         "gp.id, gp.game_id, gp.account_id, COALESCE(pr.display_name, a.username) AS name, \
          COALESCE(pr.avatar, a.avatar) AS avatar, gp.character, gp.role, gp.status, gp.balance, \
-         gp.foreclosures, gp.trade_cooldown_until, gp.in_debt_since, gp.crew_id, gp.joined_at"
+         gp.foreclosures, gp.trade_cooldown_until, gp.in_debt_since, gp.out_reason, gp.crew_id, gp.joined_at"
     };
 }
 pub(crate) use player_columns;

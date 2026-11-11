@@ -353,6 +353,7 @@ mod tests {
             foreclosures: 0,
             trade_cooldown_until: None,
             in_debt_since: None,
+            out_reason: None,
             crew_id: None,
             joined_at: Utc::now(),
         }

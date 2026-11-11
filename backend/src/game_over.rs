@@ -1,0 +1,385 @@
+//! How a game ends (integration plan, ERD decision 9): players go out by Flipping or by staying in
+//! debt for over 10 minutes; the game ends when time runs out or one player is left standing; the
+//! standings become PLACEMENT rows and the winner's win; after a grace period the game is torn down.
+//! Every function takes `now`, so tests move the clock instead of sleeping.
+
+use chrono::{DateTime, Duration, Utc};
+use serde::Serialize;
+use serde_json::json;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::entities::account::Account;
+use crate::entities::game::player::Player;
+use crate::entities::game::{ENDED, Game, IN_PROGRESS, LOBBY};
+use crate::error::{ApiError, ApiResult};
+use crate::games::{emit, find_game, load_player, lock_game, member_id, post_news};
+use crate::rules::usd;
+
+/// In debt (balance < $0) for longer than this, in a row, and you're out.
+pub const DEBT_LIMIT: Duration = Duration::minutes(10);
+/// How often the background loop looks for games to end or tear down.
+pub const TICK: std::time::Duration = std::time::Duration::from_secs(5);
+pub const TIME_LIMIT: &str = "time_limit";
+pub const LAST_STANDING: &str = "last_standing";
+
+/// One line of the final standings.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Standing {
+    #[sqlx(default)]
+    pub place: i32, // 1 = winner
+    pub player_id: Uuid,
+    pub name: String,
+    pub avatar: Option<String>,
+    pub character: Option<String>, // agents: their profile
+    pub balance: i64,
+    pub property_worth: i64,
+    #[sqlx(default)]
+    pub net_worth: i64, // balance + property_worth
+    pub out_reason: Option<String>, // flipped | debt; None = still in at the end
+    #[serde(skip)]
+    pub account_id: Uuid,
+    #[serde(skip)]
+    pub kind: String, // human | agent: where the placement and the win go
+    #[serde(skip)]
+    pub joined_at: DateTime<Utc>,
+}
+
+/// The standings of a game, best first. Ended by last one standing: that player is 1st; everyone
+/// else by net worth, then cash, then who joined first (so ties always come out the same way).
+pub async fn standings(conn: &mut PgConnection, game: &Game) -> ApiResult<Vec<Standing>> {
+    let mut rows: Vec<Standing> = sqlx::query_as(
+        "SELECT gp.id AS player_id, COALESCE(pr.display_name, a.username) AS name, \
+                COALESCE(pr.avatar, a.avatar) AS avatar, gp.character, gp.balance, \
+                COALESCE((SELECT sum(worth) FROM game_property p \
+                          WHERE p.game_id = gp.game_id AND p.owner_player_id = gp.id), 0)::bigint AS property_worth, \
+                gp.out_reason, gp.account_id, a.kind, gp.joined_at \
+         FROM game_player gp JOIN account a ON a.id = gp.account_id LEFT JOIN profile pr ON pr.id = gp.character \
+         WHERE gp.game_id = $1",
+    )
+    .bind(game.id)
+    .fetch_all(conn)
+    .await?;
+    let last_standing = game.ended_by.as_deref() == Some(LAST_STANDING);
+    for row in &mut rows {
+        row.net_worth = row.balance + row.property_worth;
+    }
+    // false sorts first: the last one standing (when that's how it ended), then everyone else.
+    let not_last_standing = |s: &Standing| !(last_standing && s.out_reason.is_none());
+    rows.sort_by(|a, b| {
+        not_last_standing(a)
+            .cmp(&not_last_standing(b))
+            .then(b.net_worth.cmp(&a.net_worth))
+            .then(b.balance.cmp(&a.balance))
+            .then(a.joined_at.cmp(&b.joined_at))
+            .then(a.player_id.cmp(&b.player_id))
+    });
+    for (i, row) in rows.iter_mut().enumerate() {
+        row.place = i as i32 + 1;
+    }
+    Ok(rows)
+}
+
+#[derive(Debug, Serialize)]
+pub struct FlipResult {
+    pub message: String,
+    pub player: Player,
+    pub game: Game, // status "ended" if this flip left one player standing
+}
+
+/// POST /games/:id/flip: the caller leaves the game for good (their properties and cash stay
+/// theirs and still count for the standings). Ends the game if that leaves one player standing.
+pub async fn flip(
+    pool: &PgPool,
+    account: &Account,
+    game_id: Uuid,
+    now: DateTime<Utc>,
+) -> ApiResult<FlipResult> {
+    find_game(pool, game_id).await?; // 404 before 403
+    let me_id = member_id(pool, game_id, account).await?;
+    let mut tx = pool.begin().await?;
+    let game = lock_game(&mut tx, game_id).await?;
+    refuse_unless_running(&game, now)?;
+    let me = load_player(&mut tx, me_id, true).await?;
+    if me.out_reason.is_some() {
+        return Err(ApiError::conflict("You're already out of this game."));
+    }
+    sqlx::query("UPDATE game_player SET out_reason = 'flipped', status = 'defeated' WHERE id = $1")
+        .bind(me_id)
+        .execute(&mut *tx)
+        .await?;
+    post_news(
+        &mut tx,
+        game_id,
+        "out",
+        &format!("{} flipped and left the game.", me.name),
+        Some(me_id),
+        None,
+    )
+    .await?;
+    emit(
+        &mut tx,
+        game_id,
+        "player",
+        json!({ "player_ids": [me_id], "out_reason": "flipped" }),
+    )
+    .await?;
+    end_if_over(&mut tx, &game, now).await?;
+
+    let player = load_player(&mut tx, me_id, false).await?;
+    let game = lock_game(&mut tx, game_id).await?;
+    tx.commit().await?;
+    Ok(FlipResult {
+        message: "You flipped: you're out of the game.".into(),
+        player,
+        game,
+    })
+}
+
+/// 409 unless the game is running and its time isn't up (the loop may not have ended it yet).
+pub fn refuse_unless_running(game: &Game, now: DateTime<Utc>) -> ApiResult<()> {
+    if game.status == LOBBY {
+        return Err(ApiError::conflict("The game hasn't started yet."));
+    }
+    if game.status != IN_PROGRESS || game.ends_at.is_some_and(|ends_at| ends_at <= now) {
+        return Err(ApiError::conflict("The game is over."));
+    }
+    Ok(())
+}
+
+/// Puts out the players whose debt ran past the limit, then ends the game if it's over.
+/// Returns whether it ended. The background loop calls this; tests call it with a chosen `now`.
+pub async fn check_game(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> ApiResult<bool> {
+    let mut tx = pool.begin().await?;
+    let game = lock_game(&mut tx, game_id).await?;
+    if game.status != IN_PROGRESS {
+        return Ok(false);
+    }
+    let broke: Vec<(Uuid, String)> = sqlx::query_as(
+        "WITH out AS ( \
+            UPDATE game_player SET out_reason = 'debt', status = 'defeated' \
+            WHERE game_id = $1 AND out_reason IS NULL AND in_debt_since <= $2 RETURNING id, account_id, character) \
+         SELECT out.id, COALESCE(pr.display_name, a.username) \
+         FROM out JOIN account a ON a.id = out.account_id LEFT JOIN profile pr ON pr.id = out.character",
+    )
+    .bind(game_id)
+    .bind(now - DEBT_LIMIT)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (player_id, name) in &broke {
+        let text = format!("{name} was in debt for 10 minutes and is out of the game.");
+        post_news(&mut tx, game_id, "out", &text, Some(*player_id), None).await?;
+        emit(
+            &mut tx,
+            game_id,
+            "player",
+            json!({ "player_ids": [player_id], "out_reason": "debt" }),
+        )
+        .await?;
+    }
+    let ended = end_if_over(&mut tx, &game, now).await?;
+    tx.commit().await?;
+    Ok(ended)
+}
+
+/// Ends the game (in the caller's transaction) if one player is left standing (of 2+) or time is up.
+async fn end_if_over(tx: &mut PgConnection, game: &Game, now: DateTime<Utc>) -> ApiResult<bool> {
+    let (players, standing): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE out_reason IS NULL) FROM game_player WHERE game_id = $1",
+    )
+    .bind(game.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let ended_by = if players >= 2 && standing <= 1 {
+        LAST_STANDING
+    } else if game.ends_at.is_some_and(|ends_at| ends_at <= now) {
+        TIME_LIMIT
+    } else {
+        return Ok(false);
+    };
+    end_game(tx, game, ended_by, now).await?;
+    Ok(true)
+}
+
+/// The end, in one transaction: status, a placement per player, the winner's win, news + event.
+async fn end_game(
+    tx: &mut PgConnection,
+    game: &Game,
+    ended_by: &str,
+    now: DateTime<Utc>,
+) -> ApiResult<()> {
+    sqlx::query("UPDATE game SET status = 'ended', ended_at = $2, ended_by = $3 WHERE id = $1")
+        .bind(game.id)
+        .bind(now)
+        .bind(ended_by)
+        .execute(&mut *tx)
+        .await?;
+    let game = Game {
+        status: ENDED.into(),
+        ended_at: Some(now),
+        ended_by: Some(ended_by.into()),
+        ..game.clone()
+    };
+    let standings = standings(tx, &game).await?;
+    let game_hours = game.game_hours(now).unwrap_or(0.0).floor() as i32;
+
+    for s in &standings {
+        // A human's result goes on their account; an agent's on its profile (its account is deleted).
+        let (account_id, profile_id) = if s.kind == "agent" {
+            (None, s.character.as_deref())
+        } else {
+            (Some(s.account_id), None)
+        };
+        sqlx::query(
+            "INSERT INTO placement (account_id, profile_id, place, players, net_worth, ended_by, out_reason, \
+             game_hours, finished_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(account_id)
+        .bind(profile_id)
+        .bind(s.place)
+        .bind(standings.len() as i32)
+        .bind(s.net_worth)
+        .bind(ended_by)
+        .bind(&s.out_reason)
+        .bind(game_hours)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        let status = if s.place == 1 { "won" } else { "defeated" };
+        sqlx::query("UPDATE game_player SET status = $2 WHERE id = $1")
+            .bind(s.player_id)
+            .bind(status)
+            .execute(&mut *tx)
+            .await?;
+    }
+
+    let Some(winner) = standings.first() else {
+        return Ok(());
+    };
+    if winner.kind == "agent" {
+        sqlx::query("UPDATE profile SET wins = wins + 1 WHERE id = $1")
+            .bind(&winner.character)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        sqlx::query("UPDATE account SET wins = wins + 1 WHERE id = $1")
+            .bind(winner.account_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let text = if ended_by == LAST_STANDING {
+        format!(
+            "Game over: {} is the last one standing and wins.",
+            winner.name
+        )
+    } else {
+        format!(
+            "Time's up! {} wins with a net worth of {}.",
+            winner.name,
+            usd(winner.net_worth)
+        )
+    };
+    post_news(
+        tx,
+        game.id,
+        "game_over",
+        &text,
+        Some(winner.player_id),
+        None,
+    )
+    .await?;
+    emit(
+        tx,
+        game.id,
+        "game_over",
+        json!({ "ended_by": ended_by, "standings": standings }),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Deletes an ended game once the grace period is over: everything in it (cascade) and the agent
+/// accounts that played it. Placements and human accounts stay. Returns whether it deleted it.
+pub async fn teardown_if_due(
+    pool: &PgPool,
+    game_id: Uuid,
+    now: DateTime<Utc>,
+    grace: Duration,
+) -> ApiResult<bool> {
+    let mut tx = pool.begin().await?;
+    let ended_at: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT ended_at FROM game WHERE id = $1 AND status = 'ended' FOR UPDATE",
+    )
+    .bind(game_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    if ended_at.is_none_or(|ended_at| ended_at + grace > now) {
+        return Ok(false);
+    }
+    let agents: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT a.id FROM game_player gp JOIN account a ON a.id = gp.account_id WHERE gp.game_id = $1 AND a.kind = 'agent'",
+    )
+    .bind(game_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM game WHERE id = $1")
+        .bind(game_id)
+        .execute(&mut *tx)
+        .await?;
+    // Only agents with nothing else left: one still in another game would block the delete (FK).
+    sqlx::query(
+        "DELETE FROM account WHERE id = ANY($1) AND kind = 'agent' \
+         AND NOT EXISTS (SELECT 1 FROM game_player WHERE account_id = account.id) \
+         AND NOT EXISTS (SELECT 1 FROM game WHERE host_account_id = account.id)",
+    )
+    .bind(&agents)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// The background task (spawned in main): ends games that are due and tears down ended games past
+/// the grace period. Restart-safe: it works only from what's in the database.
+pub async fn run(pool: PgPool, grace: Duration) {
+    let mut every = tokio::time::interval(TICK);
+    loop {
+        every.tick().await;
+        if let Err(err) = tick(&pool, Utc::now(), grace).await {
+            eprintln!("game-over loop: {}", err.message);
+        }
+    }
+}
+
+async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<()> {
+    let due: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM game g WHERE status = 'in_progress' AND ( \
+            started_at + make_interval(mins => duration_minutes) <= $1 \
+            OR EXISTS (SELECT 1 FROM game_player WHERE game_id = g.id AND out_reason IS NULL AND in_debt_since <= $2))",
+    )
+    .bind(now)
+    .bind(now - DEBT_LIMIT)
+    .fetch_all(pool)
+    .await?;
+    for game_id in due {
+        match check_game(pool, game_id, now).await {
+            Ok(true) => println!("game over: game {game_id}"),
+            Ok(false) => {}
+            Err(err) => eprintln!("ending game {game_id} failed: {}", err.message),
+        }
+    }
+    let ended: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM game WHERE status = 'ended' AND ended_at <= $1")
+            .bind(now - grace)
+            .fetch_all(pool)
+            .await?;
+    for game_id in ended {
+        match teardown_if_due(pool, game_id, now, grace).await {
+            Ok(true) => println!("torn down: game {game_id}"),
+            Ok(false) => {}
+            Err(err) => eprintln!("tearing down game {game_id} failed: {}", err.message),
+        }
+    }
+    Ok(())
+}

@@ -6,6 +6,7 @@ use axum::{
     },
     http::StatusCode,
 };
+use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -13,6 +14,7 @@ use super::AppState;
 use crate::auth::CurrentAccount;
 use crate::entities::game::Game;
 use crate::error::{ApiError, ApiResult};
+use crate::game_over::{self, FlipResult};
 use crate::games::{self, Action, ActionResult, GameSummary, Joined, NewGame, Snapshot};
 
 /// POST /games → a lobby hosted by the caller (who still joins like everyone else).
@@ -44,7 +46,7 @@ pub async fn snapshot(
 ) -> ApiResult<Json<Snapshot>> {
     let Path(id) = path?;
     Ok(Json(
-        games::snapshot(&state.pool, &current.account, id).await?,
+        games::snapshot(&state.pool, &current.account, id, Utc::now()).await?,
     ))
 }
 
@@ -94,6 +96,7 @@ pub async fn property_action(
             id,
             bbl,
             action,
+            Utc::now(),
         )
         .await?,
     ))
@@ -122,7 +125,20 @@ pub async fn transfer(
             id,
             bbl,
             action,
+            Utc::now(),
         )
         .await?,
+    ))
+}
+
+/// POST /games/{id}/flip: leave the game for good (you're out; the game may end).
+pub async fn flip(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> ApiResult<Json<FlipResult>> {
+    let Path(id) = path?;
+    Ok(Json(
+        game_over::flip(&state.pool, &current.account, id, Utc::now()).await?,
     ))
 }

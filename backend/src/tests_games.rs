@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
+use chrono::Utc;
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -16,7 +17,7 @@ use crate::market;
 use crate::parcelAPI::fake::{FakeParcels, MIN_MILES};
 use crate::tests::{call, test_pool, unique_username};
 
-async fn human(pool: &PgPool) -> Account {
+pub(crate) async fn human(pool: &PgPool) -> Account {
     auth::register(
         pool,
         &unique_username(),
@@ -28,7 +29,7 @@ async fn human(pool: &PgPool) -> Account {
 }
 
 /// A game with `n` joined humans (the first is the host), not started yet.
-async fn lobby(pool: &PgPool, fake: &FakeParcels, n: usize) -> (Uuid, Vec<Account>) {
+pub(crate) async fn lobby(pool: &PgPool, fake: &FakeParcels, n: usize) -> (Uuid, Vec<Account>) {
     let mut accounts = Vec::new();
     for _ in 0..n {
         accounts.push(human(pool).await);
@@ -45,7 +46,7 @@ async fn lobby(pool: &PgPool, fake: &FakeParcels, n: usize) -> (Uuid, Vec<Accoun
 }
 
 /// Unsold market listings (owner none, dealt by a refresh).
-async fn listings(pool: &PgPool, game_id: Uuid) -> Vec<i64> {
+pub(crate) async fn listings(pool: &PgPool, game_id: Uuid) -> Vec<i64> {
     sqlx::query_scalar(
         "SELECT bbl FROM game_property WHERE game_id = $1 AND owner_player_id IS NULL AND listed_at IS NOT NULL \
          AND NOT foreclosed ORDER BY bbl",
@@ -56,7 +57,7 @@ async fn listings(pool: &PgPool, game_id: Uuid) -> Vec<i64> {
     .unwrap()
 }
 
-async fn player_id(pool: &PgPool, game_id: Uuid, account: &Account) -> Uuid {
+pub(crate) async fn player_id(pool: &PgPool, game_id: Uuid, account: &Account) -> Uuid {
     sqlx::query_scalar("SELECT id FROM game_player WHERE game_id = $1 AND account_id = $2")
         .bind(game_id)
         .bind(account.id)
@@ -65,7 +66,7 @@ async fn player_id(pool: &PgPool, game_id: Uuid, account: &Account) -> Uuid {
         .unwrap()
 }
 
-async fn clear_cooldowns(pool: &PgPool, game_id: Uuid) {
+pub(crate) async fn clear_cooldowns(pool: &PgPool, game_id: Uuid) {
     sqlx::query("UPDATE game_player SET trade_cooldown_until = NULL WHERE game_id = $1")
         .bind(game_id)
         .execute(pool)
@@ -74,7 +75,7 @@ async fn clear_cooldowns(pool: &PgPool, game_id: Uuid) {
 }
 
 /// Every balance is the sum of that player's ledger.
-async fn assert_ledger_matches(pool: &PgPool, game_id: Uuid) {
+pub(crate) async fn assert_ledger_matches(pool: &PgPool, game_id: Uuid) {
     let rows: Vec<(i64, Option<i64>)> = sqlx::query_as(
         "SELECT gp.balance, (SELECT sum(amount)::bigint FROM ledger_entry WHERE player_id = gp.id) \
          FROM game_player gp WHERE gp.game_id = $1",
@@ -194,9 +195,17 @@ async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
 
     // Someone buys a listing: sold properties are never taken off the market.
     let bought = listings(&pool, game_id).await[0];
-    games::act(&pool, &fake, &accounts[1], game_id, bought, Action::Buy)
-        .await
-        .unwrap();
+    games::act(
+        &pool,
+        &fake,
+        &accounts[1],
+        game_id,
+        bought,
+        Action::Buy,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
 
     let before: Vec<i64> = sqlx::query_scalar("SELECT bbl FROM game_property WHERE game_id = $1")
         .bind(game_id)
@@ -273,8 +282,24 @@ async fn two_concurrent_buys_of_one_property_exactly_one_wins() {
     for bbl in listings(&pool, game_id).await.into_iter().take(3) {
         clear_cooldowns(&pool, game_id).await;
         let (a, b) = tokio::join!(
-            games::act(&pool, &fake, &accounts[0], game_id, bbl, Action::Buy),
-            games::act(&pool, &fake, &accounts[1], game_id, bbl, Action::Buy),
+            games::act(
+                &pool,
+                &fake,
+                &accounts[0],
+                game_id,
+                bbl,
+                Action::Buy,
+                Utc::now()
+            ),
+            games::act(
+                &pool,
+                &fake,
+                &accounts[1],
+                game_id,
+                bbl,
+                Action::Buy,
+                Utc::now()
+            ),
         );
         let (winner, loser) = match (a, b) {
             (Ok(_), Err(e)) => (&accounts[0], e),
@@ -612,4 +637,26 @@ async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
     )
     .await;
     assert!(bad.is_err());
+}
+
+#[tokio::test]
+async fn a_game_with_nobody_in_it_cannot_start() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let host = human(&pool).await;
+    let game = games::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+    let err = games::start_game(&pool, &fake, &host, game.id)
+        .await
+        .unwrap_err();
+    assert_eq!(err.message, "Nobody has joined this game yet.");
+    games::join_game(&pool, &fake, &host, game.id)
+        .await
+        .unwrap();
+    assert!(
+        games::start_game(&pool, &fake, &host, game.id)
+            .await
+            .is_ok()
+    );
 }
