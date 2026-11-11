@@ -27,6 +27,9 @@ async fn main() {
         Arc::new(parcel_api::HttpParcelApi::new(&parcel_url));
     tokio::spawn(game::market::run(pool.clone(), parcels.clone()));
     tokio::spawn(game::game_over::run(pool.clone(), game_over_grace()));
+    // Realtime: committed events pushed by Postgres (LISTEN/NOTIFY) to the WebSocket and MCP.
+    game::events::start_listener(&database_url);
+    tokio::spawn(game::presence::run(pool.clone()));
     let app = api::router(api::AppState { pool, parcels })
         .layer(api::cors(env::var("CORS_ORIGINS").ok().as_deref()));
 
@@ -110,4 +113,5 @@ async fn shutdown_signal() {
     }
     println!("Shutting down: finishing in-flight requests");
     mcp::shutdown(); // close agents' open MCP streams so they don't hold the shutdown up
+    api::live::shutdown(); // and the game WebSockets (1001: clients reconnect to the new copy)
 }

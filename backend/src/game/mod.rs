@@ -4,6 +4,7 @@
 pub mod events;
 pub mod game_over;
 pub mod market;
+pub mod presence;
 pub mod records;
 pub mod rules;
 

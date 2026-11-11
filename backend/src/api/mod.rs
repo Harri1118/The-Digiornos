@@ -1,6 +1,8 @@
 pub mod accounts;
 pub mod games;
+pub mod live;
 pub mod profiles;
+pub mod settings;
 
 use std::sync::Arc;
 
@@ -8,6 +10,7 @@ use axum::{
     Router,
     extract::FromRef,
     http::{HeaderValue, Method, header},
+    middleware,
     routing::{get, post},
 };
 use sqlx::PgPool;
@@ -49,6 +52,12 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{id}/join", post(games::join))
         .route("/games/{id}/start", post(games::start))
         .route("/games/{id}/flip", post(games::flip))
+        // the game's events over a WebSocket (api/live.rs)
+        .route("/games/{id}/live", get(live::live))
+        .route(
+            "/settings/mcp",
+            get(settings::get_mcp).put(settings::put_mcp),
+        )
         .route(
             "/games/{id}/properties/{bbl}/transfer",
             post(games::transfer),
@@ -58,7 +67,16 @@ pub fn router(state: AppState) -> Router {
             post(games::property_action),
         )
         // MCP for AI agents (src/mcp/): the same actions as the routes above, as tools
-        .nest_service("/mcp", crate::mcp::service(state.clone()))
+        // (refused with 503 while switched off: settings::mcp_gate)
+        .nest_service(
+            "/mcp",
+            Router::new()
+                .route_service("/", crate::mcp::service(state.clone()))
+                .layer(middleware::from_fn_with_state(
+                    state.pool.clone(),
+                    settings::mcp_gate,
+                )),
+        )
         // unknown routes get the same JSON error shape as everything else
         .fallback(|| async { ApiError::not_found("not found") })
         .with_state(state)
@@ -86,6 +104,6 @@ pub fn cors(origins: Option<&str>) -> CorsLayer {
     };
     CorsLayer::new()
         .allow_origin(allow_origin)
-        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::OPTIONS])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
 }

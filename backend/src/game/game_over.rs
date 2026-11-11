@@ -39,8 +39,7 @@ pub struct Standing {
     pub out_reason: Option<String>, // flipped | debt; None = still in at the end
     #[serde(skip)]
     pub account_id: Uuid,
-    #[serde(skip)]
-    pub kind: String, // human | agent: where the placement and the win go
+    pub kind: String, // human | agent: where the placement and the win go (and the AI badge)
     #[serde(skip)]
     pub joined_at: DateTime<Utc>,
 }
@@ -353,6 +352,7 @@ pub async fn run(pool: PgPool, grace: Duration) {
 }
 
 async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<()> {
+    crate::game::events::prune(pool, now).await?;
     let due: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM game g WHERE status = 'in_progress' AND ( \
             started_at + make_interval(mins => duration_minutes) <= $1 \

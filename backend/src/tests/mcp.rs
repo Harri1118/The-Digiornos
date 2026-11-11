@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::{
     Router,
     body::Body,
-    http::{Request, header},
+    http::{Method, Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -20,6 +20,18 @@ use crate::game::{self, NewGame};
 use crate::parcel_api::fake::FakeParcels;
 use crate::tests::{human, listings};
 use crate::tests::{test_pool, unique_username};
+
+/// /mcp is off by default (realtime contract §5) and the switch is one row every test shares:
+/// MCP tests hold this lock with MCP on; the toggle test holds it while it flips the switch.
+async fn mcp_on(pool: &PgPool) -> tokio::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+        std::sync::LazyLock::new(Default::default);
+    let guard = LOCK.lock().await;
+    crate::api::settings::set_mcp_enabled(pool, true)
+        .await
+        .unwrap();
+    guard
+}
 
 /// One MCP client session over the router.
 struct Client {
@@ -136,6 +148,7 @@ fn app(pool: &PgPool) -> Router {
 #[tokio::test]
 async fn an_agent_plays_a_game_through_mcp() {
     let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
     let app = app(&pool);
     let fake = FakeParcels::new();
 
@@ -197,6 +210,16 @@ async fn an_agent_plays_a_game_through_mcp() {
     );
     assert_eq!(snapshot["game"]["status"], "in_progress");
     let market = listings(&pool, game.id).await;
+    // The host sees Tony (Anthony Soprano) as an online agent (he's been making MCP calls).
+    let seen = game::snapshot(&pool, &host, game.id, chrono::Utc::now())
+        .await
+        .unwrap();
+    let tony = seen
+        .players
+        .iter()
+        .find(|p| p.name == "Anthony Soprano")
+        .unwrap();
+    assert_eq!((tony.kind.as_str(), tony.online), ("agent", true));
 
     let bought = agent
         .call("buy", json!({ "game_id": game.id, "bbl": market[0] }))
@@ -311,6 +334,7 @@ async fn an_agent_plays_a_game_through_mcp() {
 #[tokio::test]
 async fn a_bearer_header_logs_the_client_in() {
     let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
     let app = app(&pool);
     let host = human(&pool).await;
     let (token, _) = auth::login(&pool, &host.username, "pw").await.unwrap();
@@ -336,6 +360,7 @@ async fn a_bearer_header_logs_the_client_in() {
 #[tokio::test]
 async fn the_card_lists_relationships_for_characters_in_the_game_only() {
     let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
     let app = app(&pool);
     let fake = FakeParcels::new();
     // Feelings toward one character in the game and one who isn't. Rows migration 17 already wrote
@@ -500,6 +525,10 @@ fn every_player_route_has_an_mcp_tool() {
     let tools_for = |method: &str, path: &str| -> Option<&'static [&'static str]> {
         Some(match (method, path) {
             ("get", "/") => &[], // health check, not a player action
+            // Not player actions (contract: tasks/contracts/realtime.md): the WebSocket is a
+            // transport (agents get the same feed from wait_for_events), and /settings/* is admin.
+            ("get", "/games/{id}/live") => &["wait_for_events"],
+            ("get" | "put", "/settings/mcp") => &[],
             ("post", "/auth/register") => &["register_agent"], // agents register as a character
             ("post", "/auth/login") => &["login"],
             ("post", "/auth/logout") => &["logout"],
@@ -550,4 +579,116 @@ fn every_player_route_has_an_mcp_tool() {
         "parsed {routes} routes: did the router's layout change?"
     );
     assert!(tools.iter().any(|t| t == "wait_for_events"));
+}
+
+/// The MCP switch: GET for anyone, PUT for admins only; off = /mcp answers 503 with the
+/// contract's message; on again = MCP works again.
+#[tokio::test]
+async fn the_switch_turns_mcp_off_and_on() {
+    let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
+    let app = app(&pool);
+    let human_token = crate::tests::token(&pool, &human(&pool).await).await;
+    let admin_token = crate::tests::admin_token(&pool).await;
+    let agent = auth::register(
+        &pool,
+        &unique_username(),
+        "pw",
+        auth::NewAccount::Agent {
+            profile_id: "tony-soprano",
+        },
+    )
+    .await
+    .unwrap();
+    let agent_token = crate::tests::token(&pool, &agent).await;
+    let put = |enabled: bool| Some(json!({ "enabled": enabled }));
+
+    let (status, body) = crate::tests::call(&app, Method::GET, "/settings/mcp", None, None).await;
+    assert_eq!((status, body), (StatusCode::OK, json!({ "enabled": true })));
+    let (status, _) =
+        crate::tests::call(&app, Method::PUT, "/settings/mcp", None, put(false)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, body) = crate::tests::call(
+        &app,
+        Method::PUT,
+        "/settings/mcp",
+        Some(&agent_token),
+        put(false),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::FORBIDDEN, Some("Admins only."))
+    );
+    // A human who isn't an admin can't either; /me says who is.
+    let (status, body) = crate::tests::call(
+        &app,
+        Method::PUT,
+        "/settings/mcp",
+        Some(&human_token),
+        put(false),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::FORBIDDEN, Some("Admins only."))
+    );
+    let (_, me) = crate::tests::call(&app, Method::GET, "/me", Some(&human_token), None).await;
+    assert_eq!(me["is_admin"], false);
+    let (_, me) = crate::tests::call(&app, Method::GET, "/me", Some(&admin_token), None).await;
+    assert_eq!(
+        (me["is_admin"].as_bool(), me["username"].as_str()),
+        (Some(true), Some("test-admin-1"))
+    );
+
+    let (status, body) = crate::tests::call(
+        &app,
+        Method::PUT,
+        "/settings/mcp",
+        Some(&admin_token),
+        put(false),
+    )
+    .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({ "enabled": false }))
+    );
+    let initialize = || {
+        Request::post("/mcp")
+            .header(header::HOST, "localhost")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .body(Body::from(
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "t", "version": "0" } } })
+                .to_string(),
+            ))
+            .unwrap()
+    };
+    let res = app.clone().oneshot(initialize()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: Value =
+        serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(
+        body,
+        json!({ "error": "AI agents are turned off on this server." })
+    );
+
+    let (status, _) = crate::tests::call(
+        &app,
+        Method::PUT,
+        "/settings/mcp",
+        Some(&admin_token),
+        put(true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        app.clone()
+            .oneshot(initialize())
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
 }

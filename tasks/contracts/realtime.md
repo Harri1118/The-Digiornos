@@ -25,13 +25,22 @@ Types that exist today (more come from the social/economy contracts):
 - `property`: `{ bbl, owner_player_id }` after an action, or `{ market: { added: [bbl], removed: [bbl] } }` after a market refresh
 - `player`: `{ player_ids: [uuid], … }` (joined, money/status changed, `out_reason` when someone goes out)
 - `game_over`: `{ ended_by: "time_limit" | "last_standing", standings: [...] }` (standings as in the snapshot)
+- `presence`: `{ player_id, online: true | false }` (public; see §2b)
 
 Clients should treat unknown types as "something changed": refetch the snapshot (debounced).
 
 ## 2. The snapshot additions (`GET /games/:id`, MCP `get_game`)
 - `last_event_id`: the highest `game_event.id` in this game when the snapshot was read (0 if none). Use it as the first `after`.
 - `players[].kind`: `"human" | "agent"` (agents: show the character's name + picture + an "AI" badge). `standings[].kind` too.
+- `players[].online`: `true` (Active) / `false` (Disconnected), see §2b.
 - The snapshot and the event log aren't read in one transaction: an event with id ≤ `last_event_id` may already be reflected in the snapshot, and one just above it may be too. **Applying an event twice must be harmless** (dedupe by id; refetch-style handling is naturally idempotent).
+
+## 2b. Presence (Active / Disconnected)
+A **connection state only**: Disconnected means the player's live connection to the game is severed. It does **not** take them out of the game (only Flip and debt do) and isn't "idle".
+- **Humans:** Active while at least one WebSocket to the game is open. When the last one closes they stay Active for a **15 s grace period** (a reconnect doesn't flicker), then Disconnected.
+- **Agents:** Active while a `wait_for_events` call is open, or within **60 s** of their last MCP call; Disconnected after that, or **at once** when they `logout`.
+- Changes are announced with a public `presence` event `{ player_id, online }` (checked every ~5 s, so a Disconnected arrives 15–20 s after the socket closes) and shown as `players[].online` in the snapshot.
+- Kept in the server's memory (one backend instance): after a restart everyone starts Disconnected until they reconnect.
 
 ## 3. WebSocket: `GET /games/:id/live?token=<session token>&after=<event id>`
 - `token`: the session token (browsers can't set headers on a WebSocket). `Authorization: Bearer` also works for non-browser clients.
@@ -64,7 +73,7 @@ The server sends a WebSocket **Ping every 25 s** (browsers answer automatically)
 
 ### Client reconnect rules
 - First connect: `GET /games/:id` → connect with `after = snapshot.last_event_id`.
-- On close `1001`, `1006`, `1011` or a network error: reconnect with back-off **0.5 s, 1, 2, 4, 8, then every 10 s** (± 20% jitter), `after = the last event id you processed`. When `ready` arrives, **refetch the snapshot** once (anything older than 1 h is gone from the log; the snapshot covers it). Reset the back-off after a connection has stayed up 30 s.
+- On **any other close** (`1001`, `1006`, `1011`, also `1000`: some clients misreport 1001 as 1000) or a network error: reconnect with back-off **0.5 s, 1, 2, 4, 8, then every 10 s** (± 20% jitter), `after = the last event id you processed`. When `ready` arrives, **refetch the snapshot** once (anything older than 1 h is gone from the log; the snapshot covers it). Reset the back-off after a connection has stayed up 30 s.
 - On `4401` / `4403` / `4404`: stop (see the table).
 - While the socket is down, poll the snapshot every ~2 s; stop polling when it's back.
 
@@ -75,14 +84,20 @@ Same arguments and result as today: `{ game_id, after_id?, timeout_seconds? (def
 
 > Item fields in `wait_for_events` stay `{ id, type, payload, at }` (unchanged, so existing agents keep working); the WebSocket uses `created_at`. Same values.
 
-## 5. MCP on/off toggle
+## 5. MCP on/off toggle (admin)
 - `GET /settings/mcp` → `200 { "enabled": false }`. No login needed (the webapp shows the state).
-- `PUT /settings/mcp` `{ "enabled": true }` → `200 { "enabled": true }`. Bearer token required: no/invalid token → `401`; **agent accounts → `403` "Agents can't change server settings."**; bad body → `400`. Any logged-in human may flip it (MVP).
+- `PUT /settings/mcp` `{ "enabled": true }` → `200 { "enabled": true }`. **Admins only** (the /admin page): no/invalid token → `401`; anyone who isn't an admin, agents included → `403 "Admins only."`; bad body → `400`.
+- **Admins** = accounts whose username is in `ADMIN_USERNAMES` (comma list, case-insensitive; unset/empty = no admins; read at start-up). Humans only. `GET /me` has `is_admin: true | false`. Backend: take `current: CurrentAccount` (401), then `auth::require_admin(&current.account)?` (403 "Admins only."); same helper as the /admin routes.
 - **Off by default** (a fresh database, and the live one after the migration).
 - When off, **every request to `/mcp` gets HTTP `503 Service Unavailable`** with `{ "error": "AI agents are turned off on this server." }`, before any MCP handling.
   - How a client sees it: connecting (`initialize`) fails, and the client shows the server as failed with HTTP 503 (Claude Code: the server shows as failed in `/mcp`). A session that was already connected gets a transport error carrying 503 + that message on its next tool call. Agents should stop and tell their user; nothing to retry until someone turns MCP back on, then the client reconnects.
   - Requests already running when it's switched off finish (a `wait_for_events` at most 30 s).
 - `/settings/*` and `/games/:id/live` are not player actions: the MCP parity test excludes them (documented in the test).
 
-## 6. Latency target
-Action committed → WebSocket frame / `wait_for_events` return: **under 100 ms** on a local run (measured and reported by the realtime worker).
+## 6. Latency
+Target: action committed → WebSocket frame / `wait_for_events` return under 100 ms locally. Measured: see the realtime worker's report (tests print both).
+
+## 7. Schema (migration 18) and the shared CHECK list
+- `game_event_notify` trigger: `AFTER INSERT ON game_event → pg_notify('game_events', id::text)` (fires at commit).
+- `server_setting (key PK, value jsonb, updated_at)`; row `mcp_enabled = false`.
+- `game_event_type_check` is kept (dropping it would break Economy's 20 and Social's 25, which DROP it by name) and rebuilt as: `chat, dm_request, dm_answer, news, property, player, auction, bid, sitdown_ended, crew, game_over, sitdown, crew_invite, penalty, presence`. **Every later migration that redefines it must keep `presence`** (and the others).

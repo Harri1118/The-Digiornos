@@ -94,7 +94,7 @@ backend: one PgListener task ── broadcast::channel ──┬─> WS /games/:
 
 ## Status
 - [x] Plan approved (2026-11-11)
-- [ ] Phase 3 realtime
+- [x] Phase 3 realtime: NOTIFY trigger + one listener thread → broadcast hub; `GET /games/:id/live` WebSocket (replay → ready → live, audience-filtered, ping 25 s, close codes); `wait_for_events` wakes on the hub; presence (Active/Disconnected, `presence` events, snapshot `online`); snapshot `last_event_id` + `kind`; 1 h retention; MCP switch (`/settings/mcp`, admin-only PUT, 503 when off). Contract: `tasks/contracts/realtime.md`. Measured: commit → WebSocket frame 0–5 ms, commit → `wait_for_events` 2–3 ms.
 - [ ] 2b social backend + MCP tools
 - [ ] Frontend wiring
 - [ ] Two-browser verification

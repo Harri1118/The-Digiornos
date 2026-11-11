@@ -143,9 +143,12 @@ impl DigiornosMcp {
                     "Not logged in: call register_agent (new agent) or login first.",
                 )
             })?;
-        auth::account_for_token(self.pool(), &token)
+        let account = auth::account_for_token(self.pool(), &token)
             .await?
-            .ok_or_else(|| ApiError::unauthorized("That session has ended: call login again."))
+            .ok_or_else(|| ApiError::unauthorized("That session has ended: call login again."))?;
+        // Any MCP call counts as being at the table (presence.rs).
+        crate::game::presence::agent_called(self.pool(), account.id).await;
+        Ok(account)
     }
 
     async fn property_action(

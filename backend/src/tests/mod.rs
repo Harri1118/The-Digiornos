@@ -7,6 +7,7 @@ mod auth;
 mod db;
 mod game_over;
 mod games;
+mod live;
 mod mcp;
 mod profiles;
 

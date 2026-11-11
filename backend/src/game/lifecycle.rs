@@ -15,7 +15,7 @@ use crate::entities::game::property::{Property, property_columns};
 use crate::entities::game::{ENDED, Game, LOBBY, game_columns};
 use crate::error::{ApiError, ApiResult};
 use crate::game::game_over::{self, Standing};
-use crate::game::market;
+use crate::game::{events, market, presence};
 use crate::parcel_api::{Parcel, ParcelApi};
 
 // ---- create / list / join / start ----
@@ -248,9 +248,28 @@ pub struct Snapshot {
     pub game: Game,
     pub game_hours: Option<f64>, // in-game hours elapsed (None before the start)
     pub me: Uuid,                // the caller's player id
-    pub players: Vec<Player>,
+    pub players: Vec<PlayerView>,
     pub properties: Vec<Property>, // owned, on the market, and foreclosed; parcel details by bbl from the parcel API
     pub standings: Option<Vec<Standing>>, // once the game has ended
+    /// The highest event id in the game when this was read: the WebSocket's first `after`.
+    pub last_event_id: i64,
+}
+
+/// A player as the snapshot shows them: plus `kind` (agents get the AI badge) and `online` (presence).
+#[derive(Debug, Serialize)]
+pub struct PlayerView {
+    #[serde(flatten)]
+    pub player: Player,
+    pub kind: String, // human | agent
+    pub online: bool,
+}
+
+// Reads like the Player it wraps (`view.balance`), so code using snapshot players keeps working.
+impl std::ops::Deref for PlayerView {
+    type Target = Player;
+    fn deref(&self) -> &Player {
+        &self.player
+    }
 }
 
 /// Everything a member needs to draw the game.
@@ -262,13 +281,34 @@ pub async fn snapshot(
 ) -> ApiResult<Snapshot> {
     let game = find_game(pool, game_id).await?;
     let me = member_id(pool, game_id, account).await?;
+    // Read before the state: every event up to here is reflected below (the client replays after it).
+    let last_event_id = events::last_event_id(pool, game_id).await?;
     let sql = concat!(
         "SELECT ",
         player_columns!(),
         player_from!(),
         "WHERE gp.game_id = $1 ORDER BY gp.joined_at"
     );
-    let players = sqlx::query_as(sql).bind(game_id).fetch_all(pool).await?;
+    let players: Vec<Player> = sqlx::query_as(sql).bind(game_id).fetch_all(pool).await?;
+    let ids: Vec<Uuid> = players.iter().map(|p| p.account_id).collect();
+    let kinds: std::collections::HashMap<Uuid, String> =
+        sqlx::query_as::<_, (Uuid, String)>("SELECT id, kind FROM account WHERE id = ANY($1)")
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .collect();
+    let players = players
+        .into_iter()
+        .map(|player| PlayerView {
+            kind: kinds
+                .get(&player.account_id)
+                .cloned()
+                .unwrap_or_else(|| "human".into()),
+            online: presence::is_online(game_id, player.id, player.account_id),
+            player,
+        })
+        .collect();
     let sql = concat!(
         "SELECT ",
         property_columns!(),
@@ -287,5 +327,6 @@ pub async fn snapshot(
         me,
         players,
         properties,
+        last_event_id,
     })
 }

@@ -1,0 +1,393 @@
+//! Realtime (tasks/contracts/realtime.md): the WebSocket against a real server on a local port,
+//! the LISTEN/NOTIFY wake-up of `wait_for_events`, presence and retention.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::Utc;
+use futures_util::StreamExt;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tokio::net::TcpStream;
+use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use uuid::Uuid;
+
+use crate::api::{self, AppState};
+use crate::game::{self, Action, events, presence};
+use crate::parcel_api::fake::FakeParcels;
+use crate::tests::{human, listings, lobby, player_id, test_pool, token};
+
+type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// The app on 127.0.0.1:<any port>, with the event listener running.
+async fn serve() -> (SocketAddr, PgPool, Arc<FakeParcels>) {
+    let pool = test_pool().await;
+    events::start_listener(&std::env::var("TEST_DATABASE_URL").unwrap());
+    let fake = Arc::new(FakeParcels::new());
+    let app = api::router(AppState {
+        pool: pool.clone(),
+        parcels: fake.clone(),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, pool, fake)
+}
+
+async fn insert_event(
+    pool: &PgPool,
+    game_id: Uuid,
+    kind: &str,
+    payload: Value,
+    audience: Option<Vec<Uuid>>,
+) -> i64 {
+    sqlx::query_scalar("INSERT INTO game_event (game_id, type, payload, audience) VALUES ($1, $2, $3, $4) RETURNING id")
+        .bind(game_id)
+        .bind(kind)
+        .bind(payload)
+        .bind(audience)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Waits until the listener is LISTENing (a fresh process starts it on first use), so timings
+/// measure delivery, not start-up.
+async fn listener_ready(pool: &PgPool, game_id: Uuid) {
+    for _ in 0..20 {
+        let mut hub = events::hub().subscribe();
+        let id = insert_event(pool, game_id, "news", json!({ "warmup": true }), None).await;
+        let heard = tokio::time::timeout(Duration::from_millis(500), async {
+            while let Ok(event) = hub.recv().await {
+                if event.id == id {
+                    return;
+                }
+            }
+        })
+        .await;
+        if heard.is_ok() {
+            return;
+        }
+    }
+    panic!("the event listener never started");
+}
+
+async fn connect(addr: SocketAddr, game_id: Uuid, token: &str, after: Option<i64>) -> Ws {
+    let after = after.map(|a| format!("&after={a}")).unwrap_or_default();
+    connect_async(format!(
+        "ws://{addr}/games/{game_id}/live?token={token}{after}"
+    ))
+    .await
+    .unwrap()
+    .0
+}
+
+/// The next JSON frame (pings skipped), or None when the socket closes.
+async fn next_frame(ws: &mut Ws) -> Option<Value> {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await
+            .expect("a frame within 5 s");
+        match message? {
+            Ok(Message::Text(text)) => return Some(serde_json::from_str(&text).unwrap()),
+            Ok(Message::Close(_)) | Err(_) => return None,
+            Ok(_) => continue,
+        }
+    }
+}
+
+/// Frames up to and including the first that matches.
+async fn read_until(ws: &mut Ws, matches: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let mut frames = Vec::new();
+    loop {
+        let frame = next_frame(ws).await.expect("the socket closed early");
+        let done = matches(&frame);
+        frames.push(frame);
+        if done {
+            return frames;
+        }
+    }
+}
+
+/// The close code the server ends the socket with.
+async fn close_code(ws: &mut Ws) -> u16 {
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await
+            .expect("a close within 5 s")
+        {
+            Some(Ok(Message::Close(Some(frame)))) => return frame.code.into(),
+            Some(Ok(Message::Close(None))) | None | Some(Err(_)) => return 0,
+            Some(Ok(_)) => continue,
+        }
+    }
+}
+
+fn is_ready(frame: &Value) -> bool {
+    frame["type"] == "ready"
+}
+
+#[tokio::test]
+async fn two_sockets_see_a_buy_live_and_private_events_stay_private() {
+    let (addr, pool, fake) = serve().await;
+    let (game_id, accounts) = lobby(&pool, &fake, 3).await;
+    let [a, b, c] = [&accounts[0], &accounts[1], &accounts[2]];
+    game::start_game(&pool, fake.as_ref(), a, game_id)
+        .await
+        .unwrap();
+    listener_ready(&pool, game_id).await;
+
+    let after = game::snapshot(&pool, b, game_id, Utc::now())
+        .await
+        .unwrap()
+        .last_event_id;
+    let mut ws_b = connect(addr, game_id, &token(&pool, b).await, Some(after)).await;
+    let mut ws_c = connect(addr, game_id, &token(&pool, c).await, Some(after)).await;
+    read_until(&mut ws_b, is_ready).await;
+    read_until(&mut ws_c, is_ready).await;
+
+    // A buys: B sees it live.
+    let bbl = listings(&pool, game_id).await[0];
+    let started = Instant::now();
+    game::act(
+        &pool,
+        fake.as_ref(),
+        a,
+        game_id,
+        bbl,
+        Action::Buy,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let frames = read_until(&mut ws_b, |f| {
+        f["type"] == "property" && f["payload"]["bbl"] == bbl
+    })
+    .await;
+    let latency = started.elapsed();
+    println!("action → WebSocket frame: {latency:?}");
+    assert!(latency < Duration::from_millis(500), "{latency:?}");
+    let frame = frames.last().unwrap();
+    assert!(
+        frame["id"].as_i64().unwrap() > after && frame["created_at"].is_string(),
+        "{frame}"
+    );
+
+    // A private event for A and B never reaches C.
+    let (pa, pb) = (
+        player_id(&pool, game_id, a).await,
+        player_id(&pool, game_id, b).await,
+    );
+    insert_event(
+        &pool,
+        game_id,
+        "chat",
+        json!({ "secret": true }),
+        Some(vec![pa, pb]),
+    )
+    .await;
+    let marker = insert_event(&pool, game_id, "news", json!({ "marker": true }), None).await;
+    let to_b = read_until(&mut ws_b, |f| f["id"] == marker).await;
+    assert!(
+        to_b.iter().any(|f| f["payload"]["secret"] == true),
+        "B is in the audience"
+    );
+    let to_c = read_until(&mut ws_c, |f| f["id"] == marker).await;
+    assert!(
+        to_c.iter().all(|f| f["payload"]["secret"] != true),
+        "C isn't: {to_c:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_reconnect_replays_what_was_missed_then_streams() {
+    let (addr, pool, fake) = serve().await;
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    let [a, b] = [&accounts[0], &accounts[1]];
+    game::start_game(&pool, fake.as_ref(), a, game_id)
+        .await
+        .unwrap();
+    listener_ready(&pool, game_id).await;
+    let token_b = token(&pool, b).await;
+
+    // B was away while A bought (and got a private event of A's own).
+    let after = game::snapshot(&pool, b, game_id, Utc::now())
+        .await
+        .unwrap()
+        .last_event_id;
+    let bbl = listings(&pool, game_id).await[0];
+    game::act(
+        &pool,
+        fake.as_ref(),
+        a,
+        game_id,
+        bbl,
+        Action::Buy,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let pa = player_id(&pool, game_id, a).await;
+    insert_event(
+        &pool,
+        game_id,
+        "chat",
+        json!({ "only_a": true }),
+        Some(vec![pa]),
+    )
+    .await;
+
+    let mut ws = connect(addr, game_id, &token_b, Some(after)).await;
+    let frames = read_until(&mut ws, is_ready).await;
+    let (replayed, ready) = frames.split_at(frames.len() - 1);
+    assert!(
+        replayed
+            .iter()
+            .any(|f| f["type"] == "property" && f["payload"]["bbl"] == bbl),
+        "{replayed:?}"
+    );
+    assert!(replayed.iter().all(|f| f["payload"]["only_a"] != true));
+    let ids: Vec<i64> = replayed.iter().map(|f| f["id"].as_i64().unwrap()).collect();
+    assert!(ids.windows(2).all(|w| w[0] < w[1]), "oldest first");
+    assert_eq!(ready[0]["id"], Value::Null);
+    assert_eq!(ready[0]["payload"]["last_event_id"], *ids.last().unwrap());
+    // …then live.
+    let live = insert_event(&pool, game_id, "news", json!({ "live": true }), None).await;
+    read_until(&mut ws, |f| f["id"] == live).await;
+
+    // No `after`: no replay, straight to ready.
+    let mut fresh = connect(addr, game_id, &token_b, None).await;
+    let first = next_frame(&mut fresh).await.unwrap();
+    assert_eq!(
+        (
+            first["type"].as_str(),
+            first["payload"]["last_event_id"].as_i64()
+        ),
+        (Some("ready"), Some(0))
+    );
+
+    // Refusals are close frames.
+    let mut bad = connect(addr, game_id, "not-a-token", None).await;
+    assert_eq!(close_code(&mut bad).await, 4401);
+    let outsider = token(&pool, &human(&pool).await).await;
+    let mut stranger = connect(addr, game_id, &outsider, None).await;
+    assert_eq!(close_code(&mut stranger).await, 4403);
+    let mut nowhere = connect(addr, Uuid::new_v4(), &token_b, None).await;
+    assert_eq!(close_code(&mut nowhere).await, 4404);
+}
+
+/// `wait_for_events` wakes on the listener's push, not a poll.
+#[tokio::test]
+async fn wait_for_events_returns_within_100_ms_of_a_commit() {
+    let pool = test_pool().await;
+    events::start_listener(&std::env::var("TEST_DATABASE_URL").unwrap());
+    let fake = FakeParcels::new();
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    listener_ready(&pool, game_id).await;
+    let after = events::last_event_id(&pool, game_id).await.unwrap();
+
+    let waiter = {
+        let pool = pool.clone();
+        let account = accounts.into_iter().next().unwrap();
+        tokio::spawn(async move {
+            let found = events::wait(
+                &pool,
+                &account,
+                game_id,
+                Some(after),
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+            (found, Instant::now())
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await; // it's waiting now
+    let committed = Instant::now();
+    let id = insert_event(&pool, game_id, "news", json!({ "wake": true }), None).await;
+    let (found, returned) = waiter.await.unwrap();
+    let latency = returned - committed;
+    println!("commit → wait_for_events return: {latency:?}");
+    assert!(latency < Duration::from_millis(100), "{latency:?}");
+    assert_eq!((found.events.last().unwrap().id, found.last_id), (id, id));
+}
+
+/// Online while a socket is open (and for the grace period after); then a public `presence` event.
+#[tokio::test]
+async fn presence_follows_the_socket() {
+    let (addr, pool, fake) = serve().await;
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    let [a, b] = [&accounts[0], &accounts[1]];
+    listener_ready(&pool, game_id).await;
+    let pb = player_id(&pool, game_id, b).await;
+    let online = |pool: PgPool| async move {
+        let snapshot = game::snapshot(&pool, a, game_id, Utc::now()).await.unwrap();
+        let view = snapshot.players.into_iter().find(|p| p.id == pb).unwrap();
+        (view.online, view.kind)
+    };
+    assert_eq!(online(pool.clone()).await, (false, "human".to_owned()));
+
+    let mut ws = connect(addr, game_id, &token(&pool, b).await, None).await;
+    read_until(&mut ws, |f| {
+        f["type"] == "presence" && f["payload"]["player_id"] == pb.to_string()
+    })
+    .await;
+    assert!(online(pool.clone()).await.0);
+
+    ws.close(None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    presence::sweep(
+        &pool,
+        Instant::now() + Duration::from_secs(5),
+        Some(game_id),
+    )
+    .await;
+    assert!(
+        online(pool.clone()).await.0,
+        "still online during the grace period"
+    );
+    presence::sweep(
+        &pool,
+        Instant::now() + presence::SOCKET_GRACE + Duration::from_secs(1),
+        Some(game_id),
+    )
+    .await;
+    assert!(!online(pool.clone()).await.0);
+    let announced: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM game_event WHERE game_id = $1 AND type = 'presence' ORDER BY id",
+    )
+    .bind(game_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let expected = [
+        json!({ "player_id": pb, "online": true }),
+        json!({ "player_id": pb, "online": false }),
+    ];
+    assert_eq!(announced, expected);
+}
+
+#[tokio::test]
+async fn events_older_than_an_hour_are_pruned() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let (game_id, _) = lobby(&pool, &fake, 1).await;
+    let old: i64 = sqlx::query_scalar(
+        "INSERT INTO game_event (game_id, type, at) VALUES ($1, 'news', now() - interval '61 minutes') RETURNING id",
+    )
+    .bind(game_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let recent = insert_event(&pool, game_id, "news", json!({}), None).await;
+    events::prune(&pool, Utc::now()).await.unwrap();
+    let left: Vec<i64> = sqlx::query_scalar("SELECT id FROM game_event WHERE id = ANY($1)")
+        .bind(vec![old, recent])
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, [recent]);
+}

@@ -173,9 +173,11 @@ impl DigiornosMcp {
                     .session_token
                     .or_else(|| self.login.lock().expect("login lock").clone());
                 let token = token.ok_or_else(|| ApiError::unauthorized("Not logged in."))?;
-                self.account(&parts, Some(&token)).await?;
+                let account = self.account(&parts, Some(&token)).await?;
                 auth::logout(self.pool(), &token).await?;
                 self.remember(None);
+                // Logging out severs the connection: Disconnected now, not after AGENT_IDLE.
+                crate::game::presence::agent_logged_out(self.pool(), account.id).await;
                 Ok(json!({ "message": "Logged out." }))
             }
             .await,

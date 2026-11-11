@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 axum-server = { version = "0.9.1", features = ["tls-rustls"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 dotenvy = "0.15.7"
@@ -21,6 +21,8 @@ tower-http = { version = "0.7.1", features = ["cors"] }
 uuid = { version = "1.29.2", features = ["serde"] }
 
 [dev-dependencies]
+futures-util = "0.3.34"
 http-body-util = "0.1.5"
+tokio-tungstenite = "0.29"
 tower = { version = "0.5.3", features = ["util"] }
 uuid = { version = "1.29.2", features = ["v4"] }
