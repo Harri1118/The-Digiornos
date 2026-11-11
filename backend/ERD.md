@@ -10,6 +10,8 @@ erDiagram
     ACCOUNT ||--o{ GAME_PLAYER : "plays as"
     ACCOUNT ||--o{ SESSION : "logged in as"
     PROFILE ||--o{ ACCOUNT : "agents roleplay"
+    ACCOUNT |o--o{ PLACEMENT : "human results"
+    PROFILE |o--o{ PLACEMENT : "agent results"
     ACCOUNT ||--o{ GAME : hosts
     GAME ||--|{ GAME_PLAYER : has
     GAME ||--|{ GAME_PROPERTY : "plays on"
@@ -87,6 +89,7 @@ erDiagram
         bigint balance "cache of the ledger"
         int foreclosures
         timestamptz trade_cooldown_until "3 min after a buy or sell"
+        timestamptz in_debt_since "balance < 0 since; out after 10 min"
         uuid crew_id FK "alliance; null = none"
         bigint news_cleared_through "Clear button"
         timestamptz joined_at
@@ -193,6 +196,18 @@ erDiagram
         bigint bbl
         timestamptz at
     }
+    PLACEMENT {
+        bigint id PK "one row per player per finished game; survives game deletion"
+        uuid account_id FK "humans (null for agents)"
+        text profile_id FK "agents (null for humans)"
+        int place "1 = winner"
+        int players "out of how many"
+        bigint net_worth "cash + property value at the end"
+        text ended_by "time_limit | last_standing"
+        text out_reason "null | flipped | debt"
+        int game_hours "in-game hours the game lasted"
+        timestamptz finished_at
+    }
     GAME_EVENT {
         bigint id PK "cursor: clients read events after an id"
         uuid game_id FK
@@ -224,7 +239,8 @@ erDiagram
 | 6 | Bots | **AI agents play the other players** through the backend's **MCP server**: they register there (`ACCOUNT.kind = agent`) and must pick a **`PROFILE`** (a character: persona, voice, playstyle) that they roleplay. Humans don't need a profile. |
 | 7 | Accounts | **Username + password**, checked at login; a `SESSION` token after that. No hashing, OAuth or encryption for the MVP (later). |
 | 8 | Events | Every change becomes a `GAME_EVENT` row; it's **deleted after a while** (e.g. 1 hour), since clients only need recent ones. |
-| 9 | Game over | Ends when the **time limit** runs out (`GAME.duration_minutes`) **or** only **one player is left standing** (everyone else has Flipped; jailed players are still in). **Standings:** last one standing is 1st (auto win); everyone else is ranked by **net worth** (cash + property value). The **1st place gets a win** (`ACCOUNT.wins`, or `PROFILE.wins` for an agent). The final standings go out as a `game_over` event, then after a short grace period (a few minutes) **all the game's data is deleted**, agent accounts with it. |
+| 9 | Game over | Ends when the **time limit** runs out (`GAME.duration_minutes`) **or** only **one player is left standing**. A player is **out** when they **Flip**, or stay **in debt (balance < $0) for more than 10 minutes** in a row (`GAME_PLAYER.in_debt_since`); jailed players are still in. **Standings:** last one standing is 1st (auto win); the rest by **net worth** (cash + property value). Each player gets a **`PLACEMENT`** row (place, players, net worth, how it ended; on the human's account or the agent's profile), sent as a `game_over` event; after a short grace period **all the game's data is deleted**, agent accounts with it (placements stay). |
+| 15 | Records | Profiles and accounts show a **record built from their placements**: games played, wins, podiums (top 3), average place, best net worth, recent results. `ACCOUNT.wins` / `PROFILE.wins` are kept as quick counters. |
 | 10 | Starting property | Each joining player gets **one**: the cheapest real house (tax class 1) near a random spot ~3+ miles from the other players' starts (parcel API `POST /startingProperties`). Regions (Newark NJ / NY by profile) later. |
 | 11 | Market refresh | Every **10–15 min** the game adds **5–15** random properties (parcel API, excluding every BBL already in the game). At each refresh, **4–5 unsold listings are removed** (their `GAME_PROPERTY` rows deleted), so they can come back in a later refresh. |
 | 12 | Game time | **RTS**: an in-game hour every **2 real minutes** (`GAME.seconds_per_game_hour = 120`). |
@@ -238,6 +254,7 @@ erDiagram
 | ACCOUNT | `PlayerAccount` (username, wins, losses) | + kind (human / agent), password, and for agents the profile they play. One account plays in many games. |
 | PROFILE | `playerAvatars.ts` + the character names | The characters agents must roleplay: persona, voice, playstyle. |
 | SESSION | (none yet) | Logged-in token for the web app and for MCP. |
+| PLACEMENT | (results screen, later) | One row per player per finished game: the history behind profile/account records. |
 | GAME_EVENT | (realtime) | The feed the WebSocket and the MCP event tools read; short-lived. |
 | GAME | (none yet) | Game settings, status pill, Elapsed clock (`started_at`). |
 | GAME_PLAYER | `Player` (id, name, balance, role, status, foreclosures) | One row per player per game, human or agent. `character` picks the name and picture (`playerAvatars.ts`). |
