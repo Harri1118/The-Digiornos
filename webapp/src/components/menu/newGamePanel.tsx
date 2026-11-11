@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from "react";
 import { Bot, FlaskConical, Globe, LogIn, Play } from "lucide-react";
 import { PLAYER_AVATARS } from "@/data/playerAvatars";
-import { BOTS, BOTS_BY_NAME, GAME_LENGTHS, loadSetup, saveSetup, startClock, STARTING_BALANCES, type GameSetup } from "@/game/setup";
+import { BOTS, BOTS_BY_NAME, GAME_LENGTHS, loadSetup, saveSetup, resetClock, STARTING_BALANCES, type GameSetup } from "@/game/setup";
 import { navigate } from "@/lib/navigation";
 import { api } from "@/online/api";
 import { useSession } from "@/online/session";
@@ -136,8 +136,8 @@ function DevGameForm() {
     e.preventDefault();
     if (none) return;
     saveSetup(setup);
-    // A new game: fresh clock (the stored one keeps the elapsed time across a reload of /game).
-    startClock();
+    // A new game: it opens Offline on /game, waiting for Play (the stored clock keeps it across reloads).
+    resetClock();
     navigate("/game");
   };
 

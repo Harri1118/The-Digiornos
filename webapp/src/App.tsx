@@ -5,9 +5,9 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Graphic from "@arcgis/core/Graphic";
 import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer";
 import ArcGISMap from "@arcgis/core/Map";
-import { Braces, ChevronLeft, ChevronRight, House, LocateFixed, LogOut, Trophy } from "lucide-react";
-import { Link } from "./lib/navigation";
-import ElapsedTime, { DevBadge, TimeLeft } from "./components/elapsedTime";
+import { Braces, ChevronLeft, ChevronRight, LocateFixed, LogOut, Play, Trophy } from "lucide-react";
+import ElapsedTime, { TimeLeft } from "./components/elapsedTime";
+import DevMenu from "./components/devMenu";
 import LeftSidePanel from "./components/leftSidePanel";
 import RightSidePanel from "./components/rightSidePanel";
 import ChatBox from "./components/ui/chatbox";
@@ -43,6 +43,8 @@ export function App() {
   const { me: player, others: otherPlayers, getProperty, actions, clock, over, mode } = useGame();
   // Online games run on the server: no Menu button (you leave by flipping).
   const online = mode === "online";
+  // A dev game opens Offline until Play (its stored clock has no start yet).
+  const notStarted = clock.startedAt === null;
   // One floating window per player. Closed windows stay mounted (hidden) so each keeps its
   // message history and dragged position. `slot` picks the starting spot; `z` is the stacking order.
   const [chats, setChats] = useState<{ name: string; open: boolean; slot: number; z: number }[]>([]);
@@ -266,27 +268,31 @@ function categoryLabel(a: SampleAddress) {
       </Modal>
       <header className="site-header">
         <div>
-          <h1 className="site-title">The DiGiornos</h1>
+          <div className="site-title-row">
+            <h1 className="site-title">The DiGiornos</h1>
+            {/* Dev games: the DEV badge is a dropdown with Menu and Properties JSON */}
+            {!online && <DevMenu onPropertiesJson={() => setJsonOpen(true)} />}
+          </div>
           <p className="site-tagline">Browse properties up for auction on the map</p>
         </div>
-        {/* Game controls: status, clocks (a dev game has no time limit), menu, scoreboard, Flip */}
+        {/* Game controls: status, clocks, Play (a dev game before it starts), scoreboard, Flip */}
         <div className="site-actions">
-          <span className={`site-status ${over ? "is-over" : ""}`} role="status">
-            <span className="site-status-dot" aria-hidden="true" /> {over ? "Game over" : "In progress"}
+          <span className={`site-status ${over ? "is-over" : notStarted ? "is-offline" : ""}`} role="status">
+            <span className="site-status-dot" aria-hidden="true" /> {over ? "Game over" : notStarted ? "Offline" : "In progress"}
           </span>
           <ElapsedTime startedAt={clock.startedAt} stoppedAt={over?.at} />
-          {clock.endsAt === null ? <DevBadge /> : <TimeLeft endsAt={clock.endsAt} over={!!over} />}
-          {/* Dev games only: back to the menu. No confirmation: the local game isn't saved anyway (a reload
-              resets it too), and Start game on the menu sets up a fresh one. Online, you leave by flipping. */}
-          {!online && (
-            <Link to="/" className="site-btn">
-              <House size={15} aria-hidden="true" /> Menu
-            </Link>
+          {clock.endsAt !== null && <TimeLeft endsAt={clock.endsAt} over={!!over} />}
+          {!online && notStarted && (
+            <button type="button" className="site-btn site-btn-play" onClick={() => actions.start()}>
+              <Play size={15} aria-hidden="true" /> Play
+            </button>
           )}
-          {/* TEMPORARY: the property objects as JSON, until the map shows the parcels */}
-          <button type="button" className="site-btn" onClick={() => setJsonOpen(true)} aria-haspopup="dialog">
-            <Braces size={15} aria-hidden="true" /> Properties JSON
-          </button>
+          {/* Online: TEMPORARY Properties JSON as its own button (dev games have it in the DEV menu) */}
+          {online && (
+            <button type="button" className="site-btn" onClick={() => setJsonOpen(true)} aria-haspopup="dialog">
+              <Braces size={15} aria-hidden="true" /> Properties JSON
+            </button>
+          )}
           <button type="button" className="site-btn" onClick={() => setScoreboardOpen(true)} aria-haspopup="dialog">
             <Trophy size={15} aria-hidden="true" /> Scoreboard
           </button>
@@ -295,8 +301,8 @@ function categoryLabel(a: SampleAddress) {
             className="site-btn site-btn-leave"
             onClick={() => setFlipConfirmOpen(true)}
             aria-haspopup="dialog"
-            disabled={!!over}
-            title={over ? "The game is over" : undefined}
+            disabled={!!over || notStarted}
+            title={over ? "The game is over" : notStarted ? "The game hasn't started yet" : undefined}
           >
             <LogOut size={15} aria-hidden="true" /> Flip
           </button>

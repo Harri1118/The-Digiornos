@@ -295,3 +295,30 @@ describe("end of the game", () => {
         expect(rows.find((r) => r.player.id === PAULIE)).toMatchObject({ properties: 0, portfolio: 0 });
     });
 });
+
+describe("dev game lifecycle: not started until Play", () => {
+    const fresh = () => ({ ...game([property(1, null), property(2, ME)]), started: false });
+
+    test("not started: every action is refused with the server's text", () => {
+        const s = fresh();
+        expect(err(rules.play(s, (g) => rules.buy(g, 1, false)))).toBe("The game hasn't started yet.");
+        expect(err(rules.play(s, (g) => rules.sell(g, 2)))).toBe(rules.NOT_STARTED_MESSAGE);
+        expect(err(rules.play(s, (g) => rules.callSitdown(g, [TONY, SIL])))).toBe(rules.NOT_STARTED_MESSAGE);
+    });
+
+    test("Flip only works once started", () => {
+        expect(err(rules.endGame(fresh(), "flipped", 1))).toBe(rules.NOT_STARTED_MESSAGE);
+    });
+
+    test("Play starts it; then actions run; Play again is refused", () => {
+        const s = ok(rules.startGame(fresh()));
+        expect(s.started).toBe(true);
+        expect(ok(rules.play(s, (g) => rules.buy(g, 1, false))).properties.find((p) => p.id === 1)!.owned_by).toBe(ME);
+        expect(err(rules.startGame(s))).toBe("The game has already started.");
+        expect(ok(rules.endGame(s, "flipped", 5)).over?.reason).toBe("flipped");
+    });
+
+    test("games without the flag (the rule tests above, old states) count as started", () => {
+        expect(rules.play(game([property(1, null)]), (g) => rules.buy(g, 1, false)).ok).toBe(true);
+    });
+});

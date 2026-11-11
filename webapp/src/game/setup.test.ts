@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { loadProperties } from "@/entities/property/property";
 import { compareNames } from "@/lib/names";
-import { BOTS, BOTS_BY_NAME, cleanClock, cleanSettings, cleanSetup, DEFAULT_SETTINGS, DEFAULT_SETUP, nameError, newClock, newGameState } from "./setup";
+import { BOTS, BOTS_BY_NAME, cleanClock, loadClock, resetClock, startClockNow, cleanSettings, cleanSetup, DEFAULT_SETTINGS, DEFAULT_SETUP, nameError, newClock, newGameState } from "./setup";
 
 describe("settings", () => {
     test("name: 1-24 characters after trimming", () => {
@@ -70,15 +70,33 @@ describe("game setup", () => {
 });
 
 describe("game clock", () => {
-    test("a local (dev) game never ends on time", () => {
+    test("a local (dev) game never ends on time; not started = startedAt null", () => {
         expect(newClock(1_000)).toEqual({ startedAt: 1_000, endsAt: null });
+        expect(newClock(null)).toEqual({ startedAt: null, endsAt: null });
     });
 
-    test("stored clock: keeps the start, ignores any end time; invalid -> null (a new one starts)", () => {
+    test("stored clock: started or not started survives (a reload); invalid -> null", () => {
         expect(cleanClock({ startedAt: 5, endsAt: 10 })).toEqual({ startedAt: 5, endsAt: null });
+        expect(cleanClock({ startedAt: null, endsAt: null })).toEqual({ startedAt: null, endsAt: null });
         expect(cleanClock({ endsAt: 10 })).toBeNull();
         expect(cleanClock("garbage")).toBeNull();
         expect(cleanClock(null)).toBeNull();
+    });
+
+    test("the clock persists: Start game → not started; Play → started now; reload reads it back", () => {
+        const store = new Map<string, string>();
+        const saved = globalThis.localStorage;
+        globalThis.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } as unknown as Storage;
+        try {
+            expect(loadClock()).toEqual({ startedAt: null, endsAt: null }); // nothing stored: not started
+            const played = startClockNow();
+            expect(played.startedAt).toBeNumber();
+            expect(loadClock()).toEqual(played); // a reload keeps it started
+            resetClock(); // Start game on the menu: a new, not-started game
+            expect(loadClock().startedAt).toBeNull();
+        } finally {
+            globalThis.localStorage = saved;
+        }
     });
 });
 

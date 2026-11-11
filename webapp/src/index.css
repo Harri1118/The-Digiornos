@@ -798,6 +798,9 @@ a.menu-btn {
    ========================================================================== */
 
 .site-header {
+  /* Above the map, so the DEV dropdown opens over it (still under modals) */
+  position: relative;
+  z-index: 30;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -901,12 +904,26 @@ a.menu-btn {
   border-color: var(--auction-border);
 }
 
-/* Dev game (no time limit): shown where the countdown would be; dashed amber like its menu choice */
-.site-dev-badge {
+/* The title, with the DEV dropdown next to it in dev games */
+.site-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+/* Dev game: "DEV · no time limit" (dashed amber like its menu choice), a dropdown with Menu and
+   Properties JSON */
+.dev-menu {
+  position: relative;
+}
+
+.dev-menu-button {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
+  padding: 6px 9px 6px 11px;
+  font: inherit;
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -914,6 +931,91 @@ a.menu-btn {
   background: var(--auction-bg);
   border: 1px dashed var(--auction-border);
   border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.dev-menu-button:hover,
+.dev-menu-button[aria-expanded="true"] {
+  background: var(--auction-bg-hover);
+}
+
+.dev-menu-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Decorative: never takes clicks (see the stretched hit area note in CLAUDE.md) */
+.dev-menu-button svg {
+  pointer-events: none;
+}
+
+.dev-menu-chevron {
+  transition: transform 0.15s ease;
+}
+
+.dev-menu-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dev-menu-chevron {
+    transition: none;
+  }
+}
+
+.dev-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  min-width: 190px;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.dev-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.dev-menu-item:hover,
+.dev-menu-item:focus-visible {
+  background: var(--chat-option-active);
+  outline: none;
+}
+
+.dev-menu-item svg {
+  color: var(--text-muted);
+}
+
+/* A dev game that hasn't started: Offline (neutral grey, no pulse) and a timer that isn't counting */
+.site-status.is-offline {
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+
+.site-status.is-offline .site-status-dot {
+  animation: none;
+}
+
+.site-timer-offline .site-timer-label {
+  font-weight: 600;
 }
 
 .site-btn {
@@ -949,6 +1051,17 @@ a.site-btn {
 .site-btn:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* Play: starts a dev game (prominent, until it's started) */
+.site-btn-play {
+  color: var(--on-accent);
+  background: var(--invest-bg);
+  border-color: transparent;
+}
+
+.site-btn-play:hover {
+  background: var(--invest-bg-hover);
 }
 
 .site-btn-leave {

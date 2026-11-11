@@ -158,6 +158,8 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       inviteToCrew: notYet,
       leaveCrew: notYet,
       kickFromCrew: notYet,
+      // Online games are started by the host in the lobby (no Play button online).
+      start: notYet,
       // Out for good; the game may end right away (last one standing). Events / a refetch bring the rest.
       flip: async () => {
         if (!token) return { ok: false, error: "Log in to play online." };

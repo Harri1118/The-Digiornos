@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Clock, FlaskConical, Hourglass } from "lucide-react";
+import { Clock, Hourglass } from "lucide-react";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -23,9 +23,18 @@ function useNow(running: boolean) {
     return now;
 }
 
-// Game clock counting up from the game's start (stored, so a reload keeps it); stops when the game ends.
-export default function ElapsedTime({ startedAt, stoppedAt }: { startedAt: number; stoppedAt?: number }) {
-    const now = useNow(stoppedAt === undefined);
+// Game clock counting up from the game's start (stored, so a reload keeps it); stops when the game
+// ends. A dev game that hasn't started (startedAt null) shows "Offline", not counting.
+export default function ElapsedTime({ startedAt, stoppedAt }: { startedAt: number | null; stoppedAt?: number }) {
+    const now = useNow(startedAt !== null && stoppedAt === undefined);
+    if (startedAt === null) {
+        return (
+            <div className="site-timer site-timer-offline" title="The game hasn't started yet">
+                <Clock size={15} aria-hidden="true" />
+                <span className="site-timer-label">Offline</span>
+            </div>
+        );
+    }
     const seconds = Math.max(0, Math.floor(((stoppedAt ?? now) - startedAt) / 1000));
 
     return (
@@ -56,14 +65,5 @@ export function TimeLeft({ endsAt, over }: { endsAt: number; over: boolean }) {
                 </>
             )}
         </div>
-    );
-}
-
-// Where the countdown would be in a dev game (no time limit).
-export function DevBadge() {
-    return (
-        <span className="site-dev-badge" title="Dev game: no time limit (ends only when you flip)">
-            <FlaskConical size={14} aria-hidden="true" /> DEV · no time limit
-        </span>
     );
 }

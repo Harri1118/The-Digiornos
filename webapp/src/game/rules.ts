@@ -34,6 +34,9 @@ export type GameState = {
     crewInvites: CrewInvite[]; // sent, not answered yet
     // Set once the game has ended (time ran out, or you flipped): every action is refused after that.
     over?: GameOver;
+    // Dev games open not started (false) until Play (startGame); every action is refused until then.
+    // Undefined counts as started.
+    started?: boolean;
 };
 
 // Why the game is over for the current player: time ran out, they flipped, one player was left
@@ -47,6 +50,7 @@ export type Result = { ok: true; state: GameState; message: string } | { ok: fal
 
 export const JAIL_MESSAGE = "You're in jail: you can only buy, invest and sell.";
 export const GAME_OVER_MESSAGE = "The game is over.";
+export const NOT_STARTED_MESSAGE = "The game hasn't started yet."; // same text as the server's
 
 export const isJailed = (player: Player) => player.status === PLAYER_STATUS.JAILED;
 export const crewOf = (s: Pick<GameState, "crews">, playerId: string) => s.crews.find((c) => c.memberIds.includes(playerId));
@@ -321,13 +325,22 @@ export function kickFromCrew(s: GameState, playerId: string): Result {
 
 // ---- end of the game ----
 
-// Runs an action only while the game is on; once it's over, every action is refused.
+// Runs an action only while the game is on: not before Play, not once it's over.
 export function play(s: GameState, run: (s: GameState) => Result): Result {
+    if (s.started === false) return fail(NOT_STARTED_MESSAGE);
     return s.over ? fail(GAME_OVER_MESSAGE) : run(s);
 }
 
-// Time ran out, or the current player flipped (left the game): the game is over for them.
+// Play: a dev game that opened not started begins.
+export function startGame(s: GameState): Result {
+    if (s.started !== false) return fail("The game has already started.");
+    return { ok: true, state: { ...s, started: true }, message: "The game has started." };
+}
+
+// Time ran out, or the current player flipped (left the game): the game is over for them. Not
+// before the game has started (Flip only works once started).
 export function endGame(s: GameState, reason: GameOver["reason"], at: number): Result {
+    if (s.started === false) return fail(NOT_STARTED_MESSAGE);
     if (s.over) return fail(GAME_OVER_MESSAGE);
     const message = reason === "time" ? "Time's up: the game is over." : "You flipped: you're out of the game.";
     return { ok: true, state: { ...s, over: { reason, at } }, message };

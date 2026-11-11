@@ -16,7 +16,8 @@ export type UserSettings = { name: string; iconId: string };
 export type GameSetup = { botIds: string[]; startingBalance: number; durationMinutes: number | null; dev: boolean };
 // When the current game started and when it ends (ms since epoch; null = never, a dev game). Stored as
 // times, not a duration, so a reload of /game keeps counting down instead of starting over.
-export type GameClock = { startedAt: number; endsAt: number | null };
+// startedAt null: a dev game that hasn't started yet (Offline until Play).
+export type GameClock = { startedAt: number | null; endsAt: number | null };
 
 export const MAX_NAME = 24;
 export const STARTING_BALANCES = [50_000, 100_000, 250_000] as const;
@@ -65,11 +66,12 @@ export function cleanSetup(raw: unknown): GameSetup {
 
 // When this screen's game started. Local games are dev games: no end time (online games get theirs
 // from the server's ends_at).
-export const newClock = (now: number): GameClock => ({ startedAt: now, endsAt: null });
+export const newClock = (startedAt: number | null): GameClock => ({ startedAt, endsAt: null });
 
-// A stored clock, or null (then a new one starts).
+// A stored clock (started, or not started yet), or null when there's none / it's unreadable.
 export function cleanClock(raw: unknown): GameClock | null {
     const r = (raw ?? {}) as Partial<GameClock>;
+    if (r.startedAt === null) return newClock(null);
     return Number.isFinite(r.startedAt) ? newClock(r.startedAt!) : null;
 }
 
@@ -117,13 +119,20 @@ export const saveSettings = (s: UserSettings) => write(SETTINGS_KEY, s);
 export const loadSetup = () => cleanSetup(read(SETUP_KEY));
 export const saveSetup = (s: GameSetup) => write(SETUP_KEY, s);
 
-// Start game on the menu: a new game gets a fresh clock.
-export const startClock = () => write(CLOCK_KEY, newClock(Date.now()));
-// /game: the running game's clock (also after a reload); opening /game with none starts one.
-export function loadOrStartClock(): GameClock {
+// Start game on the menu: a new game, not started yet (Offline until Play on /game).
+export const resetClock = () => write(CLOCK_KEY, newClock(null));
+// Play on /game: the game starts now.
+export function startClockNow(): GameClock {
+    const clock = newClock(Date.now());
+    write(CLOCK_KEY, clock);
+    return clock;
+}
+// /game: the stored clock, so a reload keeps the game started (counting on) or Offline; opening
+// /game with none stored gives a not-started game.
+export function loadClock(): GameClock {
     const stored = cleanClock(read(CLOCK_KEY));
     if (stored) return stored;
-    const clock = newClock(Date.now());
+    const clock = newClock(null);
     write(CLOCK_KEY, clock);
     return clock;
 }

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import type { Property } from "@/entities/property/property";
 import type { Player } from "@/entities/player/player";
 import type { NewsItem } from "@/data/sampleNews";
-import { loadOrStartClock, loadSettings, loadSetup, newGameState, type GameClock } from "@/game/setup";
+import { loadClock, loadSettings, loadSetup, newGameState, startClockNow, type GameClock } from "@/game/setup";
 import * as rules from "@/game/rules";
 import type { Crew, GameOver, GameState, Standing, Visibility } from "@/game/rules";
 
@@ -73,6 +73,8 @@ export type GameContextValue = {
         kickFromCrew: (playerId: string) => ActionResult;
         // Leave the game ("Flip"): you're out, and the game is over for you.
         flip: () => Promise<ActionResult>;
+        // Play: a dev game that opened Offline starts (its clock starts now). Online games start in the lobby.
+        start: () => ActionResult;
     };
 };
 
@@ -82,15 +84,14 @@ const CREW_ANSWER_MS = 1500;
 export const GameContext = createContext<GameContextValue | null>(null);
 const NONE: Property[] = [];
 
-// The game the menu set up (players, starting balance) with the user's name and icon.
-const initialState = (): GameState => newGameState(loadSettings(), loadSetup());
-
 export function GameProvider({ children }: { children: ReactNode }) {
-    // Sample game for now; the backend's game snapshot replaces this.
-    const [state, setState] = useState(initialState);
-    // The clock survives a reload of /game (it's stored); Start game on the menu resets it. Local games
-    // are dev games: no time limit (endsAt null), they end only when you flip.
-    const [clock] = useState(loadOrStartClock);
+    // The clock survives a reload of /game (it's stored); Start game on the menu resets it to not
+    // started. Local games are dev games: Offline (startedAt null) until Play, no time limit after
+    // (endsAt null); they end only when you flip.
+    const [clock, setClock] = useState(loadClock);
+    // The game the menu set up (players, starting balance) with the user's name and icon; started
+    // if the stored clock says so (a reload of a started game).
+    const [state, setState] = useState<GameState>(() => ({ ...newGameState(loadSettings(), loadSetup()), started: clock.startedAt !== null }));
     // The latest state, so an action can compute its result synchronously and return it.
     const latest = useRef(state);
     latest.current = state;
@@ -138,6 +139,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
             leaveCrew: () => apply((s) => rules.leaveCrew(s)),
             kickFromCrew: (playerId) => apply((s) => rules.kickFromCrew(s, playerId)),
             flip: async () => commit(rules.endGame(latest.current, "flipped", Date.now())),
+            start: () => {
+                const result = commit(rules.startGame(latest.current));
+                if (result.ok) setClock(startClockNow());
+                return result;
+            },
         };
     }, [apply, commit, nearbyIds]);
 
