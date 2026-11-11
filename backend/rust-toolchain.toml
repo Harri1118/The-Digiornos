@@ -1,0 +1,6 @@
+# Pin the Rust toolchain so every build uses the same compiler (Railway's builder defaults to an older
+# one; sqlx 0.9 needs Rust 1.94+, uuid 1.29 needs 1.89+). Railpack / Nixpacks install the version named here.
+[toolchain]
+channel = "1.96.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
