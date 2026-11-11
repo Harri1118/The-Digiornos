@@ -217,7 +217,7 @@ async fn agents_need_a_real_profile() {
 }
 
 #[tokio::test]
-async fn profile_seed_has_the_28_characters() {
+async fn profile_seed_has_the_31_characters() {
     let pool = test_pool().await;
     let rows: Vec<(String, String, String, String, String)> =
         sqlx::query_as("SELECT id, avatar, persona, voice, playstyle FROM profile ORDER BY id")
@@ -232,6 +232,7 @@ async fn profile_seed_has_the_28_characters() {
             "aj-soprano",
             "annalisa-zucca",
             "artie-bucco",
+            "big-pussy-bonpensiero",
             "bobby-baccalieri",
             "carmela-soprano",
             "carmine-lupertazzi-jr",
@@ -243,10 +244,12 @@ async fn profile_seed_has_the_28_characters() {
             "hesh-rabkin",
             "jackie-aprile-jr",
             "jackie-aprile-sr",
+            "jennifer-melfi",
             "johnny-sack",
             "junior-soprano",
             "livia-soprano",
             "massive-genius",
+            "meadow-soprano",
             "noah-tannenbaum",
             "paulie-walnuts",
             "phil-leotardo",
@@ -265,6 +268,41 @@ async fn profile_seed_has_the_28_characters() {
             "{id}"
         );
     }
+}
+
+/// Every character has enough to stay in voice: sample lines, a few reference quotes at most, and
+/// relationships (more for the main cast). Nobody has a relationship with themselves.
+#[tokio::test]
+async fn every_profile_has_character_details() {
+    const MINOR: [&str; 4] = [
+        "sungyon-kim",
+        "massive-genius",
+        "noah-tannenbaum",
+        "annalisa-zucca",
+    ];
+    let pool = test_pool().await;
+    let rows: Vec<(String, Vec<String>, Vec<String>, i64)> = sqlx::query_as(
+        "SELECT p.id, p.sample_lines, p.reference_quotes,
+                (SELECT count(*) FROM profile_relationship r WHERE r.profile_id = p.id)
+         FROM profile p ORDER BY p.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 31);
+    for (id, sample_lines, reference_quotes, relationships) in &rows {
+        assert!(sample_lines.len() >= 5, "{id}: {} sample lines", sample_lines.len());
+        assert!(reference_quotes.len() <= 3, "{id}: {} reference quotes", reference_quotes.len());
+        let min = if MINOR.contains(&id.as_str()) { 1 } else { 3 };
+        assert!(*relationships >= min, "{id}: {relationships} relationships");
+    }
+    let self_links: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM profile_relationship WHERE profile_id = other_profile_id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(self_links, 0);
 }
 
 /// Deleting a GAME takes every row of that game with it (and leaves the accounts alone).
