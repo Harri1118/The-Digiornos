@@ -4,6 +4,7 @@ import { Maximize2, Minus, X } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
 import { useGame, type ActionResult } from "@/context/gameContext";
 import { isJailed, MIN_SITDOWN_PLAYERS } from "@/game/rules";
+import { byName } from "@/lib/names";
 
 // What the left panel asks App to open: one floating invite window per sitdown type.
 export type SitdownRequest = {
@@ -86,7 +87,7 @@ export default function Invite({ title, players, onClose, onBegin }: InvitePanel
                             <span className="invite-meta">{invitable.length} players</span>
                         </label>
                     </li>
-                    {players.map((item) => (
+                    {byName(players).map((item) => (
                         <li key={item.name}>
                             <label className={`invite-row ${jailed(item) ? "is-jailed" : ""}`} title={jailed(item) ? "In jail: can't join a sitdown" : undefined}>
                                 <input

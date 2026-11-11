@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { loadProperties } from "@/entities/property/property";
-import { BOTS, cleanClock, cleanSettings, cleanSetup, DEFAULT_SETTINGS, DEFAULT_SETUP, nameError, newClock, newGameState } from "./setup";
+import { compareNames } from "@/lib/names";
+import { BOTS, BOTS_BY_NAME, cleanClock, cleanSettings, cleanSetup, DEFAULT_SETTINGS, DEFAULT_SETUP, nameError, newClock, newGameState } from "./setup";
 
 describe("settings", () => {
     test("name: 1-24 characters after trimming", () => {
@@ -21,10 +22,10 @@ describe("settings", () => {
 });
 
 describe("game setup", () => {
-    test("defaults: all 31 bots, $100k, a dev game (no time limit)", () => {
+    test("defaults: all 33 bots, $100k, a dev game (no time limit)", () => {
         expect(cleanSetup(null)).toEqual(DEFAULT_SETUP);
-        expect(DEFAULT_SETUP.botIds).toHaveLength(31);
-        expect(BOTS.slice(-23)).toMatchObject([
+        expect(DEFAULT_SETUP.botIds).toHaveLength(33);
+        expect(BOTS.slice(-25)).toMatchObject([
             { id: "player-9", name: "Vito Spatafore" },
             { id: "player-10", name: "Ralph Cifaretto" },
             { id: "player-11", name: "Johnny Sack" },
@@ -48,6 +49,8 @@ describe("game setup", () => {
             { id: "player-29", name: "Meadow Soprano" },
             { id: "player-30", name: "Dr. Jennifer Melfi" },
             { id: "player-31", name: 'Salvatore "Big Pussy" Bonpensiero' },
+            { id: "player-32", name: "Tony Blundetto" },
+            { id: "player-33", name: "Patsy Parisi" },
         ]);
     });
 
@@ -116,10 +119,10 @@ describe("starting properties (39 addresses on the map)", () => {
     const bots = (n: number) => Array.from({ length: n }, (_, i) => `bot-${i + 1}`);
     const owned = (props: ReturnType<typeof loadProperties>, id: string) => props.filter((p) => p.owned_by === id).length;
 
-    test("31 bots (the whole cast): each keeps 1, 5 stay on the market, mine shrink to 3", () => {
+    test("33 bots (the whole cast): each keeps 1, 5 stay on the market, mine shrink to 1", () => {
         const s = newGameState(DEFAULT_SETTINGS, DEFAULT_SETUP);
-        expect(BOTS).toHaveLength(31);
-        expect(owned(s.properties, s.meId)).toBe(3);
+        expect(BOTS).toHaveLength(33);
+        expect(owned(s.properties, s.meId)).toBe(1); // max(1, min(10, 39 − 33 − 5))
         expect(BOTS.every((b) => owned(s.properties, b.id) === 1)).toBe(true);
         expect(s.properties.filter((p) => p.owned_by == null)).toHaveLength(5);
     });
@@ -147,5 +150,24 @@ describe("starting properties (39 addresses on the map)", () => {
         const props = loadProperties("me", bots(45));
         expect(owned(props, "me")).toBe(1);
         expect(bots(45).map((b) => owned(props, b))).toEqual([...Array(38).fill(1), ...Array(7).fill(0)]);
+    });
+});
+
+describe("bots as listed (menu face strip, Dev picker)", () => {
+    const names = BOTS_BY_NAME.map((b) => b.name);
+
+    test("alphabetical by the name shown, case- and punctuation-insensitive", () => {
+        expect(names).toHaveLength(BOTS.length);
+        expect(names.every((n, i) => i === 0 || compareNames(names[i - 1]!, n) <= 0)).toBe(true);
+        expect(names.slice(0, 5)).toEqual(["Adriana La Cerva", "A.J. Soprano", "Annalisa Zucca", "Artie Bucco", "Bobby Baccalieri"]);
+        expect(names.indexOf("Dr. Jennifer Melfi")).toBe(names.indexOf("Christopher Moltisanti") + 1);
+        expect(names.indexOf("Tony Blundetto")).toBe(names.indexOf("Tony Soprano") - 1);
+        expect(names.indexOf("Patsy Parisi")).toBe(names.indexOf("Paulie Walnuts") - 1);
+        expect(names.at(-1)).toBe("Vito Spatafore");
+    });
+
+    test("the roster (dev ids) keeps its order", () => {
+        expect(BOTS[0]).toMatchObject({ id: "player-1", name: "Tony Soprano" });
+        expect(BOTS.at(-1)).toMatchObject({ id: "player-33", name: "Patsy Parisi" });
     });
 });

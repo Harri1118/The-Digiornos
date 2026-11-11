@@ -4,6 +4,7 @@ import { useDraggable } from "@/hooks/useDraggable";
 import type { Property } from "@/entities/property/property";
 import { useGame } from "@/context/gameContext";
 import { isJailed, type Visibility } from "@/game/rules";
+import { byName } from "@/lib/names";
 
 type Entry = {
   id: string;
@@ -230,7 +231,7 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
           {inviteOpen && (
             <div className="auction-invite">
               <ul className="invite-list">
-                {game.others.map((p) => {
+                {byName(game.others).map((p) => {
                   const jailed = isJailed(p);
                   const already = invited.has(p.id);
                   return (

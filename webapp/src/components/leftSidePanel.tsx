@@ -11,6 +11,7 @@ import type { SitdownRequest } from "./ui/invite";
 import { ONLINE_ONLY_MESSAGE, useGame, useProperties } from "@/context/gameContext";
 import CollapsibleSection from "./collapsibleSection";
 import { AvatarContent } from "./playerAvatar";
+import { byName } from "@/lib/names";
 
 type LeftSidePanelProps = {
     player: Player;
@@ -213,7 +214,7 @@ function OtherPlayerList({ players, variant, emptyText, onOpenChat, onShowStats 
     }
     return (
         <ul className="other-players">
-            {players.map((p) => (
+            {byName(players).map((p) => (
                 <OtherPlayerItem key={p.name} player={p} variant={variant} onOpenChat={onOpenChat} onShowStats={onShowStats} />
             ))}
         </ul>

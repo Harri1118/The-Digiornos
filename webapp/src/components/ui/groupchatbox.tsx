@@ -6,6 +6,7 @@ import ChatComposer, { ChatLog, chatMessage, type ChatMessage } from "./chatComp
 import { useGame } from "@/context/gameContext";
 import { AvatarContent } from "../playerAvatar";
 import { isJailed } from "@/game/rules";
+import { byName } from "@/lib/names";
 
 type GroupChatBoxProps = {
   members: Player[];
@@ -15,7 +16,7 @@ type GroupChatBoxProps = {
 
 // Group chat for a sitdown: a floating, draggable window like ChatBox, titled "Sitdown"; a dropdown lists who's in it.
 export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
-  const names = members.map((m) => m.name).join(", ");
+  const names = byName(members).map((m) => m.name).join(", ");
   // The opening notice has no sender; member replies name who said them.
   const [messages, setMessages] = useState<ChatMessage[]>([
     { id: "welcome", kind: "text", text: `Sitdown started with ${names}.`, mine: false },
@@ -27,7 +28,8 @@ export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
   // "Who's here" dropdown: you first, then the members (live status, e.g. jailed).
   const [membersOpen, setMembersOpen] = useState(false);
   const membersRef = useRef<HTMLSpanElement>(null);
-  const everyone = [me, ...members.map((m) => getPlayer(m.id) ?? m)];
+  // Everyone in it, you included, alphabetically.
+  const everyone = byName([me, ...members.map((m) => getPlayer(m.id) ?? m)]);
 
   // Close the dropdown on an outside click or Escape.
   useEffect(() => {

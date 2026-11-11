@@ -133,12 +133,13 @@ describe("suggest", () => {
     });
 
     test("prefix matches come before substring matches", () => {
-        expect(labels("/dm t")).toEqual(["Tony Soprano", "Tony Blundetto", "Silvio Dante", "Paulie Walnuts"]);
+        // Each group alphabetically: prefix matches, then the others.
+        expect(labels("/dm t")).toEqual(["Tony Blundetto", "Tony Soprano", "Paulie Walnuts", "Silvio Dante"]);
     });
 
     test("transfer: property then ' to ', then other players", () => {
         expect(values("/transfer 12")).toEqual(["/transfer 12 Main St to "]);
-        expect(labels("/transfer 12 Main St to ")).toEqual(["Tony Soprano", "Tony Blundetto", "Silvio Dante", "Paulie Walnuts"]);
+        expect(labels("/transfer 12 Main St to ")).toEqual(["Paulie Walnuts", "Silvio Dante", "Tony Blundetto", "Tony Soprano"]);
         expect(values("/transfer 215 First St, Cambridge, MA 2142 TO sil")).toEqual(["/transfer 215 First St, Cambridge, MA 2142 TO Silvio Dante"]);
     });
 
@@ -149,10 +150,10 @@ describe("suggest", () => {
     });
 
     test("sitdown: offered again after each ', ', minus picked and jailed players", () => {
-        expect(labels("/sitdown ")).toEqual(["Tony Soprano", "Tony Blundetto", "Silvio Dante"]);
+        expect(labels("/sitdown ")).toEqual(["Silvio Dante", "Tony Blundetto", "Tony Soprano"]);
         expect(values("/sitdown Tony Soprano, ")).toEqual([
-            "/sitdown Tony Soprano, Tony Blundetto, ",
             "/sitdown Tony Soprano, Silvio Dante, ",
+            "/sitdown Tony Soprano, Tony Blundetto, ",
         ]);
         expect(values("/sitdown tony soprano, si")).toEqual(["/sitdown tony soprano, Silvio Dante, "]);
     });

@@ -21,12 +21,14 @@ import liviaSoprano from "@/assets/players/livia-soprano.jpg";
 import massiveGenius from "@/assets/players/massive-genius.jpg";
 import meadowSoprano from "@/assets/players/meadow-soprano.jpg";
 import noahTannenbaum from "@/assets/players/noah-tannenbaum.jpg";
+import patsyParisi from "@/assets/players/patsy-parisi.jpg";
 import paulieWalnuts from "@/assets/players/paulie-walnuts.jpg";
 import philLeotardo from "@/assets/players/phil-leotardo.jpg";
 import ralphCifaretto from "@/assets/players/ralph-cifaretto.jpg";
 import richieAprile from "@/assets/players/richie-aprile.jpg";
 import silvioDante from "@/assets/players/silvio-dante.jpg";
 import sungyonKim from "@/assets/players/sungyon-kim.jpg";
+import tonyBlundetto from "@/assets/players/tony-blundetto.jpg";
 import tonySoprano from "@/assets/players/tony-soprano.jpg";
 import vitoSpatafore from "@/assets/players/vito-spatafore.jpg";
 
@@ -65,6 +67,8 @@ export const PLAYER_AVATARS: Partial<Record<string, string>> = {
   "player-29": meadowSoprano, // Meadow Soprano
   "player-30": jenniferMelfi, // Dr. Jennifer Melfi
   "player-31": bigPussyBonpensiero, // Salvatore "Big Pussy" Bonpensiero
+  "player-32": tonyBlundetto, // Tony Blundetto
+  "player-33": patsyParisi, // Patsy Parisi
 };
 
 // The same pictures by profile id (the backend's character / profile id, e.g. "tony-soprano"; the
@@ -102,4 +106,6 @@ export const PROFILE_PICTURES: Partial<Record<string, string>> = {
   "meadow-soprano": meadowSoprano,
   "jennifer-melfi": jenniferMelfi,
   "big-pussy-bonpensiero": bigPussyBonpensiero,
+  "tony-blundetto": tonyBlundetto,
+  "patsy-parisi": patsyParisi,
 };

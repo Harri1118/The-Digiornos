@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from "react";
 import { Bot, FlaskConical, Globe, LogIn, Play } from "lucide-react";
 import { PLAYER_AVATARS } from "@/data/playerAvatars";
-import { BOTS, GAME_LENGTHS, loadSetup, saveSetup, startClock, STARTING_BALANCES, type GameSetup } from "@/game/setup";
+import { BOTS, BOTS_BY_NAME, GAME_LENGTHS, loadSetup, saveSetup, startClock, STARTING_BALANCES, type GameSetup } from "@/game/setup";
 import { navigate } from "@/lib/navigation";
 import { api } from "@/online/api";
 import { useSession } from "@/online/session";
@@ -150,7 +150,7 @@ function DevGameForm() {
           <Bot size={15} aria-hidden="true" /> Every opponent is a bot: an AI agent playing this character.
         </p>
         <div className="bot-picker">
-          {BOTS.map((b) => (
+          {BOTS_BY_NAME.map((b) => (
             <label key={b.id} className="bot-option">
               <input
                 type="checkbox"

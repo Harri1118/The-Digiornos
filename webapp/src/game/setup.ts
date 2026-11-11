@@ -3,6 +3,7 @@ import { loadProperties } from "@/entities/property/property";
 import { SAMPLE_NEWS } from "@/data/sampleNews";
 import { PROFILE_ICONS } from "@/data/profileIcons";
 import type { GameState } from "./rules";
+import { byName } from "@/lib/names";
 
 // What the menu configures, and the local game built from it. The game is stateless (nothing is
 // saved between games), so these live in localStorage: a reload of /game rebuilds the same setup.
@@ -22,8 +23,10 @@ export const STARTING_BALANCES = [50_000, 100_000, 250_000] as const;
 // Online game lengths: 10 minutes for now; longer games later.
 export const GAME_LENGTHS = [10, 15, 20, 30] as const;
 
-// The bot characters a game can include (ids match playerAvatars.ts).
+// The bot characters a game can include (ids match playerAvatars.ts), in roster order (dev ids).
 export const BOTS: Player[] = loadOtherPlayers();
+// The same, alphabetically: how they're listed (menu face strip, Dev picker).
+export const BOTS_BY_NAME: Player[] = byName(BOTS);
 
 export const DEFAULT_SETTINGS: UserSettings = { name: defaultPlayer().name, iconId: PROFILE_ICONS[0]!.id };
 export const DEFAULT_SETUP: GameSetup = { botIds: BOTS.map((b) => b.id), startingBalance: 100_000, durationMinutes: null, dev: true };

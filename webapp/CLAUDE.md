@@ -127,7 +127,7 @@ For more information, read the Bun API docs in `node_modules/bun-types/docs/**.m
 - `me` carries the profile icon as `Player.icon`; show any player's avatar with `<AvatarContent player>` (`src/components/playerAvatar.tsx`: icon → bot picture → initials).
 - Game over: `over` in the context (dev: `rules.endGame` on Flip; online: from the snapshot, `toGameOver`: you flipped / went broke, or the server ended it by time / last standing). Dev actions run through `rules.play` ("The game is over."); the server refuses with 409. The Scoreboard shows `finalStandings` (the server's places, online, once ended) or ranks with `rules.standings`.
 - Bot characters: `BOT_CHARACTERS` in `player.ts` (`{ name, profileId }`, roster order = dev ids `player-1…`) + `src/data/playerAvatars.ts` (`PLAYER_AVATARS` by player id for dev games, `PROFILE_PICTURES` by profile id for online games). The profile id is given explicitly, matching the server's profile exactly: it isn't always derivable from the name (e.g. "Dr. Jennifer Melfi" → `jennifer-melfi`, `Salvatore "Big Pussy" Bonpensiero` → `big-pussy-bonpensiero`). `playerAvatars.test.ts` fails if a bot misses a picture or an id is duplicated.
-- Dev games use only the 39 sample addresses that have a map location (`loadProperties`); the other 11 in `sampleAddresses.json` (PO boxes, "0", intersection directions, street-only lines) are geocoding test cases, not places, and never become properties. Every bot gets 1, 5 stay on the market, and you get min(10, 39 − bots − 5) but at least 1 (3 with all 31 bots); with more than 38 bots the extra bots start with none.
+- Dev games use only the 39 sample addresses that have a map location (`loadProperties`); the other 11 in `sampleAddresses.json` (PO boxes, "0", intersection directions, street-only lines) are geocoding test cases, not places, and never become properties. Every bot gets 1, 5 stay on the market, and you get min(10, 39 − bots − 5) but at least 1 (1 with all 33 bots); with more than 38 bots the extra bots start with none.
 
 ## Online games (this project)
 
@@ -143,6 +143,7 @@ For more information, read the Bun API docs in `node_modules/bun-types/docs/**.m
 - Windows App manages (chats, auctions, transfer, sitdowns) are opened from anywhere with `useUiActions()` (`src/context/uiActions.tsx`).
 - Never keep a copy of a `Property` in other state or props that outlive a render: store its `id` and look it up (e.g. auction/transfer windows in `App.tsx`). A copy goes stale when the entry changes.
 - Ownership is on the property (`owned_by` = owner's `Player.id`), not on `Player`; a player's properties are `propertiesOf(player.id)`. Key anything new by `Player.id`, not by name.
+- Any list of players or characters is alphabetical by the name shown (the user's rule): sort at display time with `byName` / `compareNames` (`src/lib/names.ts`: case- and punctuation-insensitive, so "A.J. Soprano" reads as "AJ", "Dr. Jennifer Melfi" sorts under D). Never reorder the roster itself (dev ids `player-1…`); `BOTS_BY_NAME` is the roster as listed. Exception: rankings (Scoreboard, final standings) stay ordered by place; also chronological logs (news, auction bids) stay in time order.
 
 ## Chat (this project)
 

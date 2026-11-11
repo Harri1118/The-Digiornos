@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Globe, Info, LogIn, LogOut, Play, Settings, UserRound, X } from "lucide-react";
-import { BOTS, loadSettings, type UserSettings } from "@/game/setup";
+import { BOTS_BY_NAME, loadSettings, type UserSettings } from "@/game/setup";
 import { PLAYER_AVATARS } from "@/data/playerAvatars";
 import { gameIdIn, navigate, usePathname } from "@/lib/navigation";
 import { checkSession, logOut, useSession } from "@/online/session";
@@ -80,7 +80,7 @@ export default function Menu() {
 
           {/* Flavour: the bot characters you can play against */}
           <ul className="menu-cast" aria-label="Characters you can play against">
-            {BOTS.map((b) => (
+            {BOTS_BY_NAME.map((b) => (
               <li key={b.id} className="menu-cast-face" title={b.name}>
                 <img src={PLAYER_AVATARS[b.id]} alt={b.name} />
               </li>

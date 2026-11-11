@@ -4,6 +4,7 @@ import { useDraggable } from "@/hooks/useDraggable";
 import type { Player } from "@/entities/player/player";
 import type { Property } from "@/entities/property/property";
 import { useGame } from "@/context/gameContext";
+import { byName } from "@/lib/names";
 
 type TransferProps = {
     property: Property;
@@ -48,7 +49,7 @@ export default function Transfer({ property, players, onClose }: TransferProps) 
                     </p>
 
                     <ul className="invite-list" role="radiogroup" aria-label="New owner">
-                        {players.map((p) => (
+                        {byName(players).map((p) => (
                             <li key={p.id}>
                                 <label className="invite-row">
                                     <input

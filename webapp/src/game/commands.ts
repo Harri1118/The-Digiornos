@@ -1,4 +1,5 @@
 import { HEALTH, type Property } from "@/entities/property/property";
+import { byName } from "@/lib/names";
 import type { Player } from "@/entities/player/player";
 import { foreclosureChance, GAME_OVER_MESSAGE, isJailed, JAIL_MESSAGE, type Visibility } from "./rules";
 
@@ -69,7 +70,8 @@ const onMarket = (ctx: CommandContext) => ctx.properties.filter((p) => p.owned_b
 
 type Named<T> = { name: string; value: T };
 const properties = (list: Property[]): Named<Property>[] => list.map((p) => ({ name: p.address, value: p }));
-const players = (list: Player[]): Named<Player>[] => list.map((p) => ({ name: p.name, value: p }));
+// Alphabetically, so suggestions list players in name order (prefix matches first, see `rank`).
+const players = (list: Player[]): Named<Player>[] => byName(list).map((p) => ({ name: p.name, value: p }));
 
 // The longest candidate the text starts with, ending at a word boundary (end, space or comma), and
 // what's left after it. "215 First St" must not match "215 First Street".
@@ -192,7 +194,7 @@ export function parseCommand(input: string, ctx: CommandContext): Parsed {
 
 // Players first (including you), then properties.
 const statusTargets = (ctx: CommandContext): Named<StatusTarget>[] => [
-    ...[ctx.me, ...ctx.others].map((player) => ({ name: player.name, value: { kind: "player" as const, player } })),
+    ...byName([ctx.me, ...ctx.others]).map((player) => ({ name: player.name, value: { kind: "player" as const, player } })),
     ...ctx.properties.map((property) => ({ name: property.address, value: { kind: "property" as const, property } })),
 ];
 

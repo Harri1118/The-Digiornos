@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Crown, LogIn, Play } from "lucide-react";
 import { navigate } from "@/lib/navigation";
+import { byName } from "@/lib/names";
 import { api, type Snapshot } from "@/online/api";
 import { toPlayer } from "@/online/mapping";
 import { dropSession, useSession } from "@/online/session";
@@ -96,7 +97,7 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
                 Players ({players.length})
               </h3>
               <ul className="lobby-players">
-                {players.map((p) => (
+                {byName(players).map((p) => (
                   <li key={p.id} className="lobby-player">
                     <span className="other-player-avatar other-player-avatar-opponent" aria-hidden="true">
                       <AvatarContent player={toPlayer(p)} />

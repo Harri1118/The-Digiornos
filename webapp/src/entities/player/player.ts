@@ -70,6 +70,8 @@ export const BOT_CHARACTERS: { name: string; profileId: string }[] = [
     { name: "Meadow Soprano", profileId: "meadow-soprano" },
     { name: "Dr. Jennifer Melfi", profileId: "jennifer-melfi" },
     { name: 'Salvatore "Big Pussy" Bonpensiero', profileId: "big-pussy-bonpensiero" },
+    { name: "Tony Blundetto", profileId: "tony-blundetto" },
+    { name: "Patsy Parisi", profileId: "patsy-parisi" },
 ];
 
 export function loadOtherPlayers(): Player[]{

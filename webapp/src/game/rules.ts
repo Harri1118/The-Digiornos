@@ -1,4 +1,5 @@
 import { HEALTH, type Property } from "@/entities/property/property";
+import { compareNames } from "@/lib/names";
 import { PLAYER_STATUS, type Player } from "@/entities/player/player";
 import type { NewsItem, NewsKind } from "@/data/sampleNews";
 
@@ -350,6 +351,6 @@ export function standings(players: Player[], properties: Property[]): Standing[]
             const portfolio = owned.reduce((sum, p) => sum + p.worth, 0);
             return { player, properties: owned.length, portfolio, netWorth: player.balance + portfolio, rank: 0 };
         })
-        .sort((a, b) => b.netWorth - a.netWorth || a.player.name.localeCompare(b.player.name));
+        .sort((a, b) => b.netWorth - a.netWorth || compareNames(a.player.name, b.player.name));
     return rows.map((r) => ({ ...r, rank: rows.findIndex((o) => o.netWorth === r.netWorth) + 1 }));
 }
