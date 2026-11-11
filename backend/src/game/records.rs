@@ -87,12 +87,15 @@ pub async fn my_record(pool: &PgPool, account: &Account) -> ApiResult<Record> {
     }
 }
 
+/// The characters agents can pick (GET /profiles, MCP list_profiles): retired ones are hidden.
 pub async fn profiles(pool: &PgPool) -> ApiResult<Vec<Profile>> {
     Ok(sqlx::query_as(
-        "SELECT id, display_name, avatar, persona, voice, playstyle, sample_lines, reference_quotes, wins FROM profile ORDER BY display_name",
+        "SELECT id, display_name, avatar, persona, voice, playstyle, sample_lines, reference_quotes, wins FROM profile \
+         WHERE retired_at IS NULL ORDER BY display_name",
     ).fetch_all(pool).await?)
 }
 
+/// One character, retired or not (its record stays, and agents already playing it keep going).
 pub async fn profile(pool: &PgPool, id: &str) -> ApiResult<Profile> {
     sqlx::query_as("SELECT id, display_name, avatar, persona, voice, playstyle, sample_lines, reference_quotes, wins FROM profile WHERE id = $1")
         .bind(id)

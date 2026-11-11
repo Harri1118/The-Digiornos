@@ -23,7 +23,7 @@ use crate::tests::{test_pool, unique_username};
 
 /// /mcp is off by default (realtime contract §5) and the switch is one row every test shares:
 /// MCP tests hold this lock with MCP on; the toggle test holds it while it flips the switch.
-async fn mcp_on(pool: &PgPool) -> tokio::sync::MutexGuard<'static, ()> {
+pub(super) async fn mcp_on(pool: &PgPool) -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
         std::sync::LazyLock::new(Default::default);
     let guard = LOCK.lock().await;
@@ -34,7 +34,7 @@ async fn mcp_on(pool: &PgPool) -> tokio::sync::MutexGuard<'static, ()> {
 }
 
 /// One MCP client session over the router.
-struct Client {
+pub(super) struct Client {
     app: Router,
     session: Option<String>,
     bearer: Option<String>,
@@ -42,7 +42,7 @@ struct Client {
 }
 
 impl Client {
-    async fn connect(app: &Router, bearer: Option<&str>) -> (Self, Value) {
+    pub(super) async fn connect(app: &Router, bearer: Option<&str>) -> (Self, Value) {
         let mut client = Client {
             app: app.clone(),
             session: None,
@@ -118,7 +118,7 @@ impl Client {
     }
 
     /// tools/call → Ok(the JSON it returned) or Err(the tool error's message).
-    async fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
+    pub(super) async fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, String> {
         let result = self
             .request(
                 "tools/call",
@@ -137,7 +137,7 @@ impl Client {
     }
 }
 
-fn app(pool: &PgPool) -> Router {
+pub(super) fn app(pool: &PgPool) -> Router {
     api::router(AppState {
         pool: pool.clone(),
         parcels: Arc::new(FakeParcels::new()),
@@ -529,6 +529,13 @@ fn every_player_route_has_an_mcp_tool() {
             // transport (agents get the same feed from wait_for_events), and /settings/* is admin.
             ("get", "/games/{id}/live") => &["wait_for_events"],
             ("get" | "put", "/settings/mcp") => &[],
+            // The admin page edits characters directly: admin routes, not player actions, so no tools.
+            ("get" | "post", "/admin/profiles") => &[],
+            ("put" | "delete", "/admin/profiles/{id}") => &[],
+            ("put", "/admin/profiles/{id}/relationships") => &[],
+            ("post", "/admin/profiles/{id}/avatar") => &[],
+            // An image file for <img>; agents get the `avatar` path in list_profiles / get_profile.
+            ("get", "/profiles/{id}/avatar") => &[],
             ("post", "/auth/register") => &["register_agent"], // agents register as a character
             ("post", "/auth/login") => &["login"],
             ("post", "/auth/logout") => &["logout"],

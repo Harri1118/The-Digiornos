@@ -2,6 +2,7 @@ use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 
 use axum_server::tls_rustls::RustlsConfig;
 
+mod admin;
 mod api;
 mod auth;
 mod db;

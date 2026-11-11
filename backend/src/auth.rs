@@ -38,15 +38,23 @@ pub async fn register(
     let (kind, avatar, profile_id) = match kind {
         NewAccount::Human { avatar } => ("human", avatar, None),
         NewAccount::Agent { profile_id } => {
-            let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM profile WHERE id = $1)")
+            let retired: Option<bool> =
+                sqlx::query_scalar("SELECT retired_at IS NOT NULL FROM profile WHERE id = $1")
                     .bind(profile_id)
-                    .fetch_one(pool)
+                    .fetch_optional(pool)
                     .await?;
-            if !exists {
-                return Err(ApiError::not_found(format!(
-                    "unknown profile: {profile_id}"
-                )));
+            match retired {
+                None => {
+                    return Err(ApiError::not_found(format!(
+                        "unknown profile: {profile_id}"
+                    )));
+                }
+                Some(true) => {
+                    return Err(ApiError::conflict(format!(
+                        "{profile_id} is retired: pick another character (list_profiles)."
+                    )));
+                }
+                Some(false) => {}
             }
             ("agent", None, Some(profile_id))
         }

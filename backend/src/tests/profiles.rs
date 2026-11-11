@@ -14,7 +14,7 @@ use crate::tests::{call, human, test_pool, token};
 async fn profile_seed_has_the_33_characters() {
     let pool = test_pool().await;
     let rows: Vec<(String, String, String, String, String)> =
-        sqlx::query_as("SELECT id, avatar, persona, voice, playstyle FROM profile ORDER BY id")
+        sqlx::query_as("SELECT id, avatar, persona, voice, playstyle FROM profile WHERE id NOT LIKE 'test-%' ORDER BY id")
             .fetch_all(&pool)
             .await
             .unwrap();
@@ -80,7 +80,7 @@ async fn every_profile_has_character_details() {
     let rows: Vec<(String, Vec<String>, Vec<String>, i64)> = sqlx::query_as(
         "SELECT p.id, p.sample_lines, p.reference_quotes,
                 (SELECT count(*) FROM profile_relationship r WHERE r.profile_id = p.id)
-         FROM profile p ORDER BY p.id",
+         FROM profile p WHERE p.id NOT LIKE 'test-%' ORDER BY p.id",
     )
     .fetch_all(&pool)
     .await
@@ -178,6 +178,7 @@ async fn records_add_up() {
         .unwrap()
         .iter()
         .map(|p| p["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("test-")) // tests/admin.rs creates test-* characters
         .collect();
     assert_eq!(ids.len(), 33);
     for id in [

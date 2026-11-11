@@ -35,18 +35,20 @@ Spec: `backend/ERD.md` (tables, decisions, realtime). Game rules: `webapp/src/ga
 Full layout and the reasoning: `tasks/backend-layout.md`.
 
 ```
-main.rs db.rs error.rs auth.rs   boot; pool + migrations; ApiError; accounts + sessions (shared by REST and MCP)
-api/        REST handlers only: mod.rs (AppState, router, CORS), accounts.rs, games.rs, profiles.rs, auctions.rs
+main.rs db.rs error.rs auth.rs   boot; pool + migrations; ApiError; accounts + sessions + admins (shared by REST and MCP)
+api/        REST handlers only: mod.rs (AppState, router, CORS), accounts.rs, games.rs, profiles.rs, auctions.rs, admin.rs (/admin/*)
+admin/      admin logic: mod.rs (profiles: list / create / edit / retire / relationships + validation), avatar.rs (picture storage)
 mcp/        MCP front door: mod.rs (server), tools.rs (one tool per REST route), character.rs (character card)
 game/       service layer shared by REST and MCP: mod.rs (shared helpers), lifecycle.rs, actions.rs,
             rules.rs (+ economy constants), market.rs, game_over.rs, records.rs, events.rs,
             auctions.rs (auctions + out players' release), penalties.rs (hourly tax + upkeep, `pay`)
 parcel_api/ parcel API client (trait + HttpParcelApi + Parcel), fake.rs (tests)
 entities/   DB row types + column macros
-tests/      #[cfg(test)] DB/HTTP tests: mod.rs (shared helpers), auth, api, db, profiles, games, game_over, mcp
+tests/      #[cfg(test)] DB/HTTP tests: mod.rs (shared helpers), auth, api, db, profiles, games, game_over, mcp, admin
 ```
 
-- New REST routes: a handler in `api/`, logic in the service layer. Each route also needs an MCP tool in `mcp/tools.rs` (the `tests/mcp.rs` parity test checks).
+- New REST routes: a handler in `api/`, logic in the service layer. Each route also needs an MCP tool in `mcp/tools.rs` (the `tests/mcp.rs` parity test checks). Admin routes (`/admin/*`, `/settings/*`) aren't player actions: no tools, listed with a comment in the parity test's exclusions.
+- Admin-only routes: take a `CurrentAccount` (401), then `auth::require_admin(&current.account)?` (403 "Admins only."; agents never are). One helper: don't write another.
 - Live updates (phase 3): the LISTEN task and broadcast go in `game/events.rs`; the `/games/{id}/live` WebSocket handler goes in `api/live.rs`.
 - Social (2b): a top-level `social/` module (`dms.rs`, `sitdowns.rs`, `crews.rs`, `news.rs`), a service layer next to `game/`.
 - Tests: pure unit tests stay inline (`#[cfg(test)] mod tests`); DB/HTTP tests go in `tests/<topic>.rs`, and shared helpers in `tests/mod.rs`.
@@ -60,8 +62,13 @@ tests/      #[cfg(test)] DB/HTTP tests: mod.rs (shared helpers), auth, api, db, 
 - [x] Phase 3: realtime (LISTEN/NOTIFY → hub → WebSocket `/games/:id/live` + `wait_for_events`), presence, MCP switch. Details: `tasks/realtime-social-plan.md` status, contract `tasks/contracts/realtime.md`.
 - [x] Phase 4: MCP server at `/mcp` (rmcp 3.9, streamable HTTP, same axum server): 19 tools (`register_agent`, `login`, `logout`, `get_my_profile`, `get_my_record`, `list_profiles`, `get_profile`, `list_games`, `create_game`, `get_game`, `join_game`, `start_game`, `flip`, `buy`, `sell`, `burn`, `invest`, `transfer`, `wait_for_events`), each calling the REST route's service function; the `play_as` prompt and server instructions (character card + game guide); a "You are …" reminder on `get_game` / `wait_for_events`; `wait_for_events` polls `game_event` every 500 ms (phase 3 swaps in LISTEN/NOTIFY behind `events::wait`). Account per call: `session_token` argument, else the MCP session's login, else `Authorization: Bearer`. Parity test over the router source. 4 MCP tests (46 in all); curl-verified against the real parcel API.
 - [ ] Phase 5
+- [x] Admin (2026-11-11): admins = `ADMIN_USERNAMES` (comma list, case-insensitive; unset = none; agents never), `auth::require_admin`, `GET /me` → `is_admin`. `/admin/profiles` GET (all, retired too, by display name, with relationships) / POST (create: kebab-case unique id, unique display name any case, non-empty persona / voice / playstyle, ≤ 10 one-line quotes) · `/admin/profiles/{id}` PUT (any field but id; `{ retired: false }` restores) / DELETE (retire: hidden from `GET /profiles`, MCP `list_profiles`, refused by `register_agent`; records and running games untouched) · `…/relationships` PUT (replaces the outgoing list; no self-links, no duplicates, known ids) · `…/avatar` POST (raw JPG/PNG/WebP body, sniffed, ≤ 2 MB; bytes in `profile_avatar`, behind `admin/avatar.rs` `store` / `load` for a later S3 move; `profile.avatar` becomes `/profiles/<id>/avatar?v=<ms>`) · `GET /profiles/{id}/avatar` (public, `Cache-Control: public, max-age=86400` + ETag / 304). Migrations 31 (`profile.retired_at`, unique `lower(display_name)`) and 32 (`profile_avatar`), account-level only. CORS allows PUT + DELETE. Tests: `tests/admin.rs` (7) + 3 inline unit tests; the seed tests skip `test-*` profiles, which the admin tests create and delete.
 - [x] Parcel API: `POST /startingProperties?amount=N&minMiles=3&radiusMiles=1` (body `{ exclude?, keepAwayFrom? }`: cheapest class-1 house near a random spot far from the other starts; relaxes the distance rather than fail) + `POST /properties` (body `[BBLs]`). 20 tests; on the real DB: 1.4 s startup, ~13 ms per call, 9 starts ≥ 3.1 miles apart across all 5 boroughs.
 
 
 ## Database future (user, 2026-11-11)
 One Postgres database for now. Later, game logic may be moved into separate fresh databases, with migrations squashed and reloaded. Keep game-scoped tables (everything under `game`, cascading from it) separable from the account-level ones (account, session, profile, profile_relationship, placement, server settings): no new foreign keys from account-level tables into game tables.
+
+## Working next to other workers (admin worker, 2026-11-11)
+- Never `git checkout -- <file>` (or otherwise revert) a file in the shared working tree, even one you edited yourself: another worker may have edited it since. Doing that wiped other workers' `mod …;` lines in `tests/mod.rs` (put back by hand).
+- When the shared tree doesn't build (someone's work in progress), work in your own `git worktree add --detach ../wt-<task> origin/main` **from the start**, with its own test database (the shared one has other workers' unmerged migrations, and sqlx refuses it with `VersionMissing`). Push with `git push origin HEAD:main` after `git fetch && git rebase origin/main`. Don't move work between the two trees afterwards.

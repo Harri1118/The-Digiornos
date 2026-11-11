@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod admin;
 pub mod auctions;
 pub mod games;
 pub mod live;
@@ -13,7 +14,7 @@ use axum::{
     extract::FromRef,
     http::{HeaderValue, Method, header},
     middleware,
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use sqlx::PgPool;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -49,6 +50,7 @@ pub fn router(state: AppState) -> Router {
         .route("/me/record", get(profiles::my_record))
         .route("/profiles", get(profiles::list))
         .route("/profiles/{id}", get(profiles::get))
+        .route("/profiles/{id}/avatar", get(profiles::avatar))
         .route("/games", post(games::create).get(games::list))
         .route("/games/{id}", get(games::snapshot))
         .route("/games/{id}/join", post(games::join))
@@ -56,6 +58,17 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{id}/flip", post(games::flip))
         // the game's events over a WebSocket (api/live.rs)
         .route("/games/{id}/live", get(live::live))
+        // the admin page (api/admin.rs): editing characters directly
+        .route("/admin/profiles", get(admin::list).post(admin::create))
+        .route(
+            "/admin/profiles/{id}",
+            put(admin::edit).delete(admin::retire),
+        )
+        .route(
+            "/admin/profiles/{id}/relationships",
+            put(admin::relationships),
+        )
+        .route("/admin/profiles/{id}/avatar", post(admin::upload_avatar))
         .route(
             "/settings/mcp",
             get(settings::get_mcp).put(settings::put_mcp),
@@ -165,6 +178,12 @@ pub fn cors(origins: Option<&str>) -> CorsLayer {
     };
     CorsLayer::new()
         .allow_origin(allow_origin)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
 }
