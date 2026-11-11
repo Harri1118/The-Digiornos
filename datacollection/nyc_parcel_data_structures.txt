@@ -1,0 +1,320 @@
+NYC PARCEL DATA STRUCTURES - one address, matched across both sources
+==============================================================================
+Example property : 41-29 38 STREET, Queens, NY 11101 (Sunnyside)
+Join key (BBL)   : 4002150015  = borough 4 (Queens) + block 00215 + lot 0015
+Generated        : 2026-11-10, from live data (read in memory).
+Owner names are redacted below (private individual); the fields exist in both sources.
+
+SOURCES COMPARED (exact links)
+------------------------------------------------------------------------------
+1) Parcels - ZIP file: MapPLUTO 26v2 shapefile (NYC Department of City Planning)
+   https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/mappluto/nyc_mappluto_26v2_shp.zip
+2) Financial - NOT a ZIP: FY2027 property assessment roll, NYC Open Data dataset 8y4t-faws
+   ("Property Valuation and Assessment Data Tax Classes 1,2,3,4", NYC Department of Finance)
+   https://data.cityofnewyork.us/resource/8y4t-faws.csv?$select=parid,easement,housenum_lo,housenum_hi,street_name,zip_code,curmkttot,curmktland,curacttot,curactland,curtxbtot&$where=year='2027'%20AND%20period=3&$limit=3000000
+
+HOW THE TWO RECORDS LINE UP
+------------------------------------------------------------------------------
+  concept                      MapPLUTO field       MapPLUTO value           roll field                 roll value       same?
+  parcel id (BBL)              BBL                  4002150015               parid                      4002150015       yes
+  full address                 Address              41-29 38 STREET          housenum_lo + street_name  41-29 38 STREET  yes
+  ZIP code                     ZipCode              11101                    zip_code                   11101            yes
+  assessed value, total        AssessTot            70800                    curacttot                  70800            yes
+  assessed value, land         AssessLand           20580                    curactland                 20580            yes
+  market value, total (price)  -                    -                        curmkttot                  1180000          -
+  market value, land           -                    -                        curmktland                 343000           -
+  year built                   YearBuilt            1910                     yrbuilt                    1910             yes
+  building class               BldgClass            B2                       bldg_class                 B2               yes
+  total units                  UnitsTotal           2                        units                      2                yes
+  floors / stories             NumFloors            2                        bld_story                  2.00             yes
+  lot frontage (ft)            LotFront             25                       lot_frt                    25.00            yes
+  lot depth (ft)               LotDepth             100                      lot_dep                    100.00           yes
+  lot area (sq ft)             LotArea              2500                     land_area                  2500             yes
+  building area (sq ft)        BldgArea             1376                     gross_sqft                 1376             yes
+  owner name                   OwnerName            <redacted>               owner                      <redacted>       yes
+  latitude / longitude         Latitude, Longitude  40.7466363, -73.9262542  -                          -                -
+  parcel shape                 .shp polygon         5 points                 -                          -                -
+  ('-' = the source has no such field. Price lives only in the roll; coordinates and shape only in MapPLUTO.)
+
+1) MapPLUTO ZIP - DATA STRUCTURE
+------------------------------------------------------------------------------
+Files in the ZIP: MapPLUTO.shp (shapes), .shx (index), .dbf (attributes), .prj (projection),
+  .cpg (text encoding: UTF-8), .sbn/.sbx (Esri spatial index), .shp.xml (metadata), 2 PDFs (docs).
+A parcel = record #329912 in .shp (shape) + row #329912 in .dbf (attributes), linked by position;
+  .shx entry #329912 gives the shape's byte offset (53,041,488) and length (128 bytes).
+
+1a) GEOMETRY (.shp record, binary little-endian after an 8-byte big-endian record header)
+  record_number     int32 (big-endian)                      329912
+  content_length    int32 (big-endian, 16-bit words)        64
+  shape_type        int32                                   5 (Polygon)
+  bbox              4 x float64 (xmin, ymin, xmax, ymax)    [1004632.255, 211285.909, 1004736.649, 211326.076]
+  num_parts         int32 (rings)                           1
+  num_points        int32                                   5
+  parts             1 x int32 (ring start index)            [0]
+  points            5 x (float64 x, float64 y)              see below
+  coordinate system .prj (WKT text)                         NAD_1983_StatePlane_New_York_Long_Island_FIPS_3104_Feet (units: US feet)
+  points (x, y):
+    (1004736.6493, 211310.6214)
+    (1004732.8688, 211285.9092)
+    (1004632.2548, 211301.3635)
+    (1004636.0353, 211326.0761)
+    (1004736.6493, 211310.6214)
+
+1b) ATTRIBUTES (.dbf, dBase III, 101 fields, fixed-width text, 1241 bytes per row incl. 1 delete-flag byte)
+  dbf types: C = text (space padded), N = whole number, F = decimal in scientific notation (e.g. BBL '4.00215001500e+09')
+  field       dbf type   width  dec  JSON type value
+  Borough     C              2    0  string    QN
+  Block       N             10    0  number    215
+  Lot         N              5    0  number    15
+  CD          N              5    0  number    402
+  BCT2020     C              7    0  string    4017901
+  BCTCB2020   C             11    0  string    40179011001
+  CT2010      C              7    0  string    179
+  CB2010      C              5    0  string    1001
+  SchoolDist  C              3    0  string    30
+  Council     N              5    0  number    26
+  ZipCode     N             10    0  number    11101
+  FireComp    C              4    0  string    L128
+  PolicePrct  N              5    0  number    108
+  HealthCent  N              5    0  number    41
+  HealthArea  N              5    0  number    800
+  Sanitboro   C              2    0  string    4
+  SanitDistr  C              2    0  string    02
+  SanitSub    C              2    0  string    2E
+  Address     C             39    0  string    41-29 38 STREET
+  ZoneDist1   C             12    0  string    M1-4
+  ZoneDist2   C             12    0  null      null
+  ZoneDist3   C             12    0  null      null
+  ZoneDist4   C             12    0  null      null
+  Overlay1    C              4    0  null      null
+  Overlay2    C              4    0  null      null
+  SPDist1     C             12    0  null      null
+  SPDist2     C             12    0  null      null
+  SPDist3     C             12    0  null      null
+  LtdHeight   C              5    0  null      null
+  SplitZone   C              1    0  string    N
+  BldgClass   C              2    0  string    B2
+  LandUse     C              2    0  string    01
+  Easements   N              5    0  number    0
+  OwnerType   C              1    0  null      null
+  OwnerName   C             85    0  string    <redacted: private owner name>
+  LotArea     N             10    0  number    2500
+  BldgArea    N             10    0  number    1376
+  ComArea     N             10    0  number    0
+  ResArea     N             10    0  number    1376
+  OfficeArea  N             10    0  number    0
+  RetailArea  N             10    0  number    0
+  GarageArea  N             10    0  number    0
+  StrgeArea   N             10    0  number    0
+  FactryArea  N             10    0  number    0
+  OtherArea   N             10    0  number    0
+  AreaSource  C              1    0  string    2
+  NumBldgs    N             10    0  number    1
+  NumFloors   F             19   11  number    2
+  UnitsRes    N             10    0  number    2
+  UnitsTotal  N             10    0  number    2
+  LotFront    F             19   11  number    25
+  LotDepth    F             19   11  number    100
+  BldgFront   F             19   11  number    20
+  BldgDepth   F             19   11  number    28
+  Ext         C              2    0  string    G
+  ProxCode    C              1    0  string    2
+  IrrLotCode  C              1    0  string    N
+  LotType     C              1    0  string    5
+  BsmtCode    C              1    0  string    1
+  AssessLand  F             19   11  number    20580
+  AssessTot   F             19   11  number    70800
+  ExemptTot   F             19   11  number    0
+  YearBuilt   N              5    0  number    1910
+  YearAlter1  N              5    0  number    0
+  YearAlter2  N              5    0  number    0
+  HistDist    C             66    0  null      null
+  Landmark    C            150    0  null      null
+  BuiltFAR    F             19   11  number    0.55
+  ResidFAR    F             19   11  number    0
+  CommFAR     F             19   11  number    2
+  FacilFAR    F             19   11  number    6.5
+  BoroCode    N             10    0  number    4
+  BBL         F             19   11  number    4002150015
+  CondoNo     N             10    0  number    0
+  Tract2010   C              7    0  string    0179
+  XCoord      N             10    0  number    1004684
+  YCoord      N             10    0  number    211305
+  ZoneMap     C              3    0  string    9b
+  ZMCode      C              1    0  null      null
+  Sanborn     C              8    0  string    401 059
+  TaxMap      C              5    0  string    40202
+  EDesigNum   C              5    0  null      null
+  APPBBL      F             19   11  number    0
+  APPDate     C             10    0  null      null
+  PLUTOMapID  C              1    0  string    1
+  FIRM07_FLA  C              1    0  null      null
+  PFIRM15_FL  C              1    0  null      null
+  Version     C              6    0  string    26v2
+  DCPEdited   C              3    0  null      null
+  Latitude    F             19   11  number    40.7466363
+  Longitude   F             19   11  number    -73.9262542
+  Notes       C             20    0  null      null
+  MIHOption1  C              1    0  null      null
+  MIHOption2  C              1    0  null      null
+  MIHOption3  C              1    0  null      null
+  MIHOption4  C              1    0  null      null
+  TrnstZone   C             50    0  string    Manhattan Core and Long Island City Parking Areas
+  AffResFAR   F             19   11  number    0
+  ManuFAR     F             19   11  number    2
+  Shape_Leng  F             19   11  number    0
+  Shape_Area  F             19   11  number    2544.8371233
+
+2) FINANCIAL ROLL (Open Data, CSV / JSON) - DATA STRUCTURE
+------------------------------------------------------------------------------
+One row per parcel (parid = BBL; 11 characters when the lot has an easement letter) per roll year
+per extract. This parcel has two FY2027 rows: period 1 (extracted 2026-01-08, final-roll fields still 0)
+and period 3 (extracted 2026-05-15, final values filled in). The period 3 row is shown.
+Value fields combine a STAGE prefix with a MEASURE suffix:
+  prefixes : py = prior year, ten = tentative, cbn = change by notice, fin = final, cur = current
+  suffixes : mktland / mkttot = MARKET value (land / total)   <- use curmkttot as the property's price
+             actland / acttot = actual ASSESSED value   actextot = exempt amount
+             trnland / trntot / trnextot = transitional assessed value   txbtot / txbextot = taxable value
+             taxclass = tax class   taxflag = status flag
+Every value arrives as text in CSV/JSON; 'type' is the dataset's declared type. Absent values = null.
+  field                   type            value
+  parid                   text            4002150015
+  boro                    number          4
+  block                   number          215
+  lot                     number          15
+  easement                text            null
+  subident_reuc           text            null
+  rectype                 number          1
+  year                    text            2027
+  ident                   text            null
+  subident                text            null
+  roll_section            text            null
+  secvol                  number          202
+  pymktland               number          343000
+  pymkttot                number          1199000
+  pyactland               number          20580
+  pyacttot                number          71940
+  pyactextot              number          0
+  pytrnland               number          7944
+  pytrntot                number          27769
+  pytrnextot              number          0
+  pytxbtot                number          27769
+  pytxbextot              number          0
+  pytaxclass              text            1
+  tenmktland              number          343000
+  tenmkttot               number          1180000
+  tenactland              number          20580
+  tenacttot               number          70800
+  tenactextot             number          0
+  tentrnland              number          8248
+  tentrntot               number          28374
+  tentrnextot             number          0
+  tentxbtot               number          28374
+  tentxbextot             number          0
+  tentaxclass             text            1
+  cbnmktland              number          343000
+  cbnmkttot               number          1180000
+  cbnactland              number          20580
+  cbnacttot               number          70800
+  cbnactextot             number          0
+  cbntrnland              number          8248
+  cbntrntot               number          28374
+  cbntrnextot             number          0
+  cbntxbtot               number          28374
+  cbntxbextot             number          0
+  cbntaxclass             text            1
+  finmktland              number          343000
+  finmkttot               number          1180000
+  finactland              number          20580
+  finacttot               number          70800
+  finactextot             number          0
+  fintrnland              number          8248
+  fintrntot               number          28374
+  fintrnextot             number          0
+  fintxbtot               number          28374
+  fintxbextot             number          0
+  fintaxclass             text            1
+  curmktland              number          343000
+  curmkttot               number          1180000
+  curactland              number          20580
+  curacttot               number          70800
+  curactextot             number          0
+  curtrnland              number          8248
+  curtrntot               number          28374
+  curtrnextot             number          0
+  curtxbtot               number          28374
+  curtxbextot             number          0
+  curtaxclass             text            1
+  period                  number          3
+  newdrop                 number          0
+  noav                    text            0
+  valref                  text            null
+  bldg_class              text            B2
+  owner                   text            <redacted: private owner name>
+  zoning                  text            M1-4
+  housenum_lo             text            41-29
+  housenum_hi             text            41-29
+  street_name             text            38 STREET
+  zip_code                text            11101
+  gepsupport_rc           text            00
+  stcode                  number          40909001010
+  lot_frt                 number          25.00
+  lot_dep                 number          100.00
+  lot_irreg               text            R
+  bld_frt                 number          20.00
+  bld_dep                 number          28.00
+  bld_ext                 text            G
+  bld_story               number          2.00
+  corner                  text            null
+  land_area               number          2500
+  num_bldgs               number          1
+  yrbuilt                 number          1910
+  yrbuilt_range           number          0
+  yrbuilt_flag            text            null
+  yralt1                  number          0
+  yralt1_range            number          0
+  yralt2                  number          0
+  yralt2_range            number          0
+  coop_apts               number          2
+  units                   number          2
+  reuc_ref                text            null
+  aptno                   text            null
+  coop_num                number          0
+  cpb_boro                number          4
+  cpb_dist                number          2
+  appt_date               calendar_date   null
+  appt_boro               number          null
+  appt_block              number          null
+  appt_lot                number          null
+  appt_ease               text            null
+  condo_number            number          null
+  condo_sfx1              text            null
+  condo_sfx2              number          null
+  condo_sfx3              text            null
+  uaf_land                number          0.0000000
+  uaf_bldg                number          0.0000000
+  protest_1               text            null
+  protest_2               text            null
+  protest_old             text            null
+  attorney_group1         number          null
+  attorney_group2         text            null
+  attorney_group_old      number          null
+  gross_sqft              number          1376
+  hotel_area_gross        number          0
+  office_area_gross       number          0
+  residential_area_gross  number          0
+  retail_area_gross       number          0
+  loft_area_gross         number          0
+  factory_area_gross      number          0
+  warehouse_area_gross    number          0
+  storage_area_gross      number          0
+  garage_area             number          0
+  other_area_gross        number          0
+  reuc_description        text            null
+  extracrdt               calendar_date   2026-05-15T00:00:00.000
+  pytaxflag               text            T
+  tentaxflag              text            T
+  cbntaxflag              text            T
+  fintaxflag              text            T
+  curtaxflag              text            T
+

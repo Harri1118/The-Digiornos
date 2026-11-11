@@ -126,6 +126,10 @@ export function App() {
 
   // Scoreboard is a full-screen modal (covers everything), opened from the header.
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
+  // "Flip" (leave the game) asks for confirmation first. Confirming just closes it for now.
+  const [flipConfirmOpen, setFlipConfirmOpen] = useState(false);
+  // "Clear" in the news feed hides every event up to this id (lives here so it survives collapsing the sidebar).
+  const [newsClearedThrough, setNewsClearedThrough] = useState(0);
 
   // All floating windows share one stacking order. zIndex uses each window's rank (not the raw
   // counter) so floating windows always stay below modals.
@@ -206,12 +210,27 @@ function categoryLabel(a: SampleAddress) {
       <Modal isOpen={scoreboardOpen} onClose={() => setScoreboardOpen(false)} className="modal-content-fullscreen">
         <Scoreboard players={[player, ...otherPlayers]} me={player.name} />
       </Modal>
+      <Modal isOpen={flipConfirmOpen} onClose={() => setFlipConfirmOpen(false)} className="modal-content-confirm">
+        <div className="confirm">
+          <h2 className="confirm-title">Are you sure you want to rat out?</h2>
+          <p className="confirm-text">Flipping takes you out of the game.</p>
+          <div className="confirm-actions">
+            {/* Cancel gets focus so an accidental Enter doesn't flip */}
+            <button type="button" className="confirm-btn" onClick={() => setFlipConfirmOpen(false)} autoFocus>
+              Cancel
+            </button>
+            <button type="button" className="confirm-btn confirm-btn-danger" onClick={() => setFlipConfirmOpen(false)}>
+              <LogOut size={15} aria-hidden="true" /> Flip
+            </button>
+          </div>
+        </div>
+      </Modal>
       <header className="site-header">
         <div>
           <h1 className="site-title">The DiGiornos</h1>
           <p className="site-tagline">Browse properties up for auction on the map</p>
         </div>
-        {/* Game controls (UI only for now: the status is static and Leave game isn't wired up yet) */}
+        {/* Game controls (UI only for now: the status is static and Flip only asks for confirmation) */}
         <div className="site-actions">
           <span className="site-status" role="status">
             <span className="site-status-dot" aria-hidden="true" /> In progress
@@ -220,8 +239,8 @@ function categoryLabel(a: SampleAddress) {
           <button type="button" className="site-btn" onClick={() => setScoreboardOpen(true)} aria-haspopup="dialog">
             <Trophy size={15} aria-hidden="true" /> Scoreboard
           </button>
-          <button type="button" className="site-btn site-btn-leave">
-            <LogOut size={15} aria-hidden="true" /> Leave game
+          <button type="button" className="site-btn site-btn-leave" onClick={() => setFlipConfirmOpen(true)} aria-haspopup="dialog">
+            <LogOut size={15} aria-hidden="true" /> Flip
           </button>
         </div>
       </header>
@@ -237,7 +256,7 @@ function categoryLabel(a: SampleAddress) {
           </button>
           {leftOpen && 
             <div className="sidebar-content">
-              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown}/>
+              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} newsClearedThrough={newsClearedThrough} onClearNews={setNewsClearedThrough}/>
             </div>}
         </aside>
         <div className="map-wrapper">

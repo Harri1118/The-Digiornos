@@ -2,15 +2,20 @@ import { loadOtherPlayers, type Player } from "@/entities/player/player";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Building2, CalendarPlus, ChevronRight, MapPin, MessageCircle, MoreHorizontal, UserPlus, Users, UserX, Wallet } from "lucide-react";
 import { sampleAddresses, selectTen } from "@/data/sampleAddresses";
-import type { Property } from "@/entities/property/property";
+import { HEALTH, type Property } from "@/entities/property/property";
 import Modal from "./ui/modal";
 import PortfolioOverview from "./portfolioOverview";
+import NewsFeed, { NewsLog } from "./newsFeed";
+import { SAMPLE_NEWS } from "@/data/sampleNews";
 import type { SitdownRequest } from "./ui/invite";
 
 type LeftSidePanelProps = {
     player: Player;
     onOpenChat: (playerName: string) => void;
     onCallSitdown: (sitdown: SitdownRequest) => void;
+    // News events with id <= this were cleared from the feed (still in the full log).
+    newsClearedThrough: number;
+    onClearNews: (throughId: number) => void;
 };
 
 const formatUSD = (n: number) =>
@@ -27,7 +32,7 @@ const opponents = otherPlayers.filter((p) => !FRIEND_NAMES.has(p.name));
 
 const initialsOf = (name: string) => name.split(" ").map((w) => w[0]).join("").slice(0, 2);
 
-export default function LeftSidePanel({ player, onOpenChat, onCallSitdown }: LeftSidePanelProps){
+export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsClearedThrough, onClearNews }: LeftSidePanelProps){
     //const [myLocations, setLocations] = useState(0);
     const [properties, setProperties] = useState([]);
 
@@ -35,6 +40,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown }: Lef
     const portfolioWorth = player.properties.reduce((sum, p) => sum + p.worth, 0);
 
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+    const [newsLogOpen, setNewsLogOpen] = useState(false);
 
     return (
         <div className="panel">
@@ -94,6 +100,18 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown }: Lef
             <CollapsibleSection title="Opponents">
                 <OtherPlayerList players={opponents} variant="opponent" emptyText="No opponents." onOpenChat={onOpenChat} />
             </CollapsibleSection>
+
+            <CollapsibleSection title="Recent news" defaultOpen>
+                <NewsFeed
+                    items={SAMPLE_NEWS}
+                    clearedThrough={newsClearedThrough}
+                    onClear={onClearNews}
+                    onViewAll={() => setNewsLogOpen(true)}
+                />
+            </CollapsibleSection>
+            <Modal isOpen={newsLogOpen} onClose={() => setNewsLogOpen(false)} className="modal-content-fullscreen">
+                <NewsLog items={SAMPLE_NEWS} />
+            </Modal>
 
             <button type="button" className="sitdown-btn" onClick={() => onCallSitdown({ id: "all", title: "Call a sitdown", players: otherPlayers })}>
                 <CalendarPlus size={15} aria-hidden="true" /> Call a sitdown
@@ -221,6 +239,14 @@ function OtherPlayerItem({ player, variant, onOpenChat }: { player: Player; vari
     );
 }
 
+// Outline colour + label per property health. Mapped from the enum (not built from its string
+// value) so the misspelt HEALTH.DISREPAIR value "Disrepear" never reaches the UI.
+const HEALTH_STYLE: Record<HEALTH, { className: string; label: string }> = {
+    [HEALTH.INTACT]: { className: "is-intact", label: "Intact" },
+    [HEALTH.ENHANCED]: { className: "is-enhanced", label: "Enhanced" },
+    [HEALTH.DISREPAIR]: { className: "is-disrepair", label: "Disrepair" },
+};
+
 function PropertyList({ properties, emptyText }: { properties: Property[]; emptyText: string }) {
     if (properties.length === 0) {
         return (
@@ -231,16 +257,26 @@ function PropertyList({ properties, emptyText }: { properties: Property[]; empty
     }
     return (
         <ul className="player-properties">
-            {properties.map((item) => (
-                <li key={item.id}>
-                    <button type="button" className="player-property" title={item.address}>
-                        <MapPin size={16} className="player-property-icon" aria-hidden="true" />
-                        <span className="player-property-address">{item.address}</span>
-                        <span className="player-property-worth">{formatUSD(item.worth)}</span>
-                        <ChevronRight size={14} className="player-property-chevron" aria-hidden="true" />
-                    </button>
-                </li>
-            ))}
+            {properties.map((item) => {
+                const health = HEALTH_STYLE[item.status_health];
+                return (
+                    <li key={item.id}>
+                        <button
+                            type="button"
+                            className={`player-property ${health.className}`}
+                            title={`${item.address} (${health.label})`}
+                        >
+                            <MapPin size={16} className="player-property-icon" aria-hidden="true" />
+                            <span className="player-property-address">{item.address}</span>
+                            <span className="player-property-meta">
+                                <span className="player-property-worth">{formatUSD(item.worth)}</span>
+                                <span className="player-property-health">{health.label}</span>
+                            </span>
+                            <ChevronRight size={14} className="player-property-chevron" aria-hidden="true" />
+                        </button>
+                    </li>
+                );
+            })}
         </ul>
     );
 }

@@ -25,6 +25,23 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 .cache
 *.tsbuildinfo
 
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# local databases (SQLite files and their journals) - rebuilt from source data, never committed
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# datacollection: downloaded source files (MapPLUTO ZIP, roll CSV) and built databases
+/datacollection/data/
+/datacollection/db/
+
 # local notes / scratch (architecture notes, investigation logs, plans)
 ref/
 

@@ -53,6 +53,8 @@
   --series-5: #d55181;
   --series-6: #008300;
 
+  --news-sitdown: #a78bfa;
+
   --chat-user-bg: #2563eb;
   --chat-user-bg-hover: #1d4ed8;
 }
@@ -255,9 +257,11 @@ body {
    Sidebars: shell, collapse toggle and scroll area
    ========================================================================== */
 
+/* A sidebar is a row: the content plus a full-height toggle rail on the edge facing the map.
+   The whole rail is the button (arrow centred), so clicking anywhere on it expands / collapses. */
 .sidebar {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   background: var(--bg-sidebar);
   color: var(--text);
   font-family: system-ui, -apple-system, sans-serif;
@@ -265,8 +269,9 @@ body {
   transition: width 0.2s ease;
 }
 
+/* 300px of content + the 16px rail */
 .sidebar.open {
-  width: 300px;
+  width: 316px;
 }
 
 .sidebar.closed {
@@ -283,33 +288,44 @@ body {
 
 .sidebar-toggle {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 16px;
+  padding: 0;
   border: none;
-  color: var(--text);
+  color: var(--text-muted);
   background: transparent;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
+/* Collapsed: the rail is the whole 40px strip */
+.sidebar.closed .sidebar-toggle {
+  width: 100%;
+  color: var(--text);
+}
+
+/* Left sidebar: rail on its right edge (next to the map); the right sidebar's rail is already first, on its left edge */
 .sidebar-left .sidebar-toggle {
-  align-self: flex-end;
-}
-
-.sidebar-right .sidebar-toggle {
-  align-self: flex-start;
+  order: 1;
 }
 
 .sidebar-toggle:hover {
+  color: var(--text-strong);
   background: var(--bg-surface-hover);
+}
+
+.sidebar-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .sidebar-content {
   flex: 1;
-  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
-  padding: 0 16px 16px;
+  padding: 16px;
 }
 
 /* ==========================================================================
@@ -648,6 +664,49 @@ body {
   color: var(--nearby-text);
 }
 
+/* Worth with the health label under it */
+.player-property-meta {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.player-property-health {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Health highlight: outline (+ soft inner glow) and label colour per status; kept on hover.
+   Intact = green, Enhanced = gold, Disrepair = red */
+.player-property.is-intact {
+  border-color: var(--nearby-border);
+}
+
+.player-property.is-intact .player-property-health {
+  color: var(--nearby-text);
+}
+
+.player-property.is-enhanced {
+  border-color: var(--auction-border);
+  box-shadow: 0 0 0 1px var(--auction-bg) inset;
+}
+
+.player-property.is-enhanced .player-property-health {
+  color: var(--auction-text);
+}
+
+.player-property.is-disrepair {
+  border-color: var(--transfer-border);
+  box-shadow: 0 0 0 1px var(--transfer-bg-hover) inset;
+}
+
+.player-property.is-disrepair .player-property-health {
+  color: var(--transfer-text);
+}
+
 .player-property-chevron {
   flex-shrink: 0;
   color: var(--text-muted);
@@ -879,6 +938,149 @@ body {
 .sitdown-btn-crew:hover {
   background: var(--sell-bg-hover);
 }
+
+/* ==========================================================================
+   Left panel: recent news (read-only, chat-style feed, colour coded by event kind)
+   ========================================================================== */
+
+/* Fixed-height log that scrolls; starts at the newest item (bottom) */
+.news-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  padding: 8px;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.news-feed:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Each item: a coloured stripe on the left + a matching kind label (so colour isn't the only cue) */
+.news-item {
+  padding: 8px 10px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--news-colour, var(--border-strong));
+  border-radius: 6px;
+}
+
+.news-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.news-item-kind {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--news-colour, var(--text-muted));
+}
+
+.news-item-time {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.news-item-text {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+/* Under the feed: "View all news (N)" (opens the full log) and "Clear" (empties the feed only) */
+.news-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.news-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.news-action:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+.news-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.news-action:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.news-feed-empty {
+  margin: 0;
+  padding: 16px 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Full log (full-screen modal body): a readable centred column on the blurred page */
+.news-log {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.news-log-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.news-log-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.news-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.news-auction { --news-colour: var(--auction-text); }
+.news-sale { --news-colour: var(--nearby-text); }
+.news-burn { --news-colour: var(--transfer-text); }
+.news-transfer { --news-colour: var(--sell-text); }
+.news-sitdown { --news-colour: var(--news-sitdown); }
 
 /* ==========================================================================
    Right panel: selected property (card, nearby notice, details, actions)
@@ -1172,6 +1374,74 @@ body {
 
 @keyframes modal-pop {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+
+/* Small confirmation dialog ("Are you sure you want to rat out?") */
+.modal-content-confirm {
+  width: min(400px, 100%);
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 24px; /* clear of the close button */
+}
+
+.confirm-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.confirm-text {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px -24px 0 0;
+}
+
+.confirm-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.confirm-btn:hover {
+  background: var(--bg-surface-hover);
+}
+
+.confirm-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.confirm-btn-danger {
+  color: #ffffff;
+  background: var(--burn-bg);
+  border-color: var(--burn-bg);
+}
+
+.confirm-btn-danger:hover {
+  background: var(--burn-bg-hover);
 }
 
 /* Full-screen variant (scoreboard): no box of its own, so the content sits directly on the

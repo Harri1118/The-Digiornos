@@ -7,9 +7,16 @@ export enum PLAYER_STATUS{
     WON = "Won",
     DEFEATED = "Defeated"
 }
+
+export enum ROLE{
+    CAPO = "Capo",
+    CONSIGLIERE = "Consigliere",
+    MADE = "Made Man",
+}
 export type Player = {
     name: string,
     balance: number,
+    role: ROLE,
     status: PLAYER_STATUS,
     properties: Property[],
 }
@@ -18,6 +25,7 @@ export function defaultPlayer(): Player{
     let p: Player = {
       name: "Antonio Alto",
       balance: 100000,
+      role: ROLE.CAPO,
       status: PLAYER_STATUS.ACTIVE,
       properties: selectTen(sampleAddresses)
     }
@@ -42,6 +50,7 @@ export function loadOtherPlayers(): Player[]{
     return OTHER_PLAYER_NAMES.map((name, i) => ({
         name,
         balance: 100000,
+        role: ROLE.MADE,
         status: PLAYER_STATUS.ACTIVE,
         properties: unowned.slice(i, i + 1),
     }));
