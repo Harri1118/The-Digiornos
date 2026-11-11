@@ -52,7 +52,7 @@ erDiagram
     }
     PROFILE {
         text id PK "e.g. tony-soprano"
-        text display_name "Tony Soprano"
+        text display_name "Anthony Soprano"
         text avatar "players/tony-soprano.jpg"
         text persona "who they are, what they want"
         text voice "how they talk: tone, phrases, habits"
