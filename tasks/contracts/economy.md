@@ -50,9 +50,10 @@ Reads (`GET`) skip the three game-state 409s (an ended game can still be read un
 {
   "id": "uuid",
   "bbl": 3012340056,
+  "address": "12 ELM STREET",       // looked up once at the start
   "seller_player_id": "uuid",
   "visibility": "public",            // "public" | "private"
-  "status": "live",                  // "live" | "sold" | "no_bids"
+  "status": "live",                  // "live" | "sold" | "no_bids" | "cancelled" (the seller went out)
   "opening_price": 9780,
   "started_at": "2026-11-11T20:00:00Z",
   "ends_at": "2026-11-11T20:01:00Z",
@@ -154,6 +155,15 @@ No body. MCP: **`pass_auction`**. It may close the auction (the response then sh
 #### `GET /games/{id}/auctions/{aid}` → `200 Auction`
 Members-only fields are hidden from non-members (`sealed: true`). Works for closed auctions too, until teardown. MCP: **`get_auction`**.
 
+### 1b. When a player goes out (Flip, or over 10 minutes in debt)
+In the same transaction that sets `out_reason` (with its existing `out` news and `player` event):
+- **Their properties go back on the market** as unowned listings (`owner_player_id = null`, `listed_at = now`), **upgrades intact** (worth, vested, apy, health, burns unchanged). The market loop treats them like any other listing (they can be bought, or dropped at a refresh). Foreclosed ones stay foreclosed.
+- **Their live auctions are cancelled** (`status = "cancelled"`, no money moves); the property is released with the rest.
+- **Their bids in other live auctions are void** (kept with `voided_at`, never shown, never counted). The high bid falls back to the next valid bid (or none). The auction keeps running to its end.
+- So an out player's net worth in the standings is their cash only.
+- News (`market`): `<name>'s property went back on the market.` / `<name>'s <n> properties went back on the market.` (none if they owned nothing).
+- Events: `auction` `{ action: "cancelled", … }`, `auction` `{ action: "bids_voided", … }` and `property` `{ market: { added: [bbl], removed: [] }, released_by }` (table in §4).
+
 #### Settlement texts
 - Sold: news (`sale`): `<winner> won <address> at auction for <usd>.` (webapp text)
 - No bids: news (`auction`): `The auction for <address> closed with no bids.`
@@ -249,6 +259,9 @@ The envelope and the audience semantics are in `tasks/contracts/realtime.md`. "M
 | `bid` | `{ auction_id, bbl, player_id, amount, at }` | public: NULL · private: members | each bid |
 | `auction` | `{ action: "passed", auction_id, bbl, player_id }` | public: NULL · private: members | each pass |
 | `auction` | `{ action: "closed", auction_id, bbl, seller_player_id, status: "sold" \| "no_bids", winner_player_id, final_amount }` | NULL | settlement (timer, all passed, game end) |
+| `auction` | `{ action: "cancelled", auction_id, bbl, seller_player_id, reason: "seller_out" }` | NULL | the seller went out (§1b) |
+| `auction` | `{ action: "bids_voided", auction_id, bbl, player_id, high_bid: { player_id, amount, at } \| null }` | public: NULL · private: members | a bidder went out (§1b) |
+| `property` | `{ market: { added: [bbl], removed: [] }, released_by: player_id }` | NULL | an out player's properties went back on the market (§1b) |
 | `property` | `{ bbl, owner_player_id, on_auction }` | NULL | start (`on_auction: true`) and settlement |
 | `player` | `{ player_ids: [seller, winner] }` | NULL | settlement (balances changed) |
 | `penalty` | `{ hour, total, charges: [{ player_id, tax, upkeep, balance, in_debt_since }] }` | NULL (balances are already public in the snapshot) | each hourly charge |
@@ -297,11 +310,14 @@ Results are the same JSON as REST. Errors carry the same message text. The MCP g
 
 ---
 
-## 7. Migrations (numbers 20–21 of the economy's 20–24)
+## 7. Migrations (numbers 20–22 of the economy's 20–24)
 - **20 `economy`**: `game.penalty_hours_charged int NOT NULL DEFAULT 0`; `ledger_entry.game_hour int` + the partial unique index; ledger reason CHECK + `tax`, `upkeep`; `news_item.kind` CHECK + `tax`, `debt`; `game_event.type` CHECK + `penalty`; `auction_pass (auction_id, player_id, at, PK (auction_id, player_id))`; `auction.started_at timestamptz NOT NULL DEFAULT now()`; a partial unique index `auction (game_id, bbl) WHERE status = 'live'`.
 - **21 `unique_character`**: in existing games, a later duplicate `(game_id, character)` gets `character = NULL` (it shows the account's username), so the index builds on a live DB. Then the partial unique index.
 
-**Coordination (shared CHECK lists):** `news_item_kind_check`, `game_event_type_check` and `ledger_entry_reason_check` are redefined with DROP + ADD. Any later migration that redefines them (Social 25–29) **must keep** `tax`, `debt` (news), `penalty` (events), `tax`, `upkeep` (ledger). Mine will include whatever Realtime's 18–19 added.
+- **22 `out_players`**: `auction.status` CHECK + `cancelled`; `bid.voided_at timestamptz`; and `game_event.type` CHECK rebuilt with realtime's `presence` (20 had rewritten it without it).
+- Also in 20: `auction.address text` (the street address, stored at the start).
+
+**Coordination (shared CHECK lists):** `news_item_kind_check`, `game_event_type_check` and `ledger_entry_reason_check` are redefined with DROP + ADD. Any later migration that redefines them (Social 25–29) **must keep** `tax`, `debt` (news), `penalty` (events), `tax`, `upkeep` (ledger), plus realtime's `presence`. A test (`tests/db.rs`) inserts every value, so a dropped one fails loudly.
 
 ## 8. Notes for the user
 1. **In a 10-minute game, debt can't put anyone out**: the debt limit (10 min) is as long as the game. There, debt only costs net worth (and the in-debt badge). It bites in 15/20/30-minute and dev games. If it should bite in 10-minute games too, a shorter limit (e.g. 4 min = 2 in-game hours) is a one-line change to `DEBT_LIMIT` in `game_over.rs`. Not changed without your call.
