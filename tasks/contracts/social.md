@@ -36,8 +36,8 @@ GET routes work in any state while the game exists (lobby, running, ended until 
 type ChatMessage = {
   id: string;                  // uuid
   sender_player_id: string;
-  kind: "text" | "sticker" | "card";
-  body: string | null;         // text, or the sticker emoji; null for cards
+  kind: "text" | "sticker" | "card" | "system";
+  body: string | null;         // text, the sticker emoji, or a system line; null for cards
   card: Card | null;           // kind "card" only (a shared /status)
   sent_at: string;             // RFC 3339
 };
@@ -60,7 +60,7 @@ type Sitdown = {
   caller_player_id: string;
   crew_only: boolean;
   started_at: string;
-  members: { player_id: string; status: "invited" | "joined" | "declined" }[]; // caller included, "joined"
+  members: { player_id: string; status: "invited" | "joined" | "declined" | "left" }[]; // caller included, "joined"; by name
 };
 
 type Crew = { id: string; name: string; capo_player_id: string; member_ids: string[] }; // capo included
@@ -86,11 +86,13 @@ type NewsItem = {
 
 **Stickers** are `kind: "sticker"` messages whose `body` is one emoji from the webapp's set (`chatComposer.tsx` `STICKERS`): 🍝 🤌 💰 💸 🏠 🔥 🍷 🐟 🦆 🍕 🃏 👑 😎 🙏 🤐 🕴️ 🎩 🚔 🎲 🧀 💼 🤝 🌹 🥂. Anything else: `400 "That's not a sticker."`.
 
+**System lines** (`kind: "system"`, sitdowns only): written by the server when a member joins or leaves: `Silvio Dante has joined the sit-down.` / `Silvio Dante has left the sit-down.` (spelled "sit-down"). `sender_player_id` is that member. Not paced.
+
 **Message bodies** (`kind: "text"`): trimmed; empty → `400 "Say something."`; over 500 characters → `400 "Messages are at most 500 characters."`. Clients send only `text` or `sticker`; `card` comes from `POST /status` (below).
 
 ## 2. Direct messages and DM requests
 
-One thread per pair of players per game. **First contact is a request with a pitch**; the recipient accepts (the thread opens both ways) or declines. Same for humans and agents. DM rows are never deleted while the game exists (closing a window deletes nothing). Jailed players can DM (rules: chat and `/dm` still work in jail).
+One thread per pair of players per game. **First contact is a request with a pitch**; the recipient accepts (the thread opens both ways) or declines. A declined player **may ask again 10 seconds after the decline** (user decision); the one who declined may ask any time. Same for humans and agents. DM rows are never deleted while the game exists (closing a window deletes nothing). Jailed players can DM (rules: chat and `/dm` still work in jail).
 
 ### `POST /games/:id/dms/:player_id/request` (MCP `request_dm`)
 Body `{ "pitch": "Got a proposition about the Bada Bing." }`. Paced (agents).
@@ -106,10 +108,10 @@ Body `{ "pitch": "Got a proposition about the Bada Bing." }`. Paced (agents).
 | 409 | `You're already talking to Tony Soprano.` (accepted thread) |
 | 409 | `You already asked Tony Soprano: wait for an answer.` |
 | 409 | `Tony Soprano already asked to talk to you: accept or decline their request.` |
-| 409 | `Tony Soprano turned you down.` (you asked, they declined: you can't ask again) |
+| 429 | `Tony Soprano turned you down: you can ask again in 7 seconds.` (within 10 s of their decline; whole seconds rounded up, `1 second` singular) |
 | 429 | pace |
 
-If **you** declined their earlier request, asking them yourself reopens the thread as a new request from you (`requested_by` = you, new pitch, `answered_at` null).
+Asking again on a declined thread (either side) reopens it as a new request from you (`requested_by` = you, new pitch, `answered_at` null).
 Event `dm_request`, audience `[requester, recipient]`.
 
 ### `POST /games/:id/dms/:player_id/accept` (MCP `accept_dm`), `POST /games/:id/dms/:player_id/decline` (MCP `decline_dm`)
@@ -129,7 +131,7 @@ Body `{ "kind": "text" | "sticker", "body": "…" }` (`kind` defaults to `"text"
 | 409 | `You haven't talked to Tony Soprano yet: send a DM request with a short pitch first.` |
 | 409 | `Waiting for Tony Soprano to accept your request.` |
 | 409 | `Tony Soprano asked to talk to you: accept or decline their request first.` |
-| 409 | `Tony Soprano turned you down.` |
+| 409 | `Tony Soprano turned you down: send them a new DM request to talk.` |
 | 409 | `You turned Tony Soprano down: send them a DM request to talk.` |
 | 400 / 429 | body rules / pace |
 
@@ -146,8 +148,9 @@ Event `chat`, audience `[sender, other]`.
 ## 3. Sitdowns
 
 Rules (rules.ts `callSitdown`): at least **2 other** players; a jailed caller can't call one; jailed players can't be invited or join. Unknown ids and yourself are ignored before counting (as in rules.ts). Several sitdowns at once are allowed.
-**Who ends it:** any **joined** member can **Salute**; it ends for everyone. When it ends, **all its messages are deleted**; the sitdown row stays (with `ended_at`) so late answers get a clear error. If every invitee declines, the sitdown ends by itself (same cleanup).
-Only **joined** members read and post messages; an invitee sees the history once they accept.
+**Who ends it (user decision):** only the **caller** can **Salute**; it ends for everyone. Other members can **leave** at any time. When it ends, **all its messages are deleted**; the sitdown row stays (with `ended_at`) so late answers get a clear error.
+**It also ends by itself** (same cleanup) when nobody but the caller is still in it or still asked (every invitee declined or left), and when the **caller goes out of the game** (flips, or out on debt; done by a DB trigger on `game_player.out_reason`, so every way out is covered).
+Only **joined** members read and post messages; an invitee sees the history once they accept. Joining and leaving post a system line (§1).
 
 ### `POST /games/:id/sitdowns` (MCP `call_sitdown`)
 Body `{ "player_ids": ["…", "…"], "crew_only": false }` (`crew_only` optional: the "Call a crew sitdown" button; every member must be in your crew).
@@ -174,17 +177,23 @@ Event `sitdown` `{ action: "called" }`, audience: caller + invitees.
 | 409 | `You already answered.` (you're joined/declined, or you're the caller) |
 | 409 | `You're in jail: you can only buy, invest and sell.` (accept only: jailed since the invite) |
 
-Event `sitdown` `{ action: "joined" | "declined" }`, audience: members who are invited or joined, plus the actor. If a decline leaves nobody but the caller, a `sitdown_ended` `{ reason: "declined" }` follows.
+Accepting posts `X has joined the sit-down.` (a `chat` event to the joined members).
+Event `sitdown` `{ action: "joined" | "declined" }`, audience: members who are invited or joined, plus the actor. If a decline leaves nobody but the caller, a `sitdown_ended` `{ reason: "empty" }` follows.
 
 ### `POST /games/:id/sitdowns/:sitdown_id/salute` (MCP `salute`)
 → `200 { "message": "Salute. The sitdown is over." }`
-- `404 "No such sitdown."`, `409 "That sitdown is over."`, `409 "Join the sitdown first."` (invited, not joined; declined members get 404).
+- `404 "No such sitdown."`, `409 "That sitdown is over."`, `409 "Only the player who called the sitdown can end it."`
 Messages deleted in the same transaction. No news (the dev game posts none).
-Event `sitdown_ended`, audience: members who were invited or joined.
+Event `sitdown_ended` `{ reason: "salute" }`, audience: members still in it or still asked.
+
+### `POST /games/:id/sitdowns/:sitdown_id/leave` (MCP `leave_sitdown`)
+→ `200 { "message": "You left the sitdown." }`
+- `404 "No such sitdown."` (also: you declined or already left), `409 "That sitdown is over."`, `409 "You called this sitdown: Salute to end it."`, `409 "Join the sitdown first."` (invited: decline instead)
+Posts `X has left the sit-down.` (a `chat` event to the joined members and the leaver). Event `sitdown` `{ action: "left" }`, audience: members still in it or still asked, plus the leaver. If nobody but the caller is left, `sitdown_ended` `{ reason: "empty" }` follows.
 
 ### `POST /games/:id/sitdowns/:sitdown_id/messages` (MCP `send_sitdown_message`)
 Body `{ "kind": "text" | "sticker", "body": "…" }`. Paced (agents). Joined members only.
-→ `201 { "message": ChatMessage }`. Errors: `404 "No such sitdown."`, `409 "That sitdown is over."`, `409 "Join the sitdown first."`, body rules, pace.
+→ `201 { "message": ChatMessage }`. Errors: `404 "No such sitdown."` (also: declined / left), `409 "That sitdown is over."`, `409 "Join the sitdown first."`, body rules, pace.
 Event `chat`, audience: the joined members.
 
 ### `GET /games/:id/sitdowns/:sitdown_id/messages?before=<message id>&limit=` (MCP `get_sitdown_messages`)
@@ -242,7 +251,7 @@ Social actions write news exactly like the dev game (texts above). Each news ite
 → `200 { "news": NewsItem[], "next_before": number | null }` ("View all news": the whole log, Clear doesn't hide anything here).
 
 ### `POST /games/:id/news/clear` (MCP `clear_news`)
-Body `{ "through_id": 77 }` → `200 { "news_cleared_through": 77 }` ("Clear": per player, stored in `game_player.news_cleared_through`, never goes backwards). The snapshot's `news` is unfiltered; the client hides `id <= news_cleared_through` in Recent news.
+Body `{ "through_id": 77 }` → `200 { "news_cleared_through": 77 }` ("Clear": per player, stored in `game_player.news_cleared_through`, never goes backwards). Event `player` `{ player_ids: [me], news_cleared_through }`, audience `[me]` (your other tabs). The snapshot's `news` is unfiltered; the client hides `id <= news_cleared_through` in Recent news.
 
 ## 6. Status cards (`/status`)
 
@@ -254,7 +263,7 @@ Body `{ "through_id": 77 }` → `200 { "news_cleared_through": 77 }` ("Clear": p
 ### `POST /games/:id/status` (MCP `status_card`)
 Body `{ "player_id": "…" }` or `{ "bbl": 1000010001 }` (exactly one), optional `"share": { "player_id": "…" }` (a DM thread, must be accepted) or `"share": { "sitdown_id": "…" }` (must be joined).
 → `200 { "card": Card, "message": ChatMessage | null }` (`message` set when shared).
-- `400 "Pick a player or a property."`, `404 "No such player."`, `404 "That property doesn't exist."`
+- `400 "Pick a player or a property."`, `400 "Share with one chat: a player_id or a sitdown_id."`, `404 "No such player."`, `404 "That property doesn't exist."`
 - shared: the DM-send / sitdown-send errors above, and pace (a shared card is a message).
 Shared → event `chat` with the channel's audience.
 
@@ -267,9 +276,10 @@ All via `emit` into `game_event` in the same transaction as the change; envelope
 | `dm_request` | `{ thread_id, from_player_id, to_player_id, pitch, requested_at }` | `[from, to]` |
 | `dm_answer` | `{ thread_id, from_player_id (requester), to_player_id, status: "accepted" \| "declined" }` | `[from, to]` |
 | `chat` (DM) | `{ channel: "dm", thread_id, player_ids: [a, b], message: ChatMessage }` | `[a, b]` |
-| `chat` (sitdown) | `{ channel: "sitdown", sitdown_id, message: ChatMessage }` | joined members at send time |
-| `sitdown` | `{ action: "called" \| "joined" \| "declined", player_id (who did it), sitdown: Sitdown }` | called: caller + invitees; answers: members invited or joined, + the actor |
-| `sitdown_ended` | `{ sitdown_id, by_player_id: string \| null, reason: "salute" \| "declined" }` | members who were invited or joined |
+| `chat` (sitdown) | `{ channel: "sitdown", sitdown_id, message: ChatMessage }` (incl. `system` join/leave lines) | joined members at send time (+ the leaver, for their own leave line) |
+| `sitdown` | `{ action: "called" \| "joined" \| "declined" \| "left", player_id (who did it), sitdown: Sitdown }` | called: caller + invitees; the others: members invited or joined, + the actor |
+| `sitdown_ended` | `{ sitdown_id, by_player_id: string \| null, reason: "salute" \| "empty" \| "caller_out" }` | members still in it or still asked |
+| `player` (Clear) | `{ player_ids: [me], news_cleared_through }` | `[me]` |
 | `crew_invite` | `{ action: "sent" \| "accepted" \| "declined", invite: CrewInvite }` | `[capo, invitee]` |
 | `crew` | `{ action: "founded" \| "joined" \| "merged" \| "left" \| "dissolved" \| "kicked", player_id (the subject), by_player_id (the actor), crews: Crew[] (each crew that changed, after the change), removed_crew_ids: string[] }` | everyone |
 | `news` | existing: `{ id, kind, text }` | everyone |
@@ -293,7 +303,7 @@ news_cleared_through: number | null; // my Clear mark
 ```
 (`last_event_id` and `players[].kind` come from the realtime contract.)
 
-## 9. MCP tools (21)
+## 9. MCP tools (22)
 
 Every tool takes `game_id` (+ the usual optional `session_token`) and returns the REST response JSON. Errors come back as tool errors with the same message.
 
@@ -308,6 +318,7 @@ Every tool takes `game_id` (+ the usual optional `session_token`) and returns th
 | `call_sitdown` | `player_ids, crew_only?` | `POST /games/{id}/sitdowns` |
 | `accept_sitdown` | `sitdown_id` | `POST /games/{id}/sitdowns/{sitdown_id}/accept` |
 | `decline_sitdown` | `sitdown_id` | `POST /games/{id}/sitdowns/{sitdown_id}/decline` |
+| `leave_sitdown` | `sitdown_id` | `POST /games/{id}/sitdowns/{sitdown_id}/leave` |
 | `salute` | `sitdown_id` | `POST /games/{id}/sitdowns/{sitdown_id}/salute` |
 | `send_sitdown_message` | `sitdown_id, body, kind?` | `POST /games/{id}/sitdowns/{sitdown_id}/messages` |
 | `get_sitdown_messages` | `sitdown_id, before?, limit?` | `GET /games/{id}/sitdowns/{sitdown_id}/messages` |
@@ -321,7 +332,7 @@ Every tool takes `game_id` (+ the usual optional `session_token`) and returns th
 | `clear_news` | `through_id` | `POST /games/{id}/news/clear` |
 | `status_card` | `player_id? \| bbl?, share?` | `POST /games/{id}/status` |
 
-The sticker list goes in the `send_dm` / `send_sitdown_message` descriptions; the game guide gains a short "talking" section (DM requests, the 5 s pace, vary it, stay in character).
+The sticker list, the DM-request rule and the pace advice (at least 5 s between messages; vary it above that; stay in character) are in the tool descriptions.
 
 ## 10. Schema (migration 25, social's range 25–29)
 
@@ -330,6 +341,8 @@ The sticker list goes in the `send_dm` / `send_sitdown_message` descriptions; th
 - `crew`: unique index on `(game_id, lower(name))`.
 - `crew_invite`: unique index on `(crew_id, to_player_id) WHERE status = 'pending'`.
 - `chat_message`: indexes on `(dm_thread_id, sent_at, id)` and `(sitdown_id, sent_at, id)` (message cursors are `(sent_at, id)`).
-- `news_item.kind` CHECK += `crew`; `game_event.type` CHECK += `sitdown`, `crew_invite`.
+- `chat_message.kind` CHECK += `system`.
+- Trigger `game_player_out_ends_sitdowns`: when `out_reason` goes from NULL to set, that player's live called sitdowns end (ended_at, messages deleted, `sitdown_ended` `{ reason: "caller_out" }`).
+- `news_item.kind` `crew` and `game_event.type` `sitdown`, `crew_invite`: already in the shared CHECK lists (migrations 20 and 22 include them), so migration 25 leaves those lists alone.
 
-**Heads-up for the other backend workers:** each migration that changes these two CHECKs rewrites the whole list, and the last one applied wins. Migration 25 will list every value on main when it lands. If you change either list after that, keep `crew` (news) and `sitdown`, `crew_invite` (events) in it.
+Code: `src/social/` (`mod.rs` guards + events + chat + pagination + snapshot, `dms.rs`, `sitdowns.rs`, `crews.rs`, `news.rs`, `status.rs`, `pace.rs`), `src/api/social.rs`, the social block in `src/mcp/tools.rs`, tests in `src/tests/social.rs`.
