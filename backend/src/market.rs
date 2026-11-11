@@ -1,0 +1,138 @@
+//! The market refresh: every 10–15 minutes a running game gets 5–15 new listings from the parcel
+//! API, and 4–5 unsold ones are taken off (their rows deleted, so they can be dealt again later).
+
+use std::{sync::Arc, time::Duration};
+
+use serde_json::json;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::entities::game::IN_PROGRESS;
+use crate::error::ApiResult;
+use crate::games::{emit, find_game, lock_game, parcel_api_down, post_news};
+use crate::parcelAPI::ParcelApi;
+
+/// How often the loop looks for games whose refresh is due.
+pub const TICK: Duration = Duration::from_secs(30);
+const ADD: std::ops::RangeInclusive<usize> = 5..=15;
+const REMOVE: std::ops::RangeInclusive<i64> = 4..=5;
+const NEXT_REFRESH_SECS: std::ops::RangeInclusive<i64> = 600..=900; // 10–15 min
+
+/// The background task (spawned in main): refreshes every running game that's due.
+pub async fn run(pool: PgPool, parcels: Arc<dyn ParcelApi>) {
+    let mut every = tokio::time::interval(TICK);
+    loop {
+        every.tick().await;
+        let due: Vec<Uuid> = match sqlx::query_scalar(
+            "SELECT id FROM game WHERE status = 'in_progress' AND next_market_refresh_at <= now()",
+        )
+        .fetch_all(&pool)
+        .await
+        {
+            Ok(due) => due,
+            Err(err) => {
+                eprintln!("market loop: {err}");
+                continue;
+            }
+        };
+        for game_id in due {
+            match refresh_game(&pool, parcels.as_ref(), game_id).await {
+                Ok(Some(r)) => println!(
+                    "market: game {game_id} +{} -{} listings",
+                    r.added.len(),
+                    r.removed.len()
+                ),
+                Ok(None) => {}
+                Err(err) => eprintln!("market refresh for game {game_id} failed: {}", err.message),
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Refresh {
+    pub added: Vec<i64>,
+    pub removed: Vec<i64>,
+}
+
+/// One refresh of one game (None if it isn't running). Tests call this directly.
+pub async fn refresh_game(
+    pool: &PgPool,
+    parcels: &dyn ParcelApi,
+    game_id: Uuid,
+) -> ApiResult<Option<Refresh>> {
+    let game = find_game(pool, game_id).await?;
+    if game.status != IN_PROGRESS {
+        return Ok(None);
+    }
+    // Fetch the new listings before taking locks: the network call shouldn't hold up play.
+    // Only joins add starting properties, and they're over once the game runs, so this list stays valid.
+    let in_game: Vec<i64> = sqlx::query_scalar("SELECT bbl FROM game_property WHERE game_id = $1")
+        .bind(game_id)
+        .fetch_all(pool)
+        .await?;
+    let amount = rand::random_range(ADD);
+    let new = parcels
+        .random_set(amount, &in_game)
+        .await
+        .map_err(parcel_api_down)?;
+
+    let mut tx = pool.begin().await?;
+    let game = lock_game(&mut tx, game_id).await?;
+    if game.status != IN_PROGRESS {
+        return Ok(None);
+    }
+    // SKIP LOCKED: a listing someone is buying right now isn't a candidate.
+    let removed: Vec<i64> = sqlx::query_scalar(
+        "SELECT bbl FROM game_property \
+         WHERE game_id = $1 AND owner_player_id IS NULL AND listed_at IS NOT NULL AND NOT foreclosed AND NOT on_auction \
+         ORDER BY random() LIMIT $2 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(game_id)
+    .bind(rand::random_range(REMOVE))
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM game_property WHERE game_id = $1 AND bbl = ANY($2)")
+        .bind(game_id)
+        .bind(&removed)
+        .execute(&mut *tx)
+        .await?;
+
+    let mut added = Vec::new();
+    for parcel in new.iter().filter(|p| p.curmkttot.is_some()) {
+        let inserted: Option<i64> = sqlx::query_scalar(
+            "INSERT INTO game_property (game_id, bbl, worth, listed_at) VALUES ($1, $2, $3, now()) \
+             ON CONFLICT DO NOTHING RETURNING bbl",
+        )
+        .bind(game_id)
+        .bind(parcel.BBL)
+        .bind(parcel.worth(game.price_scale))
+        .fetch_optional(&mut *tx)
+        .await?;
+        added.extend(inserted);
+    }
+
+    sqlx::query(
+        "UPDATE game SET next_market_refresh_at = now() + make_interval(secs => $2) WHERE id = $1",
+    )
+    .bind(game_id)
+    .bind(rand::random_range(NEXT_REFRESH_SECS) as f64)
+    .execute(&mut *tx)
+    .await?;
+    if !added.is_empty() {
+        let text = match added.len() {
+            1 => "1 new property hit the market.".to_owned(),
+            n => format!("{n} new properties hit the market."),
+        };
+        post_news(&mut tx, game_id, "market", &text, None, None).await?;
+    }
+    emit(
+        &mut tx,
+        game_id,
+        "property",
+        json!({ "market": { "added": added, "removed": removed } }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Some(Refresh { added, removed }))
+}

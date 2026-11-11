@@ -12,21 +12,32 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use std::sync::Arc;
+
+use crate::parcelAPI::fake::FakeParcels;
 use crate::{api, auth, db};
 
-async fn test_pool() -> PgPool {
+pub(crate) async fn test_pool() -> PgPool {
     dotenvy::dotenv().ok();
     let url = std::env::var("TEST_DATABASE_URL")
         .expect("TEST_DATABASE_URL must be set (see .env.example)");
     db::connect(&url).await.expect("test database")
 }
 
-fn unique_username() -> String {
+/// The router over the test database, with a fake parcel API.
+pub(crate) async fn test_app() -> Router {
+    api::router(api::AppState {
+        pool: test_pool().await,
+        parcels: Arc::new(FakeParcels::new()),
+    })
+}
+
+pub(crate) fn unique_username() -> String {
     format!("test-{}", &Uuid::new_v4().simple().to_string()[..12])
 }
 
 /// Sends one request through the router; returns the status and the JSON body (Null if empty).
-async fn call(
+pub(crate) async fn call(
     app: &Router,
     method: Method,
     uri: &str,
@@ -57,7 +68,7 @@ async fn call(
 
 #[tokio::test]
 async fn register_login_me_logout() {
-    let app = api::router(test_pool().await);
+    let app = test_app().await;
     let username = unique_username();
     let creds = json!({ "username": username, "password": "hunter2" });
     let mut register = creds.clone();
@@ -96,7 +107,7 @@ async fn register_login_me_logout() {
 
 #[tokio::test]
 async fn wrong_password_is_401() {
-    let app = api::router(test_pool().await);
+    let app = test_app().await;
     let username = unique_username();
     call(
         &app,
@@ -135,7 +146,7 @@ async fn wrong_password_is_401() {
 
 #[tokio::test]
 async fn duplicate_username_is_409() {
-    let app = api::router(test_pool().await);
+    let app = test_app().await;
     let creds = json!({ "username": unique_username(), "password": "pw" });
     let (status, _) = call(
         &app,
@@ -153,7 +164,7 @@ async fn duplicate_username_is_409() {
 
 #[tokio::test]
 async fn bad_input_is_400_json() {
-    let app = api::router(test_pool().await);
+    let app = test_app().await;
     for body in [
         json!({ "username": "   ", "password": "pw" }),
         json!({ "username": unique_username(), "password": "" }),
@@ -167,7 +178,7 @@ async fn bad_input_is_400_json() {
 
 #[tokio::test]
 async fn missing_or_invalid_token_is_401() {
-    let app = api::router(test_pool().await);
+    let app = test_app().await;
     let (status, body) = call(&app, Method::GET, "/me", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"], "missing bearer token");
@@ -330,4 +341,72 @@ async fn deleting_a_game_cascades() {
         .await
         .unwrap();
     assert_eq!(accounts, 2, "accounts outlive the game");
+}
+
+/// Placements outlive the game (no FK to it), and a human's survive their account's deletion.
+#[tokio::test]
+async fn placements_survive_the_game_and_the_account() {
+    let pool = test_pool().await;
+    let human = auth::register(
+        &pool,
+        &unique_username(),
+        "pw",
+        auth::NewAccount::Human { avatar: None },
+    )
+    .await
+    .unwrap();
+    let game_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO game (host_account_id, property_count) VALUES ($1, 10) RETURNING id",
+    )
+    .bind(human.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO placement (account_id, profile_id, place, players, net_worth, ended_by, out_reason, game_hours)
+         VALUES ($1, NULL, 1, 2, 150000, 'time_limit', NULL, 60),
+                (NULL, 'phil-leotardo', 2, 2, 90000, 'time_limit', 'debt', 60)
+         RETURNING id",
+    )
+    .bind(human.id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    // Both owners at once is refused.
+    let both = sqlx::query(
+        "INSERT INTO placement (account_id, profile_id, place, players, net_worth, ended_by, game_hours)
+         VALUES ($1, 'tony-soprano', 1, 1, 0, 'last_standing', 1)",
+    )
+    .bind(human.id)
+    .execute(&pool)
+    .await;
+    assert!(both.is_err());
+
+    sqlx::query("DELETE FROM game WHERE id = $1")
+        .bind(game_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM account WHERE id = $1")
+        .bind(human.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let left: Vec<(Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "SELECT account_id, profile_id FROM placement WHERE id = ANY($1) ORDER BY id",
+    )
+    .bind(&ids)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        [(None, None), (None, Some("phil-leotardo".to_owned()))]
+    );
+    sqlx::query("DELETE FROM placement WHERE id = ANY($1)")
+        .bind(&ids)
+        .execute(&pool)
+        .await
+        .unwrap();
 }

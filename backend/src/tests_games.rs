@@ -1,0 +1,571 @@
+//! Games against the test database with the fake parcel API: joining, starting, the market
+//! refresh, the property actions, the trade cooldown, and the money invariants.
+
+use std::sync::Arc;
+
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::api::{self, AppState};
+use crate::auth::{self, NewAccount};
+use crate::entities::account::Account;
+use crate::games::{self, Action, NewGame};
+use crate::market;
+use crate::parcelAPI::fake::{FakeParcels, MIN_MILES};
+use crate::tests::{call, test_pool, unique_username};
+
+async fn human(pool: &PgPool) -> Account {
+    auth::register(
+        pool,
+        &unique_username(),
+        "pw",
+        NewAccount::Human { avatar: None },
+    )
+    .await
+    .unwrap()
+}
+
+/// A game with `n` joined humans (the first is the host), not started yet.
+async fn lobby(pool: &PgPool, fake: &FakeParcels, n: usize) -> (Uuid, Vec<Account>) {
+    let mut accounts = Vec::new();
+    for _ in 0..n {
+        accounts.push(human(pool).await);
+    }
+    let game = games::create_game(pool, &accounts[0], NewGame::default())
+        .await
+        .unwrap();
+    for account in &accounts {
+        games::join_game(pool, fake, account, game.id)
+            .await
+            .unwrap();
+    }
+    (game.id, accounts)
+}
+
+/// Unsold market listings (owner none, dealt by a refresh).
+async fn listings(pool: &PgPool, game_id: Uuid) -> Vec<i64> {
+    sqlx::query_scalar(
+        "SELECT bbl FROM game_property WHERE game_id = $1 AND owner_player_id IS NULL AND listed_at IS NOT NULL \
+         AND NOT foreclosed ORDER BY bbl",
+    )
+    .bind(game_id)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn player_id(pool: &PgPool, game_id: Uuid, account: &Account) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM game_player WHERE game_id = $1 AND account_id = $2")
+        .bind(game_id)
+        .bind(account.id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn clear_cooldowns(pool: &PgPool, game_id: Uuid) {
+    sqlx::query("UPDATE game_player SET trade_cooldown_until = NULL WHERE game_id = $1")
+        .bind(game_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Every balance is the sum of that player's ledger.
+async fn assert_ledger_matches(pool: &PgPool, game_id: Uuid) {
+    let rows: Vec<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT gp.balance, (SELECT sum(amount)::bigint FROM ledger_entry WHERE player_id = gp.id) \
+         FROM game_player gp WHERE gp.game_id = $1",
+    )
+    .bind(game_id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert!(!rows.is_empty());
+    for (balance, ledger) in rows {
+        assert_eq!(Some(balance), ledger);
+    }
+}
+
+#[tokio::test]
+async fn join_gives_each_player_one_starting_property_far_from_the_others() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let (game_id, accounts) = lobby(&pool, &fake, 3).await;
+
+    let starts: Vec<(i64, Uuid, i64, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
+        "SELECT bbl, owner_player_id, worth, listed_at FROM game_property WHERE game_id = $1 ORDER BY bbl",
+    )
+    .bind(game_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(starts.len(), 3, "one starting property each");
+    let owners: std::collections::HashSet<Uuid> = starts.iter().map(|s| s.1).collect();
+    assert_eq!(owners.len(), 3);
+    for (bbl, _, worth, listed_at) in &starts {
+        assert_eq!(
+            *worth,
+            fake.get(*bbl).worth(100),
+            "worth = parcel price / price_scale"
+        );
+        assert!(
+            listed_at.is_none(),
+            "starting properties aren't market listings"
+        );
+    }
+    for (i, a) in starts.iter().enumerate() {
+        for b in &starts[i + 1..] {
+            let miles = FakeParcels::miles(fake.get(a.0), fake.get(b.0));
+            assert!(
+                miles >= MIN_MILES,
+                "starts {} and {} are {miles:.1} miles apart",
+                a.0,
+                b.0
+            );
+        }
+    }
+    // Each join kept away from (and excluded) every start before it.
+    let calls = fake.starting_calls.lock().unwrap().clone();
+    assert_eq!(
+        calls.iter().map(|(_, away)| away.len()).collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(calls[2].0.len(), 2);
+
+    // Starting balance, as a ledger entry.
+    assert_ledger_matches(&pool, game_id).await;
+    let err = games::join_game(&pool, &fake, &accounts[1], game_id)
+        .await
+        .unwrap_err();
+    assert_eq!(err.status, StatusCode::CONFLICT);
+
+    // An agent plays as its profile's character.
+    let agent = auth::register(
+        &pool,
+        &unique_username(),
+        "pw",
+        NewAccount::Agent {
+            profile_id: "silvio-dante",
+        },
+    )
+    .await
+    .unwrap();
+    let joined = games::join_game(&pool, &fake, &agent, game_id)
+        .await
+        .unwrap();
+    assert_eq!(joined.player.name, "Silvio Dante");
+    assert_eq!(
+        joined.player.avatar.as_deref(),
+        Some("players/silvio-dante.jpg")
+    );
+    assert_eq!(joined.player.character.as_deref(), Some("silvio-dante"));
+
+    // No joining once it runs.
+    games::start_game(&pool, &fake, &accounts[0], game_id)
+        .await
+        .unwrap();
+    let late = human(&pool).await;
+    assert_eq!(
+        games::join_game(&pool, &fake, &late, game_id)
+            .await
+            .unwrap_err()
+            .status,
+        StatusCode::CONFLICT
+    );
+}
+
+#[tokio::test]
+async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    games::start_game(&pool, &fake, &accounts[0], game_id)
+        .await
+        .unwrap(); // first refresh
+    let first = listings(&pool, game_id).await;
+    assert!((5..=15).contains(&first.len()), "{}", first.len());
+    market::refresh_game(&pool, &fake, game_id)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Someone buys a listing: sold properties are never taken off the market.
+    let bought = listings(&pool, game_id).await[0];
+    games::act(&pool, &fake, &accounts[1], game_id, bought, Action::Buy)
+        .await
+        .unwrap();
+
+    let before: Vec<i64> = sqlx::query_scalar("SELECT bbl FROM game_property WHERE game_id = $1")
+        .bind(game_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let unsold = listings(&pool, game_id).await;
+    let refresh = market::refresh_game(&pool, &fake, game_id)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(
+        (4..=5).contains(&refresh.removed.len()),
+        "removed {:?}",
+        refresh.removed
+    );
+    assert!(
+        refresh.removed.iter().all(|bbl| unsold.contains(bbl)),
+        "only unsold listings are removed"
+    );
+    assert!(
+        (5..=15).contains(&refresh.added.len()),
+        "added {:?}",
+        refresh.added
+    );
+    assert!(
+        refresh.added.iter().all(|bbl| !before.contains(bbl)),
+        "new listings weren't already in the game"
+    );
+    let after: Vec<i64> = sqlx::query_scalar("SELECT bbl FROM game_property WHERE game_id = $1")
+        .bind(game_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(refresh.removed.iter().all(|bbl| !after.contains(bbl)));
+    assert!(after.contains(&bought));
+    assert_eq!(
+        after.len(),
+        before.len() - refresh.removed.len() + refresh.added.len()
+    );
+
+    let next_in: f64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM next_market_refresh_at - now())::float8 FROM game WHERE id = $1",
+    )
+    .bind(game_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        (595.0..=900.0).contains(&next_in),
+        "next refresh in {next_in}s"
+    );
+    let news: String = sqlx::query_scalar("SELECT text FROM news_item WHERE game_id = $1 AND kind = 'market' ORDER BY id DESC LIMIT 1")
+        .bind(game_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        news,
+        format!("{} new properties hit the market.", refresh.added.len())
+    );
+}
+
+#[tokio::test]
+async fn two_concurrent_buys_of_one_property_exactly_one_wins() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    games::start_game(&pool, &fake, &accounts[0], game_id)
+        .await
+        .unwrap();
+
+    for bbl in listings(&pool, game_id).await.into_iter().take(3) {
+        clear_cooldowns(&pool, game_id).await;
+        let (a, b) = tokio::join!(
+            games::act(&pool, &fake, &accounts[0], game_id, bbl, Action::Buy),
+            games::act(&pool, &fake, &accounts[1], game_id, bbl, Action::Buy),
+        );
+        let (winner, loser) = match (a, b) {
+            (Ok(_), Err(e)) => (&accounts[0], e),
+            (Err(e), Ok(_)) => (&accounts[1], e),
+            (a, b) => panic!(
+                "expected exactly one winner: {:?} / {:?}",
+                a.is_ok(),
+                b.is_ok()
+            ),
+        };
+        assert_eq!(loser.status, StatusCode::CONFLICT);
+        assert!(
+            loser.message.contains("isn't on the market"),
+            "{}",
+            loser.message
+        );
+        let owner: Option<Uuid> = sqlx::query_scalar(
+            "SELECT owner_player_id FROM game_property WHERE game_id = $1 AND bbl = $2",
+        )
+        .bind(game_id)
+        .bind(bbl)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(owner, Some(player_id(&pool, game_id, winner).await));
+    }
+    assert_ledger_matches(&pool, game_id).await;
+}
+
+/// The whole REST flow: create, join, start, snapshot, buy (with the per-player cooldown), sell,
+/// burn, invest, transfer; plus the access rules.
+#[tokio::test]
+async fn rest_game_flow_with_per_player_cooldown() {
+    let pool = test_pool().await;
+    let app = api::router(AppState {
+        pool: pool.clone(),
+        parcels: Arc::new(FakeParcels::new()),
+    });
+
+    let mut tokens = Vec::new();
+    for _ in 0..3 {
+        let creds = json!({ "username": unique_username(), "password": "pw" });
+        call(
+            &app,
+            Method::POST,
+            "/auth/register",
+            None,
+            Some(creds.clone()),
+        )
+        .await;
+        let (_, login) = call(&app, Method::POST, "/auth/login", None, Some(creds)).await;
+        tokens.push(login["token"].as_str().unwrap().to_owned());
+    }
+    let (a, b, outsider) = (tokens[0].as_str(), tokens[1].as_str(), tokens[2].as_str());
+
+    let (status, game) = call(
+        &app,
+        Method::POST,
+        "/games",
+        Some(a),
+        Some(json!({ "price_scale": 100 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        (
+            game["status"].as_str(),
+            game["seconds_per_game_hour"].as_i64()
+        ),
+        (Some("lobby"), Some(120))
+    );
+    let id = game["id"].as_str().unwrap().to_owned();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/games",
+        Some(a),
+        Some(json!({ "price_scale": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    for token in [a, b] {
+        let (status, joined) = call(
+            &app,
+            Method::POST,
+            &format!("/games/{id}/join"),
+            Some(token),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(
+            joined["parcel"]["Address"]
+                .as_str()
+                .unwrap()
+                .ends_with("Fake Street")
+        );
+    }
+    let (_, list) = call(&app, Method::GET, "/games", Some(outsider), None).await;
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["id"] == id.as_str() && g["players"] == 2 && g["joined"] == false)
+    );
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/games/{id}/start"),
+        Some(b),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "only the host starts");
+    let (status, started) = call(
+        &app,
+        Method::POST,
+        &format!("/games/{id}/start"),
+        Some(a),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, started["status"].as_str()),
+        (StatusCode::OK, Some("in_progress"))
+    );
+
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/games/{id}"),
+        Some(outsider),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "members only");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/games/{}", Uuid::new_v4()),
+        Some(a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&app, Method::GET, "/games/not-a-uuid", Some(a), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Two in-game hours ago (120 real seconds per game hour).
+    sqlx::query("UPDATE game SET started_at = now() - interval '240 seconds' WHERE id = $1::uuid")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, snap) = call(&app, Method::GET, &format!("/games/{id}"), Some(a), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        (snap["game_hours"].as_f64().unwrap() - 2.0).abs() < 0.05,
+        "{}",
+        snap["game_hours"]
+    );
+    assert_eq!(snap["players"].as_array().unwrap().len(), 2);
+    let market: Vec<i64> = snap["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["owner_player_id"].is_null() && !p["listed_at"].is_null())
+        .map(|p| p["bbl"].as_i64().unwrap())
+        .collect();
+    assert!(market.len() >= 5, "the start dealt a market");
+
+    let action = |bbl: i64, what: &str| format!("/games/{id}/properties/{bbl}/{what}");
+    // A buys; A's next trade waits; B is unaffected.
+    let (status, bought) = call(&app, Method::POST, &action(market[0], "buy"), Some(a), None).await;
+    assert_eq!(status, StatusCode::OK, "{bought}");
+    assert!(bought["message"].as_str().unwrap().starts_with("Bought "));
+    let (status, refused) =
+        call(&app, Method::POST, &action(market[1], "buy"), Some(a), None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        refused["error"].as_str().unwrap().contains("again in 1"),
+        "{refused}"
+    ); // ~180 seconds
+    let (status, _) = call(&app, Method::POST, &action(market[1], "buy"), Some(b), None).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "another player's cooldown doesn't block B"
+    );
+    let (status, taken) = call(&app, Method::POST, &action(market[2], "buy"), Some(b), None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{taken}");
+
+    // Burn and invest aren't trades: no cooldown. Sell waits for it.
+    let (status, burnt) = call(
+        &app,
+        Method::POST,
+        &action(market[0], "burn"),
+        Some(a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{burnt}");
+    let (status, invested) = call(
+        &app,
+        Method::POST,
+        &action(market[0], "invest"),
+        Some(a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{invested}");
+    assert!(
+        invested["message"]
+            .as_str()
+            .unwrap()
+            .contains("and repaired it")
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &action(market[0], "sell"),
+        Some(a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    clear_cooldowns(&pool, id.parse().unwrap()).await;
+    let (status, sold) = call(
+        &app,
+        Method::POST,
+        &action(market[0], "sell"),
+        Some(a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sold}");
+
+    // Rule refusals are 409 with the rule's message (burn: A's cooldown doesn't apply); unknown properties 404.
+    let (status, err) = call(
+        &app,
+        Method::POST,
+        &action(market[1], "burn"),
+        Some(a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(err["error"].as_str().unwrap().starts_with("You don't own"));
+    let (status, _) = call(&app, Method::POST, &action(1, "buy"), Some(a), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // B transfers to A.
+    let a_player = snap["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == snap["me"])
+        .unwrap()["id"]
+        .clone();
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &action(market[1], "transfer"),
+        Some(b),
+        Some(json!({ "to_player_id": a_player })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["property"]["owner_player_id"], a_player);
+
+    // The money adds up, and every action left news and events behind.
+    let game_id: Uuid = id.parse().unwrap();
+    assert_ledger_matches(&pool, game_id).await;
+    let kinds: Vec<String> =
+        sqlx::query_scalar("SELECT kind FROM news_item WHERE game_id = $1 ORDER BY id")
+            .bind(game_id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        kinds,
+        ["market", "sale", "sale", "burn", "sale", "transfer"]
+    );
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_event WHERE game_id = $1 AND type = 'property'",
+    )
+    .bind(game_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(events, 7, "market + buy, buy, burn, invest, sell, transfer");
+}

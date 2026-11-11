@@ -1,4 +1,4 @@
-use std::{env, net::SocketAddr};
+use std::{env, net::SocketAddr, sync::Arc};
 
 use axum_server::tls_rustls::RustlsConfig;
 
@@ -7,8 +7,15 @@ mod auth;
 mod db;
 mod entities;
 mod error;
+mod games;
+mod market;
+#[allow(non_snake_case)] // the folder's name; the module is the parcel API client
+mod parcelAPI;
+mod rules;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_games;
 
 #[tokio::main]
 async fn main() {
@@ -19,7 +26,11 @@ async fn main() {
     let pool = db::connect(&database_url)
         .await
         .expect("failed to connect to or migrate the database");
-    let app = api::router(pool);
+    let parcel_url = env::var("PARCEL_URL").unwrap_or_else(|_| "http://localhost:4000".into());
+    let parcels: Arc<dyn parcelAPI::ParcelApi> =
+        Arc::new(parcelAPI::HttpParcelApi::new(&parcel_url));
+    tokio::spawn(market::run(pool.clone(), parcels.clone()));
+    let app = api::router(api::AppState { pool, parcels });
 
     let port: u16 = env::var("PORT")
         .map(|p| p.parse().expect("PORT must be a port number"))

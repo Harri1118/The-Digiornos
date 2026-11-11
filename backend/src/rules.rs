@@ -1,0 +1,663 @@
+//! The game's rules, ported from webapp/src/game/rules.ts (the spec: same numbers, same messages).
+//! Pure functions: each takes the acting player and the property and returns their next state
+//! (plus the money moved and the news), or the reason it's refused. The caller does the I/O.
+
+use uuid::Uuid;
+
+use crate::entities::game::player::{JAILED, Player};
+use crate::entities::game::property::{BURNT, ENHANCED, INTACT, Property};
+
+// TODO: the 10% "close by" discount (NEARBY_DISCOUNT) needs player locations, which the server doesn't have yet.
+pub const SELL_MARKUP: f64 = 1.3; // selling pays 30% over the property's worth
+pub const BURN_MARKUP: f64 = 1.6; // burning pays 60% over its worth in insurance
+pub const BURNT_WORTH: f64 = 0.25; // a burnt property is worth 25% of what it was
+pub const FORECLOSURE_FROM_BURN: i32 = 4; // from a property's 4th burn on...
+pub const FORECLOSURE_CHANCE: f64 = 0.5; // ...each burn has a 50% chance of foreclosure (no payout)
+pub const JAIL_FROM_FORECLOSURE: i32 = 5; // from a player's 5th foreclosure on...
+pub const JAIL_BASE_CHANCE: f64 = 0.5; // ...each one has a 50% chance of jail,
+pub const JAIL_CHANCE_STEP: f64 = 0.15; // +15% per foreclosure after that (65%, 80%, 95%, 100%)
+pub const INVEST_STEP: i64 = 5000; // Invest spends this much at a time...
+pub const INVEST_RETURN: f64 = 1.25; // ...and each $1 adds $1.25 to the property's worth
+
+pub const JAIL_MESSAGE: &str = "You're in jail: you can only buy, invest and sell.";
+
+/// A number in [0, 1), like Math.random. Tests pass scripted rolls to make the odds predictable.
+pub type Rng<'a> = &'a mut dyn FnMut() -> f64;
+
+pub struct News {
+    pub kind: &'static str, // a news_item.kind
+    pub text: String,
+}
+
+/// What an action did: the new player and property, the money moved, the news to post.
+pub struct Outcome {
+    pub player: Player,
+    pub property: Property,
+    pub cash: Option<(i64, &'static str)>, // signed amount + ledger_entry.reason
+    pub news: Vec<News>,
+    pub message: String,
+}
+
+pub type RuleResult = Result<Outcome, String>;
+
+pub fn sell_price(p: &Property) -> i64 {
+    js_round(p.worth as f64 * SELL_MARKUP)
+}
+pub fn burn_payout(p: &Property) -> i64 {
+    js_round(p.worth as f64 * BURN_MARKUP)
+}
+/// Chance that burning this property (again) makes the bank foreclose on it.
+pub fn foreclosure_chance(p: &Property) -> f64 {
+    if p.burns + 1 >= FORECLOSURE_FROM_BURN {
+        FORECLOSURE_CHANCE
+    } else {
+        0.0
+    }
+}
+/// Chance of jail for a player who now has `foreclosures` foreclosures.
+pub fn jail_chance(foreclosures: i32) -> f64 {
+    if foreclosures < JAIL_FROM_FORECLOSURE {
+        return 0.0;
+    }
+    (JAIL_BASE_CHANCE + JAIL_CHANCE_STEP * f64::from(foreclosures - JAIL_FROM_FORECLOSURE)).min(1.0)
+}
+
+pub fn is_jailed(player: &Player) -> bool {
+    player.status == JAILED
+}
+
+/// Math.round for the positive amounts the game deals in (half rounds up), so the
+/// results match the webapp's to the dollar.
+fn js_round(x: f64) -> i64 {
+    (x + 0.5).floor() as i64
+}
+
+/// $25,000 (en-US, no cents), as the webapp shows money.
+pub fn usd(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{}${out}", if n < 0 { "-" } else { "" })
+}
+
+// ---- the checks shared by every action on a property you own ----
+
+fn owned_by_me(me: &Player, p: &Property, address: &str) -> Result<(), String> {
+    if p.foreclosed {
+        return Err(format!(
+            "{address} was foreclosed: it's off the market for good."
+        ));
+    }
+    if p.owner_player_id != Some(me.id) {
+        return Err(format!("You don't own {address}."));
+    }
+    Ok(())
+}
+
+// Same, for actions that would change hands or value under a running auction (sell, burn, transfer).
+fn owned_by_me_not_auctioned(me: &Player, p: &Property, address: &str) -> Result<(), String> {
+    owned_by_me(me, p, address)?;
+    if p.on_auction {
+        return Err(format!("{address} is up for auction until it closes."));
+    }
+    Ok(())
+}
+
+// ---- actions (all by `me`) ----
+
+pub fn buy(me: &Player, p: &Property, address: &str) -> RuleResult {
+    if p.foreclosed {
+        return Err(format!(
+            "{address} was foreclosed: it's off the market for good."
+        ));
+    }
+    if p.owner_player_id == Some(me.id) {
+        return Err(format!("You already own {address}."));
+    }
+    if p.owner_player_id.is_some() {
+        return Err(format!("{address} isn't on the market."));
+    }
+    let price = p.worth;
+    if me.balance < price {
+        return Err(format!("Not enough money: {address} costs {}.", usd(price)));
+    }
+    Ok(Outcome {
+        player: Player {
+            balance: me.balance - price,
+            ..me.clone()
+        },
+        property: Property {
+            owner_player_id: Some(me.id),
+            ..p.clone()
+        },
+        cash: Some((-price, "buy")),
+        news: vec![News {
+            kind: "sale",
+            text: format!("{} bought {address} for {}.", me.name, usd(price)),
+        }],
+        message: format!("Bought {address} for {}.", usd(price)),
+    })
+}
+
+pub fn sell(me: &Player, p: &Property, address: &str) -> RuleResult {
+    owned_by_me_not_auctioned(me, p, address)?;
+    let price = sell_price(p);
+    Ok(Outcome {
+        player: Player {
+            balance: me.balance + price,
+            ..me.clone()
+        },
+        property: Property {
+            owner_player_id: None,
+            ..p.clone()
+        },
+        cash: Some((price, "sell")),
+        news: vec![News {
+            kind: "sale",
+            text: format!("{} sold {address} for {}.", me.name, usd(price)),
+        }],
+        message: format!("Sold {address} for {}.", usd(price)),
+    })
+}
+
+pub fn burn(me: &Player, p: &Property, address: &str, rng: Rng) -> RuleResult {
+    owned_by_me_not_auctioned(me, p, address)?;
+    if is_jailed(me) {
+        return Err(JAIL_MESSAGE.into());
+    }
+    if p.health == BURNT {
+        return Err(format!(
+            "{address} is already burnt: invest to repair it first."
+        ));
+    }
+    let burns = p.burns + 1;
+
+    if rng() < foreclosure_chance(p) {
+        // The bank seizes it: no payout, no owner, and off the market for good.
+        let foreclosures = me.foreclosures + 1;
+        let mut player = Player {
+            foreclosures,
+            ..me.clone()
+        };
+        let mut news = vec![News {
+            kind: "foreclosure",
+            text: format!(
+                "The bank foreclosed on {address} after {} burned it {burns} times.",
+                me.name
+            ),
+        }];
+        let mut message = format!(
+            "The bank foreclosed on {address}: no insurance payout, and it's off the market for good."
+        );
+        if rng() < jail_chance(foreclosures) {
+            player.status = JAILED.into();
+            news.push(News {
+                kind: "jail",
+                text: format!(
+                    "{} went to jail after {foreclosures} foreclosures.",
+                    me.name
+                ),
+            });
+            message += " You're going to jail.";
+        }
+        let property = Property {
+            owner_player_id: None,
+            foreclosed: true,
+            burns,
+            health: BURNT.into(),
+            ..p.clone()
+        };
+        return Ok(Outcome {
+            player,
+            property,
+            cash: None,
+            news,
+            message,
+        });
+    }
+
+    let payout = burn_payout(p);
+    Ok(Outcome {
+        player: Player {
+            balance: me.balance + payout,
+            ..me.clone()
+        },
+        property: Property {
+            burns,
+            health: BURNT.into(),
+            worth: js_round(p.worth as f64 * BURNT_WORTH),
+            ..p.clone()
+        },
+        cash: Some((payout, "burn_payout")),
+        news: vec![News {
+            kind: "burn",
+            text: format!(
+                "{} burned {address} and collected {} in insurance.",
+                me.name,
+                usd(payout)
+            ),
+        }],
+        message: format!(
+            "Burned {address} and collected {} in insurance.",
+            usd(payout)
+        ),
+    })
+}
+
+/// Repairs a burnt property (back to Intact) and raises its worth; Enhanced once vested >= half its worth.
+/// Like the webapp, investing posts no news (it's private bookkeeping).
+pub fn invest(me: &Player, p: &Property, address: &str) -> RuleResult {
+    owned_by_me(me, p, address)?;
+    if me.balance < INVEST_STEP {
+        return Err(format!(
+            "Not enough money: investing costs {}.",
+            usd(INVEST_STEP)
+        ));
+    }
+    let vested = p.vested + INVEST_STEP;
+    let worth = p.worth + js_round(INVEST_STEP as f64 * INVEST_RETURN);
+    let health = if vested as f64 >= worth as f64 / 2.0 {
+        ENHANCED
+    } else {
+        INTACT
+    };
+    let repaired = if p.health == BURNT {
+        " and repaired it"
+    } else {
+        ""
+    };
+    Ok(Outcome {
+        player: Player {
+            balance: me.balance - INVEST_STEP,
+            ..me.clone()
+        },
+        property: Property {
+            vested,
+            worth,
+            health: health.into(),
+            ..p.clone()
+        },
+        cash: Some((-INVEST_STEP, "invest")),
+        news: vec![],
+        message: format!(
+            "Invested {} in {address}{repaired}: now worth {}.",
+            usd(INVEST_STEP),
+            usd(worth)
+        ),
+    })
+}
+
+/// `to` is the receiving player, if `to_id` names one in this game.
+pub fn transfer(me: &Player, p: &Property, address: &str, to: Option<&Player>) -> RuleResult {
+    owned_by_me_not_auctioned(me, p, address)?;
+    if is_jailed(me) {
+        return Err(JAIL_MESSAGE.into());
+    }
+    let to = match to {
+        Some(to) if to.id != me.id => to,
+        _ => return Err("Pick another player to transfer to.".into()),
+    };
+    Ok(Outcome {
+        player: me.clone(),
+        property: Property {
+            owner_player_id: Some(to.id),
+            ..p.clone()
+        },
+        cash: None,
+        news: vec![News {
+            kind: "transfer",
+            text: format!("{} transferred {address} to {}.", me.name, to.name),
+        }],
+        message: format!("Transferred {address} to {}.", to.name),
+    })
+}
+
+/// The player ids an outcome touched (for the realtime event).
+pub fn touched_players(outcome: &Outcome) -> Vec<Uuid> {
+    let mut ids = vec![outcome.player.id];
+    if let Some(owner) = outcome
+        .property
+        .owner_player_id
+        .filter(|o| *o != outcome.player.id)
+    {
+        ids.push(owner);
+    }
+    ids
+}
+
+// Ported from webapp/src/game/rules.test.ts (the buy/sell/burn/jail/invest/transfer cases;
+// auctions, sitdowns and crews come with phase 2b).
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+
+    const ADDRESS: &str = "1 Test St";
+
+    fn player(name: &str) -> Player {
+        Player {
+            id: Uuid::new_v4(),
+            game_id: Uuid::nil(),
+            account_id: Uuid::nil(),
+            name: name.into(),
+            avatar: None,
+            character: None,
+            role: "made_man".into(),
+            status: "active".into(),
+            balance: 100_000,
+            foreclosures: 0,
+            trade_cooldown_until: None,
+            in_debt_since: None,
+            crew_id: None,
+            joined_at: Utc::now(),
+        }
+    }
+
+    fn property(owner: Option<&Player>) -> Property {
+        Property {
+            game_id: Uuid::nil(),
+            bbl: 1,
+            owner_player_id: owner.map(|p| p.id),
+            worth: 20_000,
+            health: INTACT.into(),
+            listed_at: None,
+            vested: 0,
+            apy: 0.0,
+            burns: 0,
+            foreclosed: false,
+            on_auction: false,
+        }
+    }
+
+    /// A scripted Rng: returns the given rolls in order, then 0.99.
+    fn rolls(values: &[f64]) -> impl FnMut() -> f64 + '_ {
+        let mut values = values.iter().copied();
+        move || values.next().unwrap_or(0.99)
+    }
+
+    fn ok(r: RuleResult) -> Outcome {
+        r.unwrap_or_else(|e| panic!("expected ok, got: {e}"))
+    }
+    fn err(r: RuleResult) -> String {
+        match r {
+            Ok(o) => panic!("expected an error, got: {}", o.message),
+            Err(e) => e,
+        }
+    }
+
+    #[test]
+    fn buy_pays_the_worth_and_posts_a_sale() {
+        let me = player("Antonio Alto");
+        let a = ok(buy(&me, &property(None), ADDRESS));
+        assert_eq!(a.property.owner_player_id, Some(me.id));
+        assert_eq!(a.player.balance, 80_000);
+        assert_eq!(a.cash, Some((-20_000, "buy")));
+        assert_eq!(a.news[0].kind, "sale");
+        assert_eq!(a.news[0].text, "Antonio Alto bought 1 Test St for $20,000.");
+    }
+
+    #[test]
+    fn buy_refuses_owned_foreclosed_or_unaffordable() {
+        let me = player("Antonio Alto");
+        let tony = player("Tony Soprano");
+        assert!(err(buy(&me, &property(Some(&tony)), ADDRESS)).contains("isn't on the market"));
+        assert!(err(buy(&me, &property(Some(&me)), ADDRESS)).contains("already own"));
+        let foreclosed = Property {
+            foreclosed: true,
+            ..property(None)
+        };
+        assert!(err(buy(&me, &foreclosed, ADDRESS)).contains("foreclosed"));
+        let pricey = Property {
+            worth: 500_000,
+            ..property(None)
+        };
+        assert!(err(buy(&me, &pricey, ADDRESS)).contains("Not enough money"));
+    }
+
+    #[test]
+    fn buy_works_in_jail() {
+        let me = Player {
+            status: JAILED.into(),
+            ..player("Antonio Alto")
+        };
+        assert_eq!(
+            ok(buy(&me, &property(None), ADDRESS))
+                .property
+                .owner_player_id,
+            Some(me.id)
+        );
+    }
+
+    #[test]
+    fn sell_pays_worth_times_1_3_and_puts_it_back_on_the_market() {
+        let me = player("Antonio Alto");
+        let a = ok(sell(&me, &property(Some(&me)), ADDRESS));
+        assert_eq!(a.player.balance, 126_000);
+        assert_eq!(a.property.owner_player_id, None);
+        assert_eq!(a.cash, Some((26_000, "sell")));
+    }
+
+    #[test]
+    fn sell_only_your_own() {
+        let me = player("Antonio Alto");
+        let tony = player("Tony Soprano");
+        assert!(err(sell(&me, &property(Some(&tony)), ADDRESS)).contains("don't own"));
+    }
+
+    #[test]
+    fn burn_pays_1_6_keeps_it_burnt_at_25_percent_and_counts_the_burn() {
+        let me = player("Antonio Alto");
+        let a = ok(burn(&me, &property(Some(&me)), ADDRESS, &mut rolls(&[0.0])));
+        assert_eq!(a.player.balance, 132_000);
+        assert_eq!(a.property.owner_player_id, Some(me.id));
+        assert_eq!(
+            (
+                a.property.health.as_str(),
+                a.property.worth,
+                a.property.burns
+            ),
+            (BURNT, 5_000, 1)
+        );
+        assert_eq!(a.news[0].kind, "burn");
+    }
+
+    #[test]
+    fn cant_burn_a_burnt_property_until_its_repaired() {
+        let me = player("Antonio Alto");
+        let burnt = Property {
+            health: BURNT.into(),
+            ..property(Some(&me))
+        };
+        assert!(err(burn(&me, &burnt, ADDRESS, &mut rolls(&[0.0]))).contains("already burnt"));
+    }
+
+    #[test]
+    fn no_foreclosure_risk_before_the_4th_burn_even_on_a_0_roll() {
+        let me = player("Antonio Alto");
+        let p = Property {
+            burns: 2,
+            ..property(Some(&me))
+        };
+        assert!(
+            !ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.0])))
+                .property
+                .foreclosed
+        );
+    }
+
+    #[test]
+    fn from_the_4th_burn_50_percent_foreclosure_with_no_payout() {
+        let me = player("Antonio Alto");
+        let p = Property {
+            burns: 3,
+            ..property(Some(&me))
+        };
+        assert!(
+            !ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.5])))
+                .property
+                .foreclosed
+        );
+        let seized = ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.49, 0.99])));
+        assert_eq!(seized.property.owner_player_id, None);
+        assert!(seized.property.foreclosed);
+        assert_eq!(seized.property.burns, 4);
+        assert_eq!(
+            (seized.player.balance, seized.player.foreclosures),
+            (100_000, 1)
+        );
+        assert_eq!(seized.cash, None);
+        assert_eq!(seized.news.last().unwrap().kind, "foreclosure");
+    }
+
+    #[test]
+    fn burn_refused_in_jail() {
+        let me = Player {
+            status: JAILED.into(),
+            ..player("Antonio Alto")
+        };
+        assert_eq!(
+            err(burn(&me, &property(Some(&me)), ADDRESS, &mut rolls(&[0.0]))),
+            JAIL_MESSAGE
+        );
+    }
+
+    #[test]
+    fn jail_chance_0_before_the_5th_foreclosure_then_50_plus_15_each_capped() {
+        let chances: Vec<f64> = [4, 5, 6, 7, 8, 9, 12]
+            .into_iter()
+            .map(jail_chance)
+            .collect();
+        let expected = [0.0, 0.5, 0.65, 0.8, 0.95, 1.0, 1.0];
+        for (got, want) in chances.iter().zip(expected) {
+            assert!((got - want).abs() < 1e-9, "{chances:?}");
+        }
+    }
+
+    #[test]
+    fn a_5th_foreclosure_sends_you_to_jail_on_a_roll_under_50_percent() {
+        let me = Player {
+            foreclosures: 4,
+            ..player("Antonio Alto")
+        };
+        let p = Property {
+            burns: 3,
+            ..property(Some(&me))
+        };
+        let free = ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.0, 0.5])));
+        assert_eq!(
+            (free.player.foreclosures, free.player.status.as_str()),
+            (5, "active")
+        );
+        let jailed = ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.0, 0.49])));
+        assert_eq!(jailed.player.status, JAILED);
+        assert_eq!(jailed.news.last().unwrap().kind, "jail");
+        assert!(jailed.message.ends_with("You're going to jail."));
+    }
+
+    #[test]
+    fn jail_blocks_transfers_but_not_buy_invest_sell() {
+        let me = Player {
+            status: JAILED.into(),
+            ..player("Antonio Alto")
+        };
+        let tony = player("Tony Soprano");
+        assert_eq!(
+            err(transfer(&me, &property(Some(&me)), ADDRESS, Some(&tony))),
+            JAIL_MESSAGE
+        );
+        ok(invest(&me, &property(Some(&me)), ADDRESS));
+        ok(sell(&me, &property(Some(&me)), ADDRESS));
+        ok(buy(&me, &property(None), ADDRESS));
+    }
+
+    #[test]
+    fn invest_spends_5000_adds_6250_and_repairs_a_burnt_property() {
+        let me = player("Antonio Alto");
+        let p = Property {
+            health: BURNT.into(),
+            worth: 5_000,
+            ..property(Some(&me))
+        };
+        let a = ok(invest(&me, &p, ADDRESS));
+        assert_eq!(a.player.balance, 95_000);
+        assert_eq!(
+            (
+                a.property.worth,
+                a.property.vested,
+                a.property.health.as_str()
+            ),
+            (11_250, 5_000, INTACT)
+        );
+        assert!(a.message.contains("and repaired it"));
+    }
+
+    #[test]
+    fn enhanced_once_vested_reaches_half_the_worth() {
+        let me = player("Antonio Alto");
+        let p = Property {
+            vested: 10_000,
+            worth: 25_000,
+            ..property(Some(&me))
+        };
+        assert_eq!(ok(invest(&me, &p, ADDRESS)).property.health, INTACT); // vested 15,000 < 31,250 / 2
+        let p = Property {
+            vested: 12_000,
+            worth: 25_000,
+            ..property(Some(&me))
+        };
+        assert_eq!(ok(invest(&me, &p, ADDRESS)).property.health, ENHANCED); // vested 17,000 >= 31,250 / 2
+    }
+
+    #[test]
+    fn invest_needs_5000() {
+        let me = Player {
+            balance: 4_999,
+            ..player("Antonio Alto")
+        };
+        assert!(err(invest(&me, &property(Some(&me)), ADDRESS)).contains("Not enough money"));
+    }
+
+    #[test]
+    fn transfer_gives_the_property_away_and_posts_it() {
+        let me = player("Antonio Alto");
+        let tony = player("Tony Soprano");
+        let a = ok(transfer(&me, &property(Some(&me)), ADDRESS, Some(&tony)));
+        assert_eq!(a.property.owner_player_id, Some(tony.id));
+        assert!(a.news[0].text.contains("transferred"));
+        assert_eq!(
+            err(transfer(&me, &property(Some(&me)), ADDRESS, Some(&me))),
+            "Pick another player to transfer to."
+        );
+        assert_eq!(
+            err(transfer(&me, &property(Some(&me)), ADDRESS, None)),
+            "Pick another player to transfer to."
+        );
+    }
+
+    #[test]
+    fn an_auction_locks_sell_burn_and_transfer_but_not_invest() {
+        let me = player("Antonio Alto");
+        let tony = player("Tony Soprano");
+        let p = Property {
+            on_auction: true,
+            ..property(Some(&me))
+        };
+        assert!(err(sell(&me, &p, ADDRESS)).contains("up for auction"));
+        assert!(err(burn(&me, &p, ADDRESS, &mut rolls(&[0.0]))).contains("up for auction"));
+        assert!(err(transfer(&me, &p, ADDRESS, Some(&tony))).contains("up for auction"));
+        ok(invest(&me, &p, ADDRESS));
+    }
+
+    #[test]
+    fn usd_formats_like_the_webapp() {
+        assert_eq!(usd(25_000), "$25,000");
+        assert_eq!(usd(1_234_567), "$1,234,567");
+        assert_eq!(usd(999), "$999");
+        assert_eq!(usd(-5_000), "-$5,000");
+    }
+}

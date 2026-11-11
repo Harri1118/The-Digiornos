@@ -32,7 +32,8 @@ Spec: `backend/ERD.md` (tables, decisions, realtime). Game rules: `webapp/src/ga
 
 ## Status
 - [x] Phase 1: sqlx migrations for every ERD table (incl. the RTS/market/cooldown/avatar columns; no GAME_EVENT trigger yet), 8-profile seed, register/login/logout/me with Bearer sessions, optional HTTPS (rustls). 8 `cargo test` integration tests on `digiornos_test`; curl-verified over HTTP and HTTPS (self-signed).
-- [ ] Phase 2
+- [x] Phase 2a: parcel API client (trait + in-process fake for tests); games: create / list / join (starting property far from the others) / start / snapshot (in-game clock); rules.ts ported to `src/rules.rs` (same numbers and messages; no close-by discount yet) behind buy / sell / burn / invest / transfer, each one transaction with row locks + ledger + news + events; per-player 3-min trade cooldown; market refresh loop (every 10–15 min: −4–5 unsold, +5–15 new). Migrations 3 (placement, `in_debt_since`) and 4 (`game_player.character` nullable for humans, `market` news kind). 32 `cargo test` tests; curl-verified against the real parcel API.
+- [ ] Phase 2b: auctions, sitdowns, chat/DMs, crews, game over (debt rule, standings, placements, wins, cleanup, agent deletion), records/stats endpoints
 - [ ] Phase 3
 - [ ] Phase 4
 - [ ] Phase 5

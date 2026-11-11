@@ -1,0 +1,128 @@
+use axum::{
+    Json,
+    extract::{
+        Path, State,
+        rejection::{JsonRejection, PathRejection},
+    },
+    http::StatusCode,
+};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use super::AppState;
+use crate::auth::CurrentAccount;
+use crate::entities::game::Game;
+use crate::error::{ApiError, ApiResult};
+use crate::games::{self, Action, ActionResult, GameSummary, Joined, NewGame, Snapshot};
+
+/// POST /games → a lobby hosted by the caller (who still joins like everyone else).
+pub async fn create(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    body: Result<Json<NewGame>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<Game>)> {
+    let Json(new) = body?;
+    let game = games::create_game(&state.pool, &current.account, new).await?;
+    Ok((StatusCode::CREATED, Json(game)))
+}
+
+/// GET /games: open lobbies + the caller's games.
+pub async fn list(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+) -> ApiResult<Json<Vec<GameSummary>>> {
+    Ok(Json(
+        games::list_games(&state.pool, &current.account).await?,
+    ))
+}
+
+/// GET /games/{id}: the snapshot (members only).
+pub async fn snapshot(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> ApiResult<Json<Snapshot>> {
+    let Path(id) = path?;
+    Ok(Json(
+        games::snapshot(&state.pool, &current.account, id).await?,
+    ))
+}
+
+/// POST /games/{id}/join
+pub async fn join(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> ApiResult<(StatusCode, Json<Joined>)> {
+    let Path(id) = path?;
+    let joined =
+        games::join_game(&state.pool, state.parcels.as_ref(), &current.account, id).await?;
+    Ok((StatusCode::CREATED, Json(joined)))
+}
+
+/// POST /games/{id}/start (host only)
+pub async fn start(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> ApiResult<Json<Game>> {
+    let Path(id) = path?;
+    Ok(Json(
+        games::start_game(&state.pool, state.parcels.as_ref(), &current.account, id).await?,
+    ))
+}
+
+/// POST /games/{id}/properties/{bbl}/{buy|sell|burn|invest}
+pub async fn property_action(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<(Uuid, i64, String)>, PathRejection>,
+) -> ApiResult<Json<ActionResult>> {
+    let Path((id, bbl, action)) = path?;
+    let action = match action.as_str() {
+        "buy" => Action::Buy,
+        "sell" => Action::Sell,
+        "burn" => Action::Burn,
+        "invest" => Action::Invest,
+        _ => return Err(ApiError::not_found("not found")),
+    };
+    Ok(Json(
+        games::act(
+            &state.pool,
+            state.parcels.as_ref(),
+            &current.account,
+            id,
+            bbl,
+            action,
+        )
+        .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct TransferBody {
+    pub to_player_id: Uuid,
+}
+
+/// POST /games/{id}/properties/{bbl}/transfer { to_player_id }
+pub async fn transfer(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<(Uuid, i64)>, PathRejection>,
+    body: Result<Json<TransferBody>, JsonRejection>,
+) -> ApiResult<Json<ActionResult>> {
+    let Path((id, bbl)) = path?;
+    let Json(TransferBody { to_player_id }) = body?;
+    let action = Action::Transfer { to_player_id };
+    Ok(Json(
+        games::act(
+            &state.pool,
+            state.parcels.as_ref(),
+            &current.account,
+            id,
+            bbl,
+            action,
+        )
+        .await?,
+    ))
+}
