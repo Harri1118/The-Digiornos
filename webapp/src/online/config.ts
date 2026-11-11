@@ -4,9 +4,19 @@
 //   BUN_PUBLIC_BACKEND_URL  e.g. https://digiornos-backend.up.railway.app   (default http://localhost:8080)
 //   BUN_PUBLIC_PARCEL_URL   e.g. https://digiornos-parcels.up.railway.app   (default http://localhost:4000)
 // Only literal `process.env.X` references are inlined; when a variable isn't set the reference stays
-// as is, and `process` doesn't exist in the browser, hence the typeof guard.
+// as is, and `process` doesn't exist in the browser, so reading it throws: hence the try. (Not a
+// `typeof process` guard: the guard isn't inlined, so it was false in the browser even when the
+// variable was set, and every build called the defaults.)
 
-const env = (value: string | undefined, fallback: string) => (value || fallback).replace(/\/+$/, "");
+const env = (read: () => string | undefined, fallback: string) => {
+  let value: string | undefined;
+  try {
+    value = read();
+  } catch {
+    // not set: `process` is undefined in the browser
+  }
+  return (value || fallback).replace(/\/+$/, "");
+};
 
-export const BACKEND_URL = env(typeof process !== "undefined" ? process.env.BUN_PUBLIC_BACKEND_URL : undefined, "http://localhost:8080");
-export const PARCEL_URL = env(typeof process !== "undefined" ? process.env.BUN_PUBLIC_PARCEL_URL : undefined, "http://localhost:4000");
+export const BACKEND_URL = env(() => process.env.BUN_PUBLIC_BACKEND_URL, "http://localhost:8080");
+export const PARCEL_URL = env(() => process.env.BUN_PUBLIC_PARCEL_URL, "http://localhost:4000");
