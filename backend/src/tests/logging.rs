@@ -2,8 +2,9 @@
 //! redaction rule: no password or session token reaches the logs, wherever it was sent (the
 //! WebSocket's `?token=`, the Authorization header, a JSON body, the MCP `session_token` argument).
 
+use std::cell::RefCell;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
@@ -36,13 +37,51 @@ impl io::Write for Captured {
     }
 }
 
+// One process-wide test subscriber, installed once, writing each line to the buffer of the test
+// running on that thread (none → dropped). Per-test `set_default` subscribers were flaky: tracing
+// caches "is anyone listening?" per log site and the max level globally, and tests starting and
+// ending in parallel kept invalidating those caches, so lines went missing at random.
+thread_local! {
+    static CAPTURE: RefCell<Option<Captured>> = const { RefCell::new(None) };
+}
+
+struct ThreadWriter;
+
+impl io::Write for ThreadWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        CAPTURE.with(|c| {
+            if let Some(captured) = &*c.borrow() {
+                captured.0.lock().unwrap().extend_from_slice(buf);
+            }
+        });
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Stops capturing on this thread when dropped.
+struct CaptureGuard;
+
+impl Drop for CaptureGuard {
+    fn drop(&mut self) {
+        CAPTURE.with(|c| *c.borrow_mut() = None);
+    }
+}
+
 impl Captured {
-    fn start(&self) -> tracing::subscriber::DefaultGuard {
-        let writer = self.clone();
-        tracing::subscriber::set_default(json_subscriber(
-            EnvFilter::new("trace,rmcp=warn"),
-            move || writer.clone(),
-        ))
+    fn start(&self) -> CaptureGuard {
+        static INSTALL: Once = Once::new();
+        INSTALL.call_once(|| {
+            tracing::subscriber::set_global_default(json_subscriber(
+                EnvFilter::new("trace,rmcp=warn"),
+                || ThreadWriter,
+            ))
+            .expect("no other global subscriber in tests");
+        });
+        CAPTURE.with(|c| *c.borrow_mut() = Some(self.clone()));
+        CaptureGuard
     }
     fn text(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
