@@ -31,8 +31,8 @@ describe("toPlayer", () => {
   });
 
   test("an agent: no icon, its character's picture", () => {
-    const p = toPlayer(serverPlayer({ name: "Tony Soprano", avatar: "players/tony-soprano.jpg", character: "tony-soprano" }));
-    expect(p).toMatchObject({ name: "Tony Soprano", icon: undefined, character: "tony-soprano", role: ROLE.MADE });
+    const p = toPlayer(serverPlayer({ name: "Anthony Soprano", avatar: "players/tony-soprano.jpg", character: "tony-soprano" }));
+    expect(p).toMatchObject({ name: "Anthony Soprano", icon: undefined, character: "tony-soprano", role: ROLE.MADE });
   });
 });
 
@@ -103,7 +103,7 @@ test("toStandings: the server's places and numbers, players from the snapshot, o
     [
       row({ place: 2, player_id: "p1", balance: 90_000, net_worth: 90_000, out_reason: "flipped" }),
       row({ place: 1, player_id: "p2", name: "adriana", balance: 10_000, property_worth: 23_600, net_worth: 33_600 }),
-      row({ place: 3, player_id: "gone", name: "Tony Soprano", avatar: "players/tony-soprano.jpg", character: "tony-soprano", out_reason: "debt" }),
+      row({ place: 3, player_id: "gone", name: "Anthony Soprano", avatar: "players/tony-soprano.jpg", character: "tony-soprano", out_reason: "debt" }),
     ],
     players,
     properties,
@@ -111,7 +111,7 @@ test("toStandings: the server's places and numbers, players from the snapshot, o
   expect(rows.map((r) => [r.rank, r.player.name, r.netWorth, r.properties, r.portfolio, r.out])).toEqual([
     [1, "adriana", 33_600, 2, 23_600, undefined],
     [2, "carmela", 90_000, 0, 0, "flipped"],
-    [3, "Tony Soprano", 0, 0, 0, "debt"],
+    [3, "Anthony Soprano", 0, 0, 0, "debt"],
   ]);
   // A player missing from the snapshot is rebuilt from the standing (an agent: their picture).
   expect(rows[2]!.player).toMatchObject({ id: "gone", character: "tony-soprano", icon: undefined });

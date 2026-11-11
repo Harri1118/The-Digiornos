@@ -10,7 +10,7 @@ describe("settings", () => {
         expect(nameError("x".repeat(24))).toBeNull();
         expect(nameError("x".repeat(25))).toContain("24");
         expect(nameError("  " + "x".repeat(24) + "  ")).toBeNull();
-        expect(nameError("tony soprano")).toContain("bot characters");
+        expect(nameError("anthony soprano")).toContain("bot characters");
     });
 
     test("stored settings: keep what's valid, default the rest", () => {
@@ -89,7 +89,7 @@ describe("newGameState", () => {
     test("me + the chosen bots, everyone with the starting balance", () => {
         expect(s.meId).toBe("player-0");
         expect(me).toMatchObject({ name: "Carmela", icon: "gem", balance: 250_000 });
-        expect(s.players.map((p) => p.name)).toEqual(["Carmela", "Tony Soprano", "Silvio Dante"]);
+        expect(s.players.map((p) => p.name)).toEqual(["Carmela", "Anthony Soprano", "Silvio Dante"]);
         expect(s.players.every((p) => p.balance === 250_000)).toBe(true);
     });
 
@@ -159,15 +159,15 @@ describe("bots as listed (menu face strip, Dev picker)", () => {
     test("alphabetical by the name shown, case- and punctuation-insensitive", () => {
         expect(names).toHaveLength(BOTS.length);
         expect(names.every((n, i) => i === 0 || compareNames(names[i - 1]!, n) <= 0)).toBe(true);
-        expect(names.slice(0, 5)).toEqual(["Adriana La Cerva", "A.J. Soprano", "Annalisa Zucca", "Artie Bucco", "Bobby Baccalieri"]);
+        expect(names.slice(0, 5)).toEqual(["Adriana La Cerva", "A.J. Soprano", "Annalisa Zucca", "Anthony Soprano", "Artie Bucco"]);
         expect(names.indexOf("Dr. Jennifer Melfi")).toBe(names.indexOf("Christopher Moltisanti") + 1);
-        expect(names.indexOf("Tony Blundetto")).toBe(names.indexOf("Tony Soprano") - 1);
+        expect(names.indexOf("Tony Blundetto")).toBe(names.indexOf("Vito Spatafore") - 1);
         expect(names.indexOf("Patsy Parisi")).toBe(names.indexOf("Paulie Walnuts") - 1);
         expect(names.at(-1)).toBe("Vito Spatafore");
     });
 
     test("the roster (dev ids) keeps its order", () => {
-        expect(BOTS[0]).toMatchObject({ id: "player-1", name: "Tony Soprano" });
+        expect(BOTS[0]).toMatchObject({ id: "player-1", name: "Anthony Soprano" });
         expect(BOTS.at(-1)).toMatchObject({ id: "player-33", name: "Patsy Parisi" });
     });
 });

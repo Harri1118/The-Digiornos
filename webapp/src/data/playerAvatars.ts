@@ -36,7 +36,7 @@ import vitoSpatafore from "@/assets/players/vito-spatafore.jpg";
 // To add one: save the image in src/assets/players/, import it here, and add `"<player id>": image`.
 // Images you add are committed and served with the site, so only use ones you have the right to use.
 export const PLAYER_AVATARS: Partial<Record<string, string>> = {
-  "player-1": tonySoprano, // Tony Soprano
+  "player-1": tonySoprano, // Anthony Soprano
   "player-2": feechLaManna, // Feech La Manna
   "player-3": christopherMoltisanti, // Christopher Moltisanti
   "player-4": paulieWalnuts, // Paulie Walnuts

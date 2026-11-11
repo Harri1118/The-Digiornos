@@ -39,7 +39,7 @@ export function defaultPlayer(): Player{
 // server's profile id (online games: the character an AI agent plays, and its picture); give it
 // explicitly, it isn't always derivable from the name (e.g. "Dr. Jennifer Melfi" → "jennifer-melfi").
 export const BOT_CHARACTERS: { name: string; profileId: string }[] = [
-    { name: "Tony Soprano", profileId: "tony-soprano" },
+    { name: "Anthony Soprano", profileId: "tony-soprano" },
     { name: "Feech La Manna", profileId: "feech-la-manna" },
     { name: "Christopher Moltisanti", profileId: "christopher-moltisanti" },
     { name: "Paulie Walnuts", profileId: "paulie-walnuts" },
