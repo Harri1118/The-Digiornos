@@ -22,6 +22,9 @@ pub const TRADE_COOLDOWN: Duration = Duration::minutes(3);
 
 // ---- create / list / join / start ----
 
+/// Default game length when `POST /games` doesn't say: 10 minutes for now.
+pub const DEFAULT_DURATION_MINUTES: i32 = 10;
+
 #[derive(Debug, Default, Deserialize)]
 pub struct NewGame {
     pub property_count: Option<i32>,
@@ -35,7 +38,8 @@ pub async fn create_game(pool: &PgPool, host: &Account, new: NewGame) -> ApiResu
     let property_count = new.property_count.unwrap_or(10);
     let starting_balance = new.starting_balance.unwrap_or(100_000);
     let price_scale = new.price_scale.unwrap_or(100);
-    let duration_minutes = new.duration_minutes.unwrap_or(120);
+    // 10-minute games for now (the user's call); longer ones later, by passing duration_minutes.
+    let duration_minutes = new.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
     let seconds_per_game_hour = new.seconds_per_game_hour.unwrap_or(120);
     if property_count < 0 {
         return Err(ApiError::bad_request("property_count can't be negative"));
