@@ -3,9 +3,14 @@ import { ArrowRightLeft, Flame, Gavel, MapPin, ShoppingCart, Tag, TrendingUp } f
 import houseImg from "@/assets/house.svg";
 import houseBurntImg from "@/assets/house-burnt.svg";
 import type { Property } from "@/entities/property/property";
+import type { Player } from "@/entities/player/player";
 
 type RightSidePanelProps = {
     property: Property | null;
+    // The current player, so their own properties read "You".
+    me: Player;
+    // Every player in the game, to name a property's owner.
+    players: Player[];
     // Opens the floating auction window for the selected property.
     onAuction: (property: Property) => void;
     // Opens the floating transfer-ownership window for the selected property.
@@ -14,15 +19,16 @@ type RightSidePanelProps = {
 
 // Static for now; these will come from state later.
 const destroyed = false;
-const owner = "You";
-const propertyValue = 24500;
 const isNearby = true;
 const nearbyDiscount = 0.1; // 10% off for nearby properties
 
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-export default function RightSidePanel({ property, onAuction, onTransfer }: RightSidePanelProps) {
+export default function RightSidePanel({ property, me, players, onAuction, onTransfer }: RightSidePanelProps) {
+    const ownerId = property?.owned_by ?? null;
+    const owner = ownerId === null ? "Unowned" : ownerId === me.id ? "You" : players.find((p) => p.id === ownerId)?.name ?? "Unknown player";
+    const propertyValue = property?.worth ?? 0;
     return (
         <div className="panel">
             <h2 className="panel-title">Selected property</h2>

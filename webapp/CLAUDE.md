@@ -117,3 +117,9 @@ For more information, read the Bun API docs in `node_modules/bun-types/docs/**.m
 - Colours are `:root` custom properties (dark theme); use them instead of raw hex.
 - Moving rules between sections can change the cascade (e.g. `.panel-btn` vs `.panel-btn-buy` have equal specificity). After any reorder, diff computed styles before/after rather than eyeballing.
 - Stretched hit areas (`::after { position: absolute; inset: 0 }` on a button, e.g. `.other-player-toggle`): any later sibling that gets a `transform` (like a rotated chevron) paints *above* the overlay and swallows clicks. Give decorative icons over the hit area `pointer-events: none`, and test toggles in both directions (open *and* close) with real clicks.
+
+## State (this project)
+
+- Property entries live in one place: `PropertiesProvider` (`src/context/propertiesContext.tsx`, wrapped around `<App />` in `frontend.tsx`). Read them with `useProperties()`: `properties`, `getProperty(id)`, `propertiesOf(playerId)`; change them with `updateProperty(id, changes)` (the hook for live backend updates).
+- Never keep a copy of a `Property` in other state or props that outlive a render: store its `id` and look it up (e.g. auction/transfer windows in `App.tsx`). A copy goes stale when the entry changes.
+- Ownership is on the property (`owned_by` = owner's `Player.id`), not on `Player`; a player's properties are `propertiesOf(player.id)`. Key anything new by `Player.id`, not by name.

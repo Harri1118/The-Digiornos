@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Player } from "@/entities/player/player";
+import { useProperties } from "@/context/propertiesContext";
 
 // Placeholder figures until real portfolio analytics exist.
 const ALLOCATION = [
@@ -26,7 +27,8 @@ const pct = (n: number, digits = 0) => `${(n * 100).toFixed(digits)}%`;
 export default function PortfolioOverview({ player }: { player: Player }) {
     const [hovered, setHovered] = useState<number | null>(null);
 
-    const worth = player.properties.reduce((sum, p) => sum + p.worth, 0);
+    const owned = useProperties().propertiesOf(player.id);
+    const worth = owned.reduce((sum, p) => sum + p.worth, 0);
     const noi = worth * CAP_RATE;
     const equity = worth * (1 - LTV);
     const annualCashFlow = noi - noi / DSCR;
@@ -56,7 +58,7 @@ export default function PortfolioOverview({ player }: { player: Player }) {
             <header className="portfolio-header">
                 <h2 className="portfolio-title">Portfolio overview</h2>
                 <p className="portfolio-subtitle">
-                    {player.name} · {player.properties.length} properties
+                    {player.name} · {owned.length} properties
                 </p>
             </header>
 

@@ -2,6 +2,7 @@ import type { Player } from "@/entities/player/player";
 import { useState } from "react";
 import { Maximize2, Minus, X } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
+import { useProperties } from "@/context/propertiesContext";
 
 // What the left panel asks App to open: one floating invite window per sitdown type.
 export type SitdownRequest = {
@@ -25,6 +26,7 @@ export default function Invite({ title, players, onClose, onBegin }: InvitePanel
     const [invited, setInvited] = useState<Set<string>>(new Set());
     const drag = useDraggable<HTMLDivElement>();
     const [minimized, setMinimized] = useState(false);
+    const { propertiesOf } = useProperties();
 
     const allInvited = players.length > 0 && players.every((p) => invited.has(p.name));
     // A sitdown needs at least two invited players.
@@ -92,7 +94,7 @@ export default function Invite({ title, players, onClose, onBegin }: InvitePanel
                                 />
                                 <span className="invite-name">{item.name}</span>
                                 <span className="invite-meta">
-                                    {item.properties.length} {item.properties.length === 1 ? "property" : "properties"}
+                                    {propertiesOf(item.id).length} {propertiesOf(item.id).length === 1 ? "property" : "properties"}
                                 </span>
                             </label>
                         </li>

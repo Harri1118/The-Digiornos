@@ -8,11 +8,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { PropertiesProvider } from "./context/propertiesContext";
 
 const elem = document.getElementById("root")!;
 const app = (
   <StrictMode>
-    <App />
+    <PropertiesProvider>
+      <App />
+    </PropertiesProvider>
   </StrictMode>
 );
 

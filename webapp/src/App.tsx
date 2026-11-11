@@ -16,13 +16,13 @@ import AuctionBox from "./components/ui/auctionbox";
 import Transfer from "./components/ui/transfer";
 import Scoreboard from "./components/ui/scoreboard";
 import Modal from "./components/ui/modal";
-import {CATEGORY_LABELS, sampleAddresses, selectTen, type SampleAddress} from "./data/sampleAddresses";
+import {CATEGORY_LABELS, sampleAddresses, type SampleAddress} from "./data/sampleAddresses";
 import Point from "@arcgis/core/geometry/Point";
 import SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";
-import { loadProperties, type Property } from "./entities/property/property";
+import type { Property } from "./entities/property/property";
+import { useProperties } from "./context/propertiesContext";
 import {defaultPlayer, loadOtherPlayers, type Player, PLAYER_STATUS} from "./entities/player/player";
 
-const properties = loadProperties();
 const otherPlayers = loadOtherPlayers();
 
 const markerSymbol = new SimpleMarkerSymbol({ color: "#c62828", size: 10, outline: { color: "white", width: 1.5 } });
@@ -38,6 +38,7 @@ export function App() {
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [player, setPlayer] = useState(defaultPlayer);
+  const { getProperty } = useProperties();
   // One floating window per player. Closed windows stay mounted (hidden) so each keeps its
   // message history and dragged position. `slot` picks the starting spot; `z` is the stacking order.
   const [chats, setChats] = useState<{ name: string; open: boolean; slot: number; z: number }[]>([]);
@@ -47,7 +48,8 @@ export function App() {
   const [sitdowns, setSitdowns] = useState<{ id: string; members: Player[]; slot: number; z: number }[]>([]);
 
   // One auction window per property, like chats: kept mounted (hidden) when closed so its bids survive.
-  const [auctions, setAuctions] = useState<{ property: Property; open: boolean; slot: number; z: number }[]>([]);
+  // Windows keep the property's id, not a copy, so they always show its current entry from the context.
+  const [auctions, setAuctions] = useState<{ propertyId: number; open: boolean; slot: number; z: number }[]>([]);
 
   // Chats, sitdown group chats and auctions share the docked starting spots: take the first one no open window uses.
   const firstFreeSlot = () => {
@@ -107,21 +109,21 @@ export function App() {
     const z = ++zCounter.current;
     const slot = firstFreeSlot();
     setAuctions((prev) =>
-      prev.some((a) => a.property.id === property.id)
-        ? prev.map((a) => (a.property.id === property.id ? { ...a, open: true, z } : a))
-        : [...prev, { property, open: true, slot, z }],
+      prev.some((a) => a.propertyId === property.id)
+        ? prev.map((a) => (a.propertyId === property.id ? { ...a, open: true, z } : a))
+        : [...prev, { propertyId: property.id, open: true, slot, z }],
     );
   };
   const closeAuction = (id: number) =>
-    setAuctions((prev) => prev.map((a) => (a.property.id === id ? { ...a, open: false } : a)));
+    setAuctions((prev) => prev.map((a) => (a.propertyId === id ? { ...a, open: false } : a)));
   const bringAuctionToFront = (id: number) => {
     const z = ++zCounter.current;
-    setAuctions((prev) => prev.map((a) => (a.property.id === id ? { ...a, z } : a)));
+    setAuctions((prev) => prev.map((a) => (a.propertyId === id ? { ...a, z } : a)));
   };
 
   // Transfer-ownership window (dummy UI): one at a time, for the property it was opened from.
-  const [transfer, setTransfer] = useState<{ property: Property; z: number } | null>(null);
-  const openTransfer = (property: Property) => setTransfer({ property, z: ++zCounter.current });
+  const [transfer, setTransfer] = useState<{ propertyId: number; z: number } | null>(null);
+  const openTransfer = (property: Property) => setTransfer({ propertyId: property.id, z: ++zCounter.current });
   const bringTransferToFront = () => setTransfer((t) => (t ? { ...t, z: ++zCounter.current } : t));
 
   // Scoreboard is a full-screen modal (covers everything), opened from the header.
@@ -195,7 +197,8 @@ function categoryLabel(a: SampleAddress) {
     };
   }, []);
 
-  const selectedProperty: Property | null = properties.find((p) => p.rawObj.id === selectedId) ?? null;
+  const selectedProperty: Property | null = (selectedId === null ? undefined : getProperty(selectedId)) ?? null;
+  const transferProperty = transfer ? getProperty(transfer.propertyId) : undefined;
 
   // Undo any rotation, pan or zoom: north-up again, framed around every marker.
   const recenter = () => {
@@ -286,21 +289,25 @@ function categoryLabel(a: SampleAddress) {
               <GroupChatBox members={s.members} onSalute={() => endSitdown(s.id)} />
             </div>
           ))}
-          {auctions.map((a) => (
-            <div
-              key={a.property.id}
-              className="chat-dock"
-              hidden={!a.open}
-              style={{ "--chat-col": a.slot % 2, "--chat-row": Math.floor(a.slot / 2), zIndex: stackIndex(a.z) } as CSSProperties}
-              onPointerDownCapture={() => bringAuctionToFront(a.property.id)}
-            >
-              <AuctionBox property={a.property} onClose={() => closeAuction(a.property.id)} />
-            </div>
-          ))}
-          {transfer && (
+          {auctions.map((a) => {
+            const property = getProperty(a.propertyId);
+            if (!property) return null;
+            return (
+              <div
+                key={a.propertyId}
+                className="chat-dock"
+                hidden={!a.open}
+                style={{ "--chat-col": a.slot % 2, "--chat-row": Math.floor(a.slot / 2), zIndex: stackIndex(a.z) } as CSSProperties}
+                onPointerDownCapture={() => bringAuctionToFront(a.propertyId)}
+              >
+                <AuctionBox property={property} onClose={() => closeAuction(a.propertyId)} />
+              </div>
+            );
+          })}
+          {transfer && transferProperty && (
             <div className="transfer-dock" style={{ zIndex: stackIndex(transfer.z) }} onPointerDownCapture={bringTransferToFront}>
               {/* key: switching property starts a fresh window */}
-              <Transfer key={transfer.property.id} property={transfer.property} players={otherPlayers} onClose={() => setTransfer(null)} />
+              <Transfer key={transfer.propertyId} property={transferProperty} players={otherPlayers} onClose={() => setTransfer(null)} />
             </div>
           )}
           {sitdownInvites.map((s) => (
@@ -331,7 +338,7 @@ function categoryLabel(a: SampleAddress) {
           </button>
           {rightOpen && 
             <div className="sidebar-content">
-              <RightSidePanel property={selectedProperty} onAuction={openAuction} onTransfer={openTransfer} />
+              <RightSidePanel property={selectedProperty} me={player} players={[player, ...otherPlayers]} onAuction={openAuction} onTransfer={openTransfer} />
             </div>}
         </aside>
       </div>

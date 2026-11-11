@@ -1,13 +1,13 @@
 import { loadOtherPlayers, type Player } from "@/entities/player/player";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Building2, CalendarPlus, ChevronRight, MapPin, MessageCircle, MoreHorizontal, UserPlus, Users, UserX, Wallet } from "lucide-react";
-import { sampleAddresses, selectTen } from "@/data/sampleAddresses";
 import { HEALTH, type Property } from "@/entities/property/property";
 import Modal from "./ui/modal";
 import PortfolioOverview from "./portfolioOverview";
 import NewsFeed, { NewsLog } from "./newsFeed";
 import { SAMPLE_NEWS } from "@/data/sampleNews";
 import type { SitdownRequest } from "./ui/invite";
+import { useProperties } from "@/context/propertiesContext";
 
 type LeftSidePanelProps = {
     player: Player;
@@ -21,9 +21,6 @@ type LeftSidePanelProps = {
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-// Static sample data for now; computed once instead of on every render.
-const nearbyProperties = selectTen(sampleAddresses);
-
 // Tony's crew are friends; everyone else is an opponent.
 const FRIEND_NAMES = new Set(["Tony Soprano", "Christopher Moltisanti", "Paulie Walnuts", "Silvio Dante", "Bobby Baccalieri"]);
 const otherPlayers = loadOtherPlayers();
@@ -34,10 +31,14 @@ const initialsOf = (name: string) => name.split(" ").map((w) => w[0]).join("").s
 
 export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsClearedThrough, onClearNews }: LeftSidePanelProps){
     //const [myLocations, setLocations] = useState(0);
-    const [properties, setProperties] = useState([]);
+
+    const { properties, propertiesOf } = useProperties();
+    const myProperties = propertiesOf(player.id);
+    // Placeholder until real location: the first ten properties on the map.
+    const nearbyProperties = useMemo(() => properties.filter((p) => p.rawObj.location != null).slice(0, 10), [properties]);
 
     const initials = initialsOf(player.name);
-    const portfolioWorth = player.properties.reduce((sum, p) => sum + p.worth, 0);
+    const portfolioWorth = myProperties.reduce((sum, p) => sum + p.worth, 0);
 
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
     const [newsLogOpen, setNewsLogOpen] = useState(false);
@@ -64,7 +65,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsC
             <div className="player-stats">
                 <div className="player-stat">
                     <span className="player-stat-label">Properties</span>
-                    <span className="player-stat-value">{player.properties.length}</span>
+                    <span className="player-stat-value">{myProperties.length}</span>
                 </div>
                 <button
                     type="button"
@@ -83,7 +84,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsC
                 <PortfolioOverview player={player} />
             </Modal>
             <CollapsibleSection title="My properties" defaultOpen>
-                <PropertyList properties={player.properties} emptyText="No properties owned." />
+                <PropertyList properties={myProperties} emptyText="No properties owned." />
             </CollapsibleSection>
 
             <CollapsibleSection title="Close by properties">
@@ -149,6 +150,7 @@ function OtherPlayerItem({ player, variant, onOpenChat }: { player: Player; vari
     const [expanded, setExpanded] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
+    const owned = useProperties().propertiesOf(player.id);
 
     // Close the "..." menu on an outside click or Escape.
     useEffect(() => {
@@ -180,7 +182,7 @@ function OtherPlayerItem({ player, variant, onOpenChat }: { player: Player; vari
                     <span className="other-player-info">
                         <span className="other-player-name">{player.name}</span>
                         <span className="other-player-meta">
-                            {player.properties.length} {player.properties.length === 1 ? "property" : "properties"}
+                            {owned.length} {owned.length === 1 ? "property" : "properties"}
                         </span>
                     </span>
                 </button>
@@ -232,7 +234,7 @@ function OtherPlayerItem({ player, variant, onOpenChat }: { player: Player; vari
 
             {expanded && (
                 <div className="other-player-body">
-                    <PropertyList properties={player.properties} emptyText="No properties owned." />
+                    <PropertyList properties={owned} emptyText="No properties owned." />
                 </div>
             )}
         </li>

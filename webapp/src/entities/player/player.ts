@@ -1,6 +1,3 @@
-import { sampleAddresses, selectTen } from "@/data/sampleAddresses";
-import type { Property } from "../property/property";
-
 export enum PLAYER_STATUS{
     ACTIVE = "Active",
     DISCONNECTED = "Disconnected",
@@ -14,20 +11,20 @@ export enum ROLE{
     MADE = "Made Man",
 }
 export type Player = {
+    id: string, // stable player id; the backend will issue these
     name: string,
     balance: number,
     role: ROLE,
     status: PLAYER_STATUS,
-    properties: Property[],
 }
 
 export function defaultPlayer(): Player{
     let p: Player = {
+      id: "player-0",
       name: "Antonio Alto",
       balance: 100000,
       role: ROLE.CAPO,
       status: PLAYER_STATUS.ACTIVE,
-      properties: selectTen(sampleAddresses)
     }
     return p
 }
@@ -44,14 +41,12 @@ const OTHER_PLAYER_NAMES = [
 ];
 
 export function loadOtherPlayers(): Player[]{
-    // Skip whatever defaultPlayer() owns so no property has two owners.
-    const owned = new Set(defaultPlayer().properties.map((p) => p.id));
-    const unowned = selectTen(sampleAddresses.filter((a) => !owned.has(a.id)));
+    // Their properties are assigned in loadProperties() (property.ts).
     return OTHER_PLAYER_NAMES.map((name, i) => ({
+        id: `player-${i + 1}`,
         name,
         balance: 100000,
         role: ROLE.MADE,
         status: PLAYER_STATUS.ACTIVE,
-        properties: unowned.slice(i, i + 1),
     }));
 }

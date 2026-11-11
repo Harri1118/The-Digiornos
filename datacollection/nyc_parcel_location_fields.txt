@@ -1,0 +1,52 @@
+NYC PARCEL LOCATION + ADDRESS FIELDS (MapPLUTO ZIP only)
+==============================================================================
+Source  : https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/mappluto/nyc_mappluto_26v2_shp.zip
+Example : 41-29 38 STREET, Queens, NY 11101  (BBL 4002150015)
+Where   : record #329,912 of 856,687 in MapPLUTO.shp (shape) and MapPLUTO.dbf (fields), linked by position
+Generated 2026-11-10 from data/locations.zip. Only parcel/coordinate and address data shown.
+
+1) PARCEL ID (.dbf)
+------------------------------------------------------------------------------
+  field       type            value                     meaning
+  BBL         decimal(19,11)  4002150015                Parcel ID: borough(1) + block(5) + lot(4). Join key to the financial roll (parid)
+  BoroCode    integer(10)     4                         Borough number: 1 Manhattan, 2 Bronx, 3 Brooklyn, 4 Queens, 5 Staten Island
+  Block       integer(10)     215                       Tax block within the borough
+  Lot         integer(5)      15                        Tax lot within the block
+
+2) ADDRESS (.dbf)
+------------------------------------------------------------------------------
+  field       type            value                     meaning
+  Address     text(39)        41-29 38 STREET           House number + street name, as one string (no city/state stored)
+  ZipCode     integer(10)     11101                     5-digit ZIP code
+  Borough     text(2)         QN                        Borough code: MN, BX, BK, QN, SI (city / county are implied by this)
+
+3) COORDINATES + PARCEL SIZE (.dbf)
+------------------------------------------------------------------------------
+  field       type            value                     meaning
+  Latitude    decimal(19,11)  40.7466363                Point inside the parcel, WGS84 degrees (map-ready)
+  Longitude   decimal(19,11)  -73.9262542               Point inside the parcel, WGS84 degrees (map-ready)
+  XCoord      integer(10)     1004684                   Same point, NY State Plane x in US feet
+  YCoord      integer(10)     211305                    Same point, NY State Plane y in US feet
+  Shape_Area  decimal(19,11)  2544.8371233              Area of the parcel polygon, square feet
+  Shape_Leng  decimal(19,11)  0                         Perimeter of the polygon, feet. Not filled in (0) in this release; compute from the points if needed
+
+4) PARCEL SHAPE (.shp record, binary; little-endian after an 8-byte big-endian header)
+------------------------------------------------------------------------------
+  shape_type  int32                             5 (Polygon)
+  bbox        4 x float64                       xmin 1004632.255, ymin 211285.909, xmax 1004736.649, ymax 211326.076
+  num_parts   int32                             1 (number of rings)
+  num_points  int32                             5
+  parts       1 x int32                         [0] (index where each ring starts)
+  points      5 x (float64 x, float64 y)        listed below; first point = last point (closed ring)
+  points (x, y) in NY State Plane, US feet:
+    (1004736.6493, 211310.6214)
+    (1004732.8688, 211285.9092)
+    (1004632.2548, 211301.3635)
+    (1004636.0353, 211326.0761)
+    (1004736.6493, 211310.6214)
+
+5) COORDINATE SYSTEM OF THE SHAPE (.prj)
+------------------------------------------------------------------------------
+  NAD_1983_StatePlane_New_York_Long_Island_FIPS_3104_Feet
+  Lambert Conformal Conic, NAD83, US feet (EPSG:2263). The polygon points must be converted to
+  longitude/latitude (EPSG:4326) for GeoJSON / the web map; Latitude/Longitude above already are.

@@ -3,6 +3,7 @@ import { Maximize2, Minus, X } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
 import type { Player } from "@/entities/player/player";
 import type { Property } from "@/entities/property/property";
+import { useProperties } from "@/context/propertiesContext";
 
 type TransferProps = {
     property: Property;
@@ -16,6 +17,7 @@ export default function Transfer({ property, players, onClose }: TransferProps) 
     const [recipient, setRecipient] = useState<string | null>(null);
     const [minimized, setMinimized] = useState(false);
     const drag = useDraggable<HTMLDivElement>();
+    const { propertiesOf } = useProperties();
 
     return (
         <div className="invite" ref={drag.ref} style={drag.style} role="dialog" aria-label="Transfer ownership">
@@ -57,7 +59,7 @@ export default function Transfer({ property, players, onClose }: TransferProps) 
                                     />
                                     <span className="invite-name">{p.name}</span>
                                     <span className="invite-meta">
-                                        {p.properties.length} {p.properties.length === 1 ? "property" : "properties"}
+                                        {propertiesOf(p.id).length} {propertiesOf(p.id).length === 1 ? "property" : "properties"}
                                     </span>
                                 </label>
                             </li>

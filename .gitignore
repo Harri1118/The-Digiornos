@@ -6,6 +6,9 @@ out
 dist
 *.tgz
 
+# Rust build output (cargo build); Cargo.lock stays committed
+/backend/target/
+
 # code coverage
 coverage
 *.lcov

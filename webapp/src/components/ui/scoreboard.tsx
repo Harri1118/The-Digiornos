@@ -1,5 +1,6 @@
 import { Trophy } from "lucide-react";
 import type { Player } from "@/entities/player/player";
+import { useProperties } from "@/context/propertiesContext";
 
 type ScoreboardProps = {
     players: Player[];
@@ -12,10 +13,12 @@ const formatUSD = (n: number) =>
 
 // Modal body: ranks every player by net worth (cash + portfolio).
 export default function Scoreboard({ players, me }: ScoreboardProps) {
+    const { propertiesOf } = useProperties();
     const rows = players
         .map((p) => {
-            const portfolio = p.properties.reduce((sum, prop) => sum + prop.worth, 0);
-            return { player: p, portfolio, netWorth: p.balance + portfolio };
+            const owned = propertiesOf(p.id);
+            const portfolio = owned.reduce((sum, prop) => sum + prop.worth, 0);
+            return { player: p, count: owned.length, portfolio, netWorth: p.balance + portfolio };
         })
         .sort((a, b) => b.netWorth - a.netWorth || a.player.name.localeCompare(b.player.name));
     // Equal net worth shares a rank ("1, 2, 2, 4").
@@ -54,7 +57,7 @@ export default function Scoreboard({ players, me }: ScoreboardProps) {
                                         {r.player.name}
                                         {isMe && <span className="scoreboard-you">You</span>}
                                     </th>
-                                    <td className="num">{r.player.properties.length}</td>
+                                    <td className="num">{r.count}</td>
                                     <td className="num">{formatUSD(r.portfolio)}</td>
                                     <td className="num">{formatUSD(r.player.balance)}</td>
                                     <td className="num scoreboard-net">{formatUSD(r.netWorth)}</td>

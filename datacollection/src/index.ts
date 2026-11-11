@@ -1,29 +1,36 @@
-import { download, type PrepareOptions } from "./parse/parseZip";
-
+import { checkIfLinkIsCsv } from "./helpers";
+import { downloadCsv } from "./injest/CSV";
+import { downloadZip } from "./injest/ZIP";
+import { prepareDb } from "./prepareDB/preparedb";
+import * as fs from "fs";
+import { resolve } from "node:path";
+import { setupDb } from "./setupDb";
 //Parcels - ZIP file: MapPLUTO 26v2 shapefile (NYC Department of City Planning)
-const AddressZIPLink = "https://s-media.nyc.gov/agencies/dcp/assets/files/zip/data-tools/bytes/mappluto/nyc_mappluto_26v2_shp.zip";
+const AddressZIPLink = process.env.ZIP_LINK;
 // Property Valuation and Assessment Data Tax Classes 1,2,3,4", NYC Department of Finance
-const TaxAddressLink = "https://data.cityofnewyork.us/resource/8y4t-faws.csv?$select=parid,easement,housenum_lo,housenum_hi,street_name,zip_code,curmkttot,curmktland,curacttot,curactland,curtxbtot&$where=year='2027'%20AND%20period=3&$limit=3000000";
+const TaxAddressLink = process.env.CSV_ZIP_LINK ?? process.env.CSV_RAW_LINK;
 
-const dbPath = "../db/locations.sqlite";
+// Resolved from this file (src/), so it is datacollection/db/ wherever the process starts.
+const dbPath = resolve(import.meta.dir, "../db/locations.sqlite");
 
-// Step 1: Download ZIP
+console.log("Address link: " + AddressZIPLink + "\n");
+console.log("------------------------------------------");
+console.log("Tax address link: " + TaxAddressLink + "\n");
 
-// Call a download method which fetches + downloads the ZIP into data
-// Step 2: Download TaxAddressLink csv
-// Call a download method which fetches + downloads the CSV file into data
+if (!fs.existsSync(dbPath)) {
+  console.log("No db detected, begin initialization script...");
 
-// Step 3: Prepare the Database, clear tmp and make a new one. define DDL
+  if (AddressZIPLink === undefined) {
+    throw new Error("HTTPS Address for parcel data is needed!");
+  }
 
-// Step 4: Prepare the DDL for the new DB
+  if (TaxAddressLink === undefined) {
+    throw new Error("HTTPS Address for pricing data is needed!");
+  }
+  // Setup DB Script
+  await setupDb(dbPath, AddressZIPLink, TaxAddressLink);
+} else {
+  console.log("Db already present.");
+}
 
-// Step 5. Make method which takes in filepaths for both ZIP and CSV. Parse
-// ZIP first, create entries. Then parse CSV and match the entries to the DB entries & update.
-// The ZIP is one transaction, then CSV is a separate transaction
-
-// Step 6. Search for any blank fields. For each, find similar-ish addreses &
-// then calculate avg from those entries and update the fields with an estimation.
-// Fallback, it will just calculate an avg from the burrow it hails in, and also
-// make the avg a 5% random margin of error.
-
-// Step 7. Construct API to call it. 
+// Step 7. Construct API to call it.
