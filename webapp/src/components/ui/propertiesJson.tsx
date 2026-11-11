@@ -3,8 +3,7 @@ import { Braces, Check, Copy } from "lucide-react";
 import { useGame } from "@/context/gameContext";
 
 // TEMPORARY (remove once the map shows the parcels): every property object as JSON, for checking the
-// data. Online: the server's game properties merged with their parcel-API details; dev games: the
-// local Property objects.
+// data: the `Property` objects (game state + `details`, the whole parcel), online and in dev games.
 export default function PropertiesJson() {
   const { debugProperties, mode } = useGame();
   const text = JSON.stringify(debugProperties, null, 2);
@@ -28,7 +27,7 @@ export default function PropertiesJson() {
             <Braces size={18} aria-hidden="true" /> Properties JSON
           </h2>
           <p className="scoreboard-subtitle">
-            {debugProperties.length} properties · {mode === "online" ? "server game state + parcel API details" : "local dev game"} · temporary
+            {debugProperties.length} properties · {mode === "online" ? "server game state + parcel details" : "local dev game"} · temporary
           </p>
         </div>
         <button type="button" className="site-btn" onClick={copy}>

@@ -204,7 +204,7 @@ pub async fn join_game(
         &mut tx,
         game_id,
         "player",
-        json!({ "player_id": player_id, "joined": true, "bbl": parcel.BBL }),
+        json!({ "player_id": player_id, "joined": true, "bbl": parcel.BBL, "parcels": [parcel.for_event()] }),
     )
     .await?;
 
@@ -288,6 +288,11 @@ pub async fn start_game(
             rules::MIN_PLAYERS_TO_START
         )));
     }
+    // The starting properties (the game is locked, so no join can add one now).
+    let starting: Vec<i64> = sqlx::query_scalar("SELECT bbl FROM game_property WHERE game_id = $1")
+        .bind(game_id)
+        .fetch_all(&mut *tx)
+        .await?;
     sqlx::query(
         "UPDATE game SET status = 'in_progress', started_at = now(), next_market_refresh_at = now() WHERE id = $1",
     )
@@ -297,6 +302,10 @@ pub async fn start_game(
     tx.commit().await?;
 
     tracing::info!(%game_id, players, "game started");
+    // One game at a time (for now): the parcel store keeps only this game's parcels from here on.
+    if let Err(err) = parcels.game_started(game_id, &starting).await {
+        tracing::error!(%game_id, error = %err, "clearing the parcel store failed (it keeps old parcels)");
+    }
     if let Err(err) = market::refresh_game(pool, parcels, game_id).await {
         tracing::error!(%game_id, error = %err, "first market refresh failed (the loop will retry)");
     }
@@ -311,7 +320,7 @@ pub struct Snapshot {
     pub game_hours: Option<f64>, // in-game hours elapsed (None before the start)
     pub me: Uuid,                // the caller's player id
     pub players: Vec<PlayerView>,
-    pub properties: Vec<Property>, // owned, on the market, and foreclosed; parcel details by bbl from the parcel API
+    pub properties: Vec<Property>, // owned, on the market, and foreclosed; parcel details by bbl: POST /games/{id}/parcels
     pub standings: Option<Vec<Standing>>, // once the game has ended
     #[serde(flatten)]
     pub social: crate::social::SocialSnapshot, // crews, my_invites, my_sitdowns, news

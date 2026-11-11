@@ -48,6 +48,27 @@ pub async fn snapshot(
     ))
 }
 
+/// POST /games/{id}/parcels [BBLs] → those of the game's parcels, as the parcel API sends them.
+pub async fn parcels(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<Vec<i64>>, JsonRejection>,
+) -> ApiResult<Json<Vec<crate::parcel_api::Parcel>>> {
+    let Path(id) = path?;
+    let Json(bbls) = body?;
+    Ok(Json(
+        game::parcels::game_parcels(
+            &state.pool,
+            state.parcels.as_ref(),
+            &current.account,
+            id,
+            &bbls,
+        )
+        .await?,
+    ))
+}
+
 /// POST /games/{id}/join
 pub async fn join(
     State(state): State<AppState>,

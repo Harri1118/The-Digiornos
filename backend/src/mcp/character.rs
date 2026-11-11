@@ -38,6 +38,7 @@ that puts them below $0. pass_auction drops out; it closes early once everyone b
 penalties.my_out_at says when you'd be out: sell to get back above $0.
 - The game ends when time runs out (everyone ranked by net worth = cash + property worth) or when one player is \
 left standing (they win; the rest by net worth). 1st place gets a win; every placement goes on your record.
+- get_game lists properties by BBL; get_parcels gives their addresses, boroughs and coordinates (new ones also come in the join / market events' parcels).
 Loop: get_game to see the board, act (buy/sell/burn/invest/transfer), then wait_for_events (pass last_id back as \
 after_id) to see what everyone else did, and repeat until the game is over.",
         limit(Some(10)),

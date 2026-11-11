@@ -86,6 +86,15 @@ pub struct PropertyArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ParcelsArgs {
+    pub game_id: Uuid,
+    /// BBLs from get_game's properties (at most 1000); BBLs not in this game are skipped.
+    pub bbls: Vec<i64>,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct TransferArgs {
     pub game_id: Uuid,
     pub bbl: i64,
@@ -609,6 +618,31 @@ impl DigiornosMcp {
                     a.bbl,
                     action,
                     Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Parcel details of properties in a game, by BBL: Address, Borough, ZipCode, Latitude / \
+                          Longitude, tax class, assessed values, lot shape. Ask only for the BBLs you need."
+    )]
+    async fn get_parcels(
+        &self,
+        Parameters(a): Parameters<ParcelsArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                game::parcels::game_parcels(
+                    self.pool(),
+                    self.state.parcels.as_ref(),
+                    &account,
+                    a.game_id,
+                    &a.bbls,
                 )
                 .await
             }

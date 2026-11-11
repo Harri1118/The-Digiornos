@@ -547,6 +547,7 @@ fn every_player_route_has_an_mcp_tool() {
             ("get", "/games") => &["list_games"],
             ("get", "/games/{id}") => &["get_game"],
             ("post", "/games/{id}/join") => &["join_game"],
+            ("post", "/games/{id}/parcels") => &["get_parcels"],
             ("post", "/games/{id}/start") => &["start_game"],
             ("post", "/games/{id}/flip") => &["flip"],
             ("post", "/games/{id}/properties/{bbl}/transfer") => &["transfer"],

@@ -127,11 +127,17 @@ pub async fn refresh_game(
         };
         post_news(&mut tx, game_id, "market", &text, None, None).await?;
     }
+    // The new listings' parcel details ride along, so clients can show them without asking.
+    let parcels: Vec<_> = new
+        .iter()
+        .filter(|p| added.contains(&p.BBL))
+        .map(|p| p.for_event())
+        .collect();
     emit(
         &mut tx,
         game_id,
         "property",
-        json!({ "market": { "added": added, "removed": removed } }),
+        json!({ "market": { "added": added, "removed": removed }, "parcels": parcels }),
     )
     .await?;
     tx.commit().await?;

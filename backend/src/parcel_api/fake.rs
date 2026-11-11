@@ -2,6 +2,7 @@
 //! further along the grid, so "the cheapest one far enough from the others" is predictable.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{ParcelApi, ParcelResult};
 use crate::parcel_api::Parcel;
@@ -14,6 +15,10 @@ pub struct FakeParcels {
     parcels: Vec<Parcel>,
     /// (exclude, keep_away_from) of every starting_property call, to check what joins asked for.
     pub starting_calls: Mutex<Vec<(Vec<i64>, Vec<i64>)>>,
+    /// How many lookup calls reached the "parcel API" (to check what the parcel store answers itself).
+    pub lookup_calls: AtomicUsize,
+    /// While true, lookups fail like an unreachable parcel API.
+    pub down: AtomicBool,
 }
 
 impl FakeParcels {
@@ -28,11 +33,18 @@ impl FakeParcels {
                 Longitude: Some(-74.2 + (i % SIDE) as f64 * 0.02),
                 curmkttot: Some(1_000_000.0 + i as f64 * 1_000.0),
                 curtaxclass: Some("1".into()),
+                // The real API sends more fields than `Parcel` types (and the lot's outline).
+                rest: serde_json::json!({ "AssessTot": i * 100, "points": [[1.0, 2.0], [3.0, 4.0]], "parts": [0] })
+                    .as_object()
+                    .unwrap()
+                    .clone(),
             })
             .collect();
         Self {
             parcels,
             starting_calls: Mutex::new(Vec::new()),
+            lookup_calls: AtomicUsize::new(0),
+            down: AtomicBool::new(false),
         }
     }
 
@@ -88,6 +100,12 @@ impl ParcelApi for FakeParcels {
     }
 
     fn lookup<'a>(&'a self, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>> {
+        self.lookup_calls.fetch_add(1, Ordering::SeqCst);
+        if self.down.load(Ordering::SeqCst) {
+            return Box::pin(async {
+                Err("http://fake-parcels/properties: connection refused".into())
+            });
+        }
         let found = self
             .parcels
             .iter()

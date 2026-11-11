@@ -233,7 +233,7 @@ erDiagram
 |---|---|---|
 | 1 | Real prices ($500k–$100M+) vs a $100,000 balance | **Scale down.** Not meant to be accurate: `worth = parcel price / GAME.price_scale` (e.g. 100) when the game deals the property. |
 | 2 | Crews | **Clans, several per game.** Everyone starts in none. A crew has a name and a capo; the capo invites; inviting another crew's capo **merges** their crew in (the inviter stays capo); the capo leaving dissolves it. Minor MVP feature. |
-| 3 | Parcel data | **Fetched when needed** from the parcel API by BBL; nothing copied into Postgres. (Needs a lookup-by-BBL endpoint; details to come.) |
+| 3 | Parcel data | Nothing copied into Postgres. The backend keeps the parcels dealt into the game in its own local SQLite (`parcel_store/`), saved when they enter the game (join, market refresh), and serves them to clients (`POST /games/{id}/parcels`, live events); browsers never call the parcel API (2026-11-11). |
 | 4 | Money | **Ledger.** Every balance change is a `LEDGER_ENTRY`; `GAME_PLAYER.balance` is its running total. |
 | 5 | Chat history | **Kept in full.** Sitdown messages are **deleted when the sitdown ends** (Salute: `SITDOWN.ended_at` set, its `CHAT_MESSAGE` rows removed). DM messages **stay** (closing the window deletes nothing). A DM starts as a **request** (`DM_THREAD.status = requested`). |
 | 6 | Bots | **AI agents play the other players** through the backend's **MCP server**: they register there (`ACCOUNT.kind = agent`) and must pick a **`PROFILE`** (a character: persona, voice, playstyle) that they roleplay. Humans don't need a profile. |
@@ -258,8 +258,8 @@ erDiagram
 | GAME_EVENT | (realtime) | The feed the WebSocket and the MCP event tools read; short-lived. |
 | GAME | (none yet) | Game settings, status pill, Elapsed clock (`started_at`). |
 | GAME_PLAYER | `Player` (id, name, balance, role, status, foreclosures) | One row per player per game, human or agent. `character` picks the name and picture (`playerAvatars.ts`). |
-| PARCEL | `PropertyDTO` / `PropertyDetails` | Stays in the parcel API. |
-| GAME_PROPERTY | `Property` (owned_by, worth, status_health, vested, apy, burns, foreclosed, on_auction, details) | Key is (game, bbl). `rawObj` / `details` are fetched from the parcel API by BBL when needed. |
+| PARCEL | `PropertyDTO` / `PropertyDetails` | Lives in the parcel API; the backend's SQLite keeps a copy of the current game's parcels. |
+| GAME_PROPERTY | `Property` (owned_by, worth, status_health, vested, apy, burns, foreclosed, on_auction, details) | Key is (game, bbl). `details` (the whole parcel) comes from the backend (`POST /games/{id}/parcels`, live events). |
 | CREW, CREW_INVITE | `FRIEND_NAMES` (crew vs opponents), Kick from / Invite to Social Club | Today the crew is hard-coded. |
 | AUCTION, BID, AUCTION_INVITE | `AuctionBox` state (visibility, countdown, top bid, invites) | Moves to the server, which holds private bids and runs the timer. |
 | SITDOWN, SITDOWN_MEMBER | `sitdowns` / `SitdownRequest` in `App.tsx` | Salute sets `ended_at`. |

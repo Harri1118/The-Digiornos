@@ -152,6 +152,20 @@ describe("starting properties (39 addresses on the map)", () => {
         expect(props.some((p) => p.address === "0" || /^PO BOX/i.test(p.address))).toBe(false);
     });
 
+    test("dev properties carry the sample's coordinates as the parcel's Latitude / Longitude", () => {
+        const props = loadProperties("me", bots(2));
+        for (const p of props) {
+            expect(p.details).not.toBeNull();
+            expect(p.details!.Latitude).toBe(p.rawObj!.location!.latitude);
+            expect(p.details!.Longitude).toBe(p.rawObj!.location!.longitude);
+            expect(p.details!.Address).toBe(p.address);
+            // What the sample doesn't have is null; a dev game is local, every property a "starting" one.
+            expect(p.details!.points).toBeNull();
+            expect(p.details!.XCoord).toBeNull();
+            expect(p).toMatchObject({ game_id: "dev", listed_at: null });
+        }
+    });
+
     test("few bots: I get the full 10", () => {
         const props = loadProperties("me", bots(2));
         expect(owned(props, "me")).toBe(10);

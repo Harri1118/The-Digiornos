@@ -1,15 +1,18 @@
 //! Client for the parcel API (../parcelAPI): the read-only catalogue of NYC parcels.
 //! Behind a trait so tests run against an in-process fake instead of the real service.
 
-use std::{future::Future, pin::Pin};
+use std::{future::Future, pin::Pin, time::Duration};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use uuid::Uuid;
 
 #[cfg(test)]
 pub mod fake;
 
-/// A parcel as the parcel API sends it (only the fields the game uses; same names as its JSON).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A parcel as the parcel API sends it: the fields the game uses, typed, and every other one in
+/// `rest`, so it serializes back to the same JSON (same names) for clients and the parcel store.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[allow(non_snake_case)] // the parcel API's field names
 pub struct Parcel {
     pub BBL: i64,
@@ -20,12 +23,31 @@ pub struct Parcel {
     pub Longitude: Option<f64>,
     pub curmkttot: Option<f64>, // market value: the real price
     pub curtaxclass: Option<String>,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, Value>,
 }
+
+/// Real parcels as JSON (5,000 sampled, 2026-11-11): median 706 B, p99 1.2 KB, max 57.6 KB.
+pub const EVENT_PARCEL_MAX_BYTES: usize = 4096;
 
 impl Parcel {
     /// What the property is worth in this game: the real price scaled down, at least $1.
     pub fn worth(&self, price_scale: i32) -> i64 {
         ((self.curmkttot.unwrap_or(0.0) / f64::from(price_scale)).round() as i64).max(1)
+    }
+
+    /// The parcel for a realtime event: the whole parcel, unless it's over `EVENT_PARCEL_MAX_BYTES`
+    /// (a rare huge lot outline): then without the outline (`points`, `parts` left out), which
+    /// clients fetch from `POST /games/{id}/parcels`. Keeps a 15-listing market event under ~60 KB.
+    pub fn for_event(&self) -> Value {
+        let mut json = serde_json::to_value(self).expect("a parcel serializes");
+        if json.to_string().len() > EVENT_PARCEL_MAX_BYTES
+            && let Value::Object(fields) = &mut json
+        {
+            fields.remove("points");
+            fields.remove("parts");
+        }
+        json
     }
 }
 
@@ -44,6 +66,11 @@ pub trait ParcelApi: Send + Sync {
     -> ParcelResult<'a, Vec<Parcel>>;
     /// These parcels (unknown BBLs are skipped).
     fn lookup<'a>(&'a self, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>>;
+    /// A game just started with these starting properties. The parcel store (`StoringParcelApi`)
+    /// drops every other parcel; nothing to do for the parcel API itself.
+    fn game_started<'a>(&'a self, _game_id: Uuid, _starting: &'a [i64]) -> ParcelResult<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// The real parcel API over HTTP (`PARCEL_URL`).
@@ -56,11 +83,21 @@ impl HttpParcelApi {
     pub fn new(base_url: &str) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_owned(),
-            http: reqwest::Client::new(),
+            // Bounded, so a parcel API that doesn't answer (e.g. a wrong private address) fails the
+            // request instead of hanging it. Every call takes milliseconds.
+            http: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(Duration::from_secs(15))
+                .build()
+                .expect("an HTTP client"),
         }
     }
 
-    async fn post(&self, path: &str, body: serde_json::Value) -> Result<Vec<Parcel>, String> {
+    async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Result<Vec<T>, String> {
         let url = format!("{}{path}", self.base_url);
         let res = self
             .http
@@ -68,7 +105,7 @@ impl HttpParcelApi {
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("{url}: {e}"))?;
+            .map_err(|e| format!("{url}: {}", crate::error::chain(&e)))?;
         if !res.status().is_success() {
             return Err(format!(
                 "{url}: {} {}",
@@ -76,7 +113,9 @@ impl HttpParcelApi {
                 res.text().await.unwrap_or_default()
             ));
         }
-        res.json().await.map_err(|e| format!("{url}: {e}"))
+        res.json()
+            .await
+            .map_err(|e| format!("{url}: {}", crate::error::chain(&e)))
     }
 }
 
@@ -117,5 +156,32 @@ impl ParcelApi for HttpParcelApi {
             }
             self.post("/properties", serde_json::json!(bbls)).await
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_carry_the_whole_parcel_unless_its_outline_is_huge() {
+        let fake = fake::FakeParcels::new();
+        let small = fake.get(fake::FIRST_BBL).clone();
+        assert_eq!(
+            small.for_event(),
+            serde_json::to_value(&small).unwrap(),
+            "whole"
+        );
+
+        let mut huge = small.clone();
+        let points: Vec<[f64; 2]> = (0..500)
+            .map(|i| [1_000_000.5 + f64::from(i), 200_000.25])
+            .collect();
+        huge.rest.insert("points".into(), serde_json::json!(points));
+        let event = huge.for_event();
+        assert!(event.get("points").is_none() && event.get("parts").is_none());
+        assert_eq!(event["Address"], small.Address);
+        assert_eq!(event["AssessTot"], small.rest["AssessTot"]);
+        assert!(event.to_string().len() <= EVENT_PARCEL_MAX_BYTES);
     }
 }

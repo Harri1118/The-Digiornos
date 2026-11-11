@@ -41,22 +41,17 @@ export const toCrew = (c: ServerCrew): Crew => ({ id: c.id, name: c.name, capoId
 // The server's news items (snapshot / "View all") as feed items.
 export const toNews = (n: ServerNewsItem): NewsItem => ({ id: n.id, kind: n.kind as NewsKind, text: n.text, at: Date.parse(n.at) });
 
-// `parcel` (from the parcel API) has the address and details; until it arrives the BBL stands in.
+// `parcel` (the parcel API's data, via the backend) has the address and details; until it arrives the BBL stands in.
 export function toProperty(p: ServerProperty, parcel: Parcel | undefined): Property {
   return {
     id: p.bbl,
+    game_id: p.game_id,
     address: parcel?.Address ?? `BBL ${p.bbl}`,
     owned_by: p.owner_player_id,
     worth: p.worth,
     status_health: HEALTHS[p.health] ?? HEALTH.INTACT,
-    details: {
-      Borough: parcel?.Borough ?? null,
-      ZipCode: parcel?.ZipCode ?? null,
-      curtaxclass: parcel?.curtaxclass ?? null,
-      AssessTot: parcel?.AssessTot ?? null,
-      AssessLand: parcel?.AssessLand ?? null,
-      Shape_Area: parcel?.Shape_Area ?? null,
-    },
+    details: parcel ?? null, // the whole parcel, as the backend sent it
+    listed_at: p.listed_at,
     vested: p.vested,
     apy: p.apy,
     burns: p.burns,
@@ -73,12 +68,31 @@ export function toClock(game: Game): GameClock {
   };
 }
 
-// BBLs in the snapshot whose parcel details aren't cached yet, in batches the parcel API accepts.
+// BBLs in the snapshot whose parcel details aren't cached yet, in batches the backend accepts
+// (POST /games/:id/parcels, at most 1000).
+// A parcel from a live event without its outline (`points` absent: it was large) counts as missing.
 export function missingParcels(properties: ServerProperty[], cached: ReadonlyMap<number, Parcel>, batch = 1000): number[][] {
-  const missing = [...new Set(properties.map((p) => p.bbl))].filter((bbl) => !cached.has(bbl));
+  const whole = (p: Parcel | undefined) => p !== undefined && "points" in p;
+  const missing = [...new Set(properties.map((p) => p.bbl))].filter((bbl) => !whole(cached.get(bbl)));
   const batches: number[][] = [];
   for (let i = 0; i < missing.length; i += batch) batches.push(missing.slice(i, i + batch));
   return batches;
+}
+
+// The parcels a live event carries (a join's starting property, a market refresh's new listings:
+// `payload.parcels`, whole unless the outline was large) go straight into the cache, so the snapshot
+// refetch that follows has every address without asking. A parcel already cached is kept (it may be
+// the whole one). True if any were new.
+export function addEventParcels(payload: unknown, cache: Map<number, Parcel>): boolean {
+  const parcels = (payload as { parcels?: unknown } | null)?.parcels;
+  if (!Array.isArray(parcels)) return false;
+  let added = false;
+  for (const p of parcels as Parcel[]) {
+    if (typeof p?.BBL !== "number" || cache.has(p.BBL)) continue;
+    cache.set(p.BBL, p);
+    added = true;
+  }
+  return added;
 }
 
 // Whether (and why) the game is over for me: I'm out (flipped / debt) even while the others play

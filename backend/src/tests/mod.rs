@@ -12,6 +12,7 @@ mod live;
 mod logging;
 mod mcp;
 mod out_players;
+mod parcels;
 mod penalties;
 mod profiles;
 mod social;

@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { PLAYER_STATUS, ROLE } from "@/entities/player/player";
 import { HEALTH } from "@/entities/property/property";
 import type { Game, Parcel, ServerPlayer, ServerProperty, ServerStanding } from "./api";
-import { addNews, missingParcels, toClock, toGameOver, toNewsItem, toPlayer, toProperty, toStandings } from "./mapping";
+import { routeEvent, type EventHandlers, type LiveFrame } from "./live";
+import { addEventParcels, addNews, missingParcels, toClock, toGameOver, toNewsItem, toPlayer, toProperty, toStandings } from "./mapping";
 
 const serverPlayer = (extra: Partial<ServerPlayer> = {}): ServerPlayer => ({
   id: "p1", game_id: "g1", account_id: "a1", name: "carmela", avatar: "fish", character: null, role: "made_man",
@@ -13,9 +14,14 @@ const serverProperty = (extra: Partial<ServerProperty> = {}): ServerProperty => 
   game_id: "g1", bbl: 4002150015, owner_player_id: "p1", worth: 11_800, health: "intact", listed_at: null,
   vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
 });
+// A whole parcel, as the parcel API sends it (and the backend passes on).
 const parcel = (bbl: number): Parcel => ({
-  BBL: bbl, Address: "41-29 38 STREET", Borough: "QN", ZipCode: 11101, Latitude: 40.75, Longitude: -73.92,
-  AssessTot: 70_800, AssessLand: 21_000, Shape_Area: 2500, curmkttot: 1_180_000, curtaxclass: "1",
+  BBL: bbl, BoroCode: 4, Borough: "QN", Address: "41-29 38 STREET", ZipCode: 11101,
+  AssessTot: 70_800, AssessLand: 21_000, ExemptTot: 0, curmkttot: 1_180_000, curtaxclass: "1",
+  Latitude: 40.75, Longitude: -73.92, XCoord: 1003456, YCoord: 213456, Shape_Area: 2500,
+  shape_type: 5, bbox_xmin: 1003440, bbox_ymin: 213440, bbox_xmax: 1003470, bbox_ymax: 213470,
+  num_parts: 1, num_points: 5, parts: [0],
+  points: [[1003440, 213440], [1003470, 213440], [1003470, 213470], [1003440, 213470], [1003440, 213440]],
 });
 
 describe("toPlayer", () => {
@@ -43,20 +49,23 @@ describe("toPlayer", () => {
 });
 
 describe("toProperty", () => {
-  test("with its parcel: address and details", () => {
-    const p = toProperty(serverProperty({ health: "burnt", burns: 2, vested: 5000, apy: 0.05 }), parcel(4002150015));
-    expect(p).toMatchObject({
-      id: 4002150015, address: "41-29 38 STREET", owned_by: "p1", worth: 11_800, status_health: HEALTH.DISREPAIR,
+  test("with its parcel: the game state, and every parcel field as sent", () => {
+    const sent = parcel(4002150015);
+    const p = toProperty(serverProperty({ health: "burnt", burns: 2, vested: 5000, apy: 0.05, listed_at: "2026-11-11T10:05:00Z" }), sent);
+    expect(p).toEqual({
+      id: 4002150015, game_id: "g1", address: "41-29 38 STREET", owned_by: "p1", worth: 11_800, status_health: HEALTH.DISREPAIR,
+      details: sent, listed_at: "2026-11-11T10:05:00Z",
       burns: 2, vested: 5000, apy: 0.05, foreclosed: false, on_auction: false,
-      details: { Borough: "QN", ZipCode: 11101, curtaxclass: "1", AssessTot: 70_800, AssessLand: 21_000, Shape_Area: 2500 },
     });
-    expect(p.rawObj).toBeUndefined();
+    // Nothing dropped, the outline included (and fields the type doesn't know, if the API adds some).
+    const extra = { ...sent, NewField: 7 } as Parcel;
+    expect(toProperty(serverProperty(), extra).details).toEqual(extra);
+    expect(Object.keys(p.details!).sort()).toEqual(Object.keys(sent).sort());
   });
 
-  test("before its parcel arrives: the BBL stands in", () => {
+  test("before its parcel arrives: the BBL stands in, no details", () => {
     const p = toProperty(serverProperty({ owner_player_id: null, health: "enhanced" }), undefined);
-    expect(p).toMatchObject({ address: "BBL 4002150015", owned_by: null, status_health: HEALTH.ENHANCED });
-    expect(p.details.Borough).toBeNull();
+    expect(p).toMatchObject({ address: "BBL 4002150015", owned_by: null, status_health: HEALTH.ENHANCED, details: null, listed_at: null });
   });
 });
 
@@ -68,6 +77,46 @@ describe("toClock", () => {
   test("no ends_at (no limit, or not sent): no end", () => {
     expect(toClock({ ...game, ends_at: null }).endsAt).toBeNull();
     expect(toClock({ ...game, ends_at: undefined }).endsAt).toBeNull();
+  });
+});
+
+describe("parcels from live events", () => {
+  // A market refresh, as the WebSocket (and wait_for_events) sends it.
+  const refresh = (parcels: unknown[]): LiveFrame => ({
+    id: 90, type: "property", created_at: "2026-11-11T10:10:00Z",
+    payload: { market: { added: parcels.map((p) => (p as Parcel).BBL), removed: [7] }, parcels },
+  });
+
+  test("a market refresh's parcels are cached at once: the refetched snapshot needs no request", () => {
+    const cache = new Map<number, Parcel>([[1, parcel(1)]]);
+    const frame = refresh([parcel(2), parcel(3)]);
+    // As the online provider handles it: cache the parcels, then refetch the snapshot.
+    const handlers: EventHandlers = { property: (payload) => (addEventParcels(payload, cache), "refetch") };
+    expect(routeEvent(frame, handlers)).toBe("refetch");
+    expect([...cache.keys()].sort()).toEqual([1, 2, 3]);
+    const snapshot = [1, 2, 3].map((bbl) => serverProperty({ bbl, owner_player_id: bbl === 1 ? "p1" : null }));
+    expect(missingParcels(snapshot, cache)).toEqual([]); // nothing for POST /parcels
+    const shown = snapshot.map((p) => toProperty(p, cache.get(p.bbl)));
+    expect(shown.map((p) => p.address)).toEqual(["41-29 38 STREET", "41-29 38 STREET", "41-29 38 STREET"]);
+    expect(shown[2]!.details).toEqual(parcel(3));
+  });
+
+  test("a join's starting parcel too; a cached parcel isn't replaced; junk is ignored", () => {
+    const cache = new Map<number, Parcel>([[1, parcel(1)]]);
+    expect(addEventParcels({ player_id: "p2", joined: true, bbl: 5, parcels: [parcel(5)] }, cache)).toBe(true);
+    expect(cache.get(5)).toEqual(parcel(5));
+    expect(addEventParcels({ parcels: [{ ...parcel(1), Address: "CHANGED" }] }, cache)).toBe(false);
+    expect(cache.get(1)!.Address).toBe("41-29 38 STREET");
+    expect(addEventParcels({ bbl: 1, owner_player_id: "p1" }, cache)).toBe(false); // an action's property event
+    expect(addEventParcels({ parcels: [null, { Address: "no BBL" }] }, cache)).toBe(false);
+  });
+
+  test("a parcel sent without its large outline is shown at once, and fetched whole", () => {
+    const { points: _p, parts: _q, ...noOutline } = parcel(8);
+    const cache = new Map<number, Parcel>();
+    addEventParcels(refresh([noOutline]).payload, cache);
+    expect(toProperty(serverProperty({ bbl: 8 }), cache.get(8)).address).toBe("41-29 38 STREET");
+    expect(missingParcels([serverProperty({ bbl: 8 })], cache)).toEqual([[8]]);
   });
 });
 

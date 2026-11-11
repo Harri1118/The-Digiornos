@@ -4,7 +4,7 @@ import { GameContext, type ActionResult, type GameContextValue } from "@/context
 import { Link, navigate } from "@/lib/navigation";
 import { setMenuNote } from "@/lib/menuNote";
 import { api, type Auction, type AuctionResult, type DmThread, type Parcel, type Result, type ServerActionResult, type ServerChatMessage, type Snapshot } from "./api";
-import { addNews, missingParcels, toClock, toCrew, toGameOver, toNews, toNewsItem, toPlayer, toProperty, toStandings } from "./mapping";
+import { addEventParcels, addNews, missingParcels, toClock, toCrew, toGameOver, toNews, toNewsItem, toPlayer, toProperty, toStandings } from "./mapping";
 import { dropSession, useSession } from "./session";
 import { useGameEvents } from "./useGameEvents";
 import type { EventHandlers, StopReason } from "./live";
@@ -18,7 +18,8 @@ import { OnlineContext, type OnlineApi, type OnlineResult } from "./onlineContex
 // type (crew, sitdown, auction, bid, penalty, property, player, presence, game_over…) refetches the
 // snapshot, debounced. The snapshot is polled only while the socket is down. Actions are REST calls
 // whose answers are merged in at once; the server's message or error text is what callers show.
-// Parcel details (address, borough…) come from the parcel API by BBL, fetched once each.
+// Parcel details (address, borough, coordinates…) come from the backend by BBL (POST /games/:id/parcels),
+// fetched once each on load; parcels that enter the game later arrive in the join / market events.
 // GameContext carries what dev games share; OnlineContext (useOnline) what only online games have.
 
 const POLL_MS = 2000;
@@ -46,18 +47,18 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
   meRef.current = snapshot?.me ?? "";
 
   const loadParcels = useCallback(async (s: Snapshot) => {
-    if (fetchingParcels.current) return;
+    if (fetchingParcels.current || !token) return;
     const batches = missingParcels(s.properties, parcels.current);
     if (!batches.length) return;
     fetchingParcels.current = true;
     for (const batch of batches) {
-      const r = await api.parcels(batch);
-      if (!r.ok) break; // the parcel API is down: addresses show as BBLs, retried on the next refetch
+      const r = await api.parcels(token, gameId, batch);
+      if (!r.ok) break; // the server can't get them: addresses show as BBLs, retried on the next refetch
       for (const p of r.data) parcels.current.set(p.BBL, p);
     }
     fetchingParcels.current = false;
     setParcelsVersion((v) => v + 1);
-  }, []);
+  }, [token, gameId]);
 
   const refresh = useCallback(async () => {
     if (!token) return;
@@ -108,7 +109,14 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
     const social = (_payload: unknown, frame: Parameters<NonNullable<EventHandlers[string]>>[1]) => {
       dispatch({ type: "event", frame, me: meRef.current });
     };
+    // A join or market refresh carries the new properties' parcels: cached at once, then the refetch.
+    const withParcels = (payload: unknown) => {
+      if (addEventParcels(payload, parcels.current)) setParcelsVersion((v) => v + 1);
+      return "refetch" as const;
+    };
     return {
+      property: withParcels,
+      player: withParcels,
       news: (payload, frame) => {
         const item = toNewsItem(payload, frame.created_at);
         if (item) setLiveNews((feed) => addNews(feed, [item]));
@@ -274,8 +282,8 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       news,
       newsClearedThrough: snapshot.news_cleared_through ?? 0,
       clearNews,
-      // TEMPORARY (Properties JSON tab): the server's property merged with its parcel-API details.
-      debugProperties: snapshot.properties.map((p) => ({ ...p, parcel: parcels.current.get(p.bbl) ?? null })),
+      // TEMPORARY (Properties JSON tab): the properties as mapped: game state + the whole parcel.
+      debugProperties: properties,
       clock: toClock(snapshot.game),
       over: toGameOver(snapshot.game, snapshot.players.find((p) => p.id === snapshot.me), Date.now()),
       finalStandings: snapshot.standings ? toStandings(snapshot.standings, players, properties) : undefined,

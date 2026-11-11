@@ -5,6 +5,7 @@ pub mod auctions;
 pub mod events;
 pub mod game_over;
 pub mod market;
+pub mod parcels;
 pub mod penalties;
 pub mod presence;
 pub mod records;

@@ -12,6 +12,7 @@ mod game;
 mod logging;
 mod mcp;
 mod parcel_api;
+mod parcel_store;
 mod social;
 #[cfg(test)]
 mod tests;
@@ -28,8 +29,18 @@ async fn main() {
         .expect("failed to connect to or migrate the database");
     let parcel_url = env::var("PARCEL_URL").unwrap_or_else(|_| "http://localhost:4000".into());
     let grace = game_over_grace();
+    // Parcels that enter a game are saved to the backend's own SQLite file and served from there.
+    let parcel_db_path =
+        env::var("PARCEL_DB_PATH").unwrap_or_else(|_| "data/parcels.sqlite".into());
+    let parcel_store = parcel_store::ParcelStore::open(std::path::Path::new(&parcel_db_path))
+        .await
+        .unwrap_or_else(|e| panic!("failed to open the parcel store at {parcel_db_path}: {e}"));
+    let parcels_stored = parcel_store.count().await.unwrap_or(-1);
     let parcels: Arc<dyn parcel_api::ParcelApi> =
-        Arc::new(parcel_api::HttpParcelApi::new(&parcel_url));
+        Arc::new(parcel_store::storing::StoringParcelApi::new(
+            parcel_store,
+            Arc::new(parcel_api::HttpParcelApi::new(&parcel_url)),
+        ));
     tokio::spawn(game::market::run(pool.clone(), parcels.clone()));
     tokio::spawn(game::game_over::run(pool.clone(), grace));
     // Realtime: committed events pushed by Postgres (LISTEN/NOTIFY) to the WebSocket and MCP.
@@ -47,6 +58,7 @@ async fn main() {
         tls,
         cors_origins.as_deref(),
         &parcel_url,
+        (&parcel_db_path, parcels_stored),
         grace,
     )
     .await;
@@ -92,6 +104,7 @@ async fn log_startup(
     tls: bool,
     cors_origins: Option<&str>,
     parcel_url: &str,
+    (parcel_db, parcels_stored): (&str, i64),
     grace: chrono::Duration,
 ) {
     let (migrations, latest_migration): (i64, Option<i64>) =
@@ -142,6 +155,8 @@ async fn log_startup(
         cors,
         admins,
         parcel_api,
+        parcel_db,
+        parcels_stored,
         migrations,
         latest_migration,
         db_pool_max = pool.options().get_max_connections(),

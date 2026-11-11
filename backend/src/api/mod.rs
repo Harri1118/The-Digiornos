@@ -56,6 +56,8 @@ pub fn router(state: AppState) -> Router {
         .route("/games", post(games::create).get(games::list))
         .route("/games/{id}", get(games::snapshot))
         .route("/games/{id}/join", post(games::join))
+        // parcel details (address, coordinates…) of the game's BBLs: the browser's only source
+        .route("/games/{id}/parcels", post(games::parcels))
         .route("/games/{id}/start", post(games::start))
         .route("/games/{id}/flip", post(games::flip))
         // the game's events over a WebSocket (api/live.rs)

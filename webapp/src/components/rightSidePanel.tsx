@@ -134,27 +134,27 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                             </div>
                             <div className="panel-detail-row">
                                 <dt>Borough</dt>
-                                <dd>{orDash(property.details.Borough, (b) => BOROUGHS[b] ?? b)}</dd>
+                                <dd>{orDash((property.details?.Borough ?? null), (b) => BOROUGHS[b] ?? b)}</dd>
                             </div>
                             <div className="panel-detail-row">
                                 <dt>ZIP code</dt>
-                                <dd>{orDash(property.details.ZipCode, (z) => String(z).padStart(5, "0"))}</dd>
+                                <dd>{orDash((property.details?.ZipCode ?? null), (z) => String(z).padStart(5, "0"))}</dd>
                             </div>
                             <div className="panel-detail-row">
                                 <dt>Tax class</dt>
-                                <dd>{orDash(property.details.curtaxclass, String)}</dd>
+                                <dd>{orDash((property.details?.curtaxclass ?? null), String)}</dd>
                             </div>
                             <div className="panel-detail-row">
                                 <dt>Assessed value</dt>
-                                <dd className="panel-detail-value">{orDash(property.details.AssessTot, formatUSD)}</dd>
+                                <dd className="panel-detail-value">{orDash((property.details?.AssessTot ?? null), formatUSD)}</dd>
                             </div>
                             <div className="panel-detail-row">
                                 <dt>Assessed land</dt>
-                                <dd className="panel-detail-value">{orDash(property.details.AssessLand, formatUSD)}</dd>
+                                <dd className="panel-detail-value">{orDash((property.details?.AssessLand ?? null), formatUSD)}</dd>
                             </div>
                             <div className="panel-detail-row">
                                 <dt>Lot size</dt>
-                                <dd className="panel-detail-value">{orDash(property.details.Shape_Area, (a) => `${Math.round(a).toLocaleString("en-US")} sq ft`)}</dd>
+                                <dd className="panel-detail-value">{orDash((property.details?.Shape_Area ?? null), (a) => `${Math.round(a).toLocaleString("en-US")} sq ft`)}</dd>
                             </div>
                         </dl>
                     </CollapsibleSection>

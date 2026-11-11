@@ -23,7 +23,9 @@ const dbPath = process.env.DB_PATH ?? resolve(import.meta.dir, "../db/locations.
 const health = new Health(dbPath);
 const server = Bun.serve({
   port: Number(process.env.PORT) || 4000,
-  hostname: "0.0.0.0",
+  // "::" = every interface, IPv6 and IPv4: Railway's private network (the backend calling
+  // http://<service>.railway.internal) is IPv6-only in older environments.
+  hostname: "::",
   routes: { "/health": () => health.response() },
   fetch: () => Response.json({ error: "The parcel database isn't ready yet: see /health" }, { status: 503 }),
 });

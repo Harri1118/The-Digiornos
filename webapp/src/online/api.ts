@@ -1,6 +1,7 @@
-import { BACKEND_URL, PARCEL_URL } from "./config";
+import type { PropertyDetails } from "@/entities/property/property";
+import { BACKEND_URL } from "./config";
 
-// The game server's REST API (backend/src/api) and the parcel API, as the browser calls them.
+// The game server's REST API (backend/src/api), as the browser calls it: the only server it talks to.
 // Shapes mirror the backend's JSON (snake_case, as sent). Every call resolves to a Result, never
 // throws: errors carry the server's `{ "error": "..." }` text, or a note that it couldn't be reached.
 
@@ -209,21 +210,9 @@ export type GameRecord = {
 
 export type ServerActionResult = { message: string; player: ServerPlayer; property: ServerProperty };
 
-// A parcel from the parcel API (only the fields the game shows; it sends more, incl. the shape).
-export type Parcel = {
-  BBL: number;
-  Address: string;
-  Borough: string | null;
-  ZipCode: number | null;
-  Latitude: number | null;
-  Longitude: number | null;
-  AssessTot: number | null;
-  AssessLand: number | null;
-  Shape_Area: number | null;
-  curmkttot: number | null;
-  curtaxclass: string | null;
-  [field: string]: unknown;
-};
+// A parcel as the parcel API sends it, served by the backend: the full parcel (`Property.details`).
+// Live events carry it too, without the outline (`points` / `parts` absent) when that's large.
+export type Parcel = PropertyDetails;
 
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
@@ -243,7 +232,7 @@ async function call<T>(base: string, path: string, init: { method?: string; body
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {
-    return { ok: false, status: 0, error: base === PARCEL_URL ? "Can't reach the parcel API." : UNREACHABLE };
+    return { ok: false, status: 0, error: UNREACHABLE };
   }
   const text = await res.text();
   let json: unknown = null;
@@ -328,6 +317,7 @@ export const api = {
   pass: (t: string, g: string, auctionId: string) => backend<AuctionResult>(`/games/${g}/auctions/${auctionId}/pass`, { method: "POST", token: t }),
   getAuction: (t: string, g: string, auctionId: string) => backend<Auction>(`/games/${g}/auctions/${auctionId}`, { token: t }),
 
-  // Parcel API: these BBLs' details (unknown ones are skipped), at most 1000 per call.
-  parcels: (bbls: number[]) => call<Parcel[]>(PARCEL_URL, "/properties", { method: "POST", body: bbls }),
+  // These BBLs' parcel details (the parcel API's data, from the backend's store; BBLs not in the
+  // game are skipped), at most 1000 per call.
+  parcels: (t: string, g: string, bbls: number[]) => backend<Parcel[]>(`/games/${g}/parcels`, { method: "POST", body: bbls, token: t }),
 };

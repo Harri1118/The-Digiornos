@@ -18,3 +18,11 @@
 ## Verify a worker's "all green" yourself (2026-11-11)
 - The logging worker reported 104/104, but on a clean copy of main its redaction test failed 4 runs out of 5. Its capture used per-test `tracing::subscriber::set_default`, and tracing's global caches (per-site interest, max level) race when tests run in parallel. A test that only passes alone, or with `--test-threads=1`, is broken.
 - **Rule:** to capture logs in tests, install ONE global subscriber (`Once`) that routes each line to a thread-local buffer, never per-test `set_default`. Before reporting a worker's work as done, run main's suite several times in a clean `git archive` copy.
+
+## Backend tests across processes; live runs on a test DB (2026-11-11)
+- **"Run the suite several times in parallel":** five `cargo test` processes at once on one test DB fail on clean main too (`social::news_pages_back_and_clear_is_per_player` assumes consecutive news ids; `live::wait_for_events_returns_within_100_ms_of_a_commit` is a 100 ms timing bound; `game_over:489`, `mcp:85`). Before blaming a change, run the same load on a clean `git archive origin/main` copy. The meaningful check is the suite run repeatedly (its tests already run in parallel threads): it must pass every time.
+- **A live backend on a test DB** runs its background loops (market refresh, game over) for every leftover `in_progress` test game (hundreds). Expect their log lines and side effects (e.g. rows in the parcel store), or use a fresh DB for live runs.
+
+## AgentGrid terminals (2026-11-11)
+- `spawn_terminal` with `initialCommand` can fail silently ("shell not ready after 3s — the initial command was not typed"): the pane sits at a prompt. For servers, pass `command` + `args` (e.g. `/bin/zsh -c "…"`) instead, and read a pane's output before killing it (one I killed had in fact started).
+
