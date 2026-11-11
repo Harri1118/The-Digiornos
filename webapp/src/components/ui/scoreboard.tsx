@@ -4,6 +4,7 @@ import { useGame } from "@/context/gameContext";
 import { isJailed, standings, type GameOver } from "@/game/rules";
 import { Link } from "@/lib/navigation";
 import { AvatarContent } from "../playerAvatar";
+import AiBadge from "../aiBadge";
 
 type ScoreboardProps = {
     players: Player[];
@@ -78,6 +79,7 @@ export default function Scoreboard({ players, meId, over }: ScoreboardProps) {
                                             <AvatarContent player={r.player} />
                                         </span>
                                         {r.player.name}
+                                        {r.player.isAgent && <AiBadge />}
                                         {isMe && <span className="scoreboard-you">You</span>}
                                         {over && !stillRunning && r.rank === 1 && <span className="scoreboard-winner">Winner</span>}
                                         {r.out === "flipped" && <span className="scoreboard-jailed">Flipped</span>}

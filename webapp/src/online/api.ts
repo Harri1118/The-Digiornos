@@ -41,6 +41,7 @@ export type GameSummary = Game & { players: number; joined: boolean };
 
 export type ServerPlayer = {
   id: string;
+  kind?: "human" | "agent"; // agents: AI players (MCP), shown as their character with an "AI" badge
   game_id: string;
   account_id: string;
   name: string;
@@ -73,6 +74,7 @@ export type ServerProperty = {
 // One row of the final standings: last one standing is 1st, then the rest by net worth.
 export type ServerStanding = {
   place: number; // 1 = winner
+  kind?: "human" | "agent";
   player_id: string;
   name: string;
   avatar: string | null;
@@ -90,6 +92,7 @@ export type Snapshot = {
   players: ServerPlayer[];
   properties: ServerProperty[];
   standings?: ServerStanding[] | null; // once the game has ended
+  last_event_id?: number; // the newest event in this game when it was read: the live socket's first `after`
 };
 
 export type FlipResult = { message: string; player: ServerPlayer; game: Game };

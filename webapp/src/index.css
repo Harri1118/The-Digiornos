@@ -1167,6 +1167,22 @@ a.site-btn {
   margin-bottom: 12px;
 }
 
+/* "AI" next to an agent's name (online: an AI agent playing a character): opponents, lobby, scoreboard */
+.ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding: 0 5px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+  color: var(--news-sitdown);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
 /* A human's profile icon: fills whichever avatar circle it's in (player summary, scoreboard, menu…) */
 .profile-icon {
   display: flex;

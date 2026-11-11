@@ -14,6 +14,9 @@ const KIND_LABEL: Record<NewsKind, string> = {
     foreclosure: "Foreclosure",
     jail: "Jail",
     crew: "Crew",
+    market: "Market",
+    out: "Out",
+    game_over: "Game over",
 };
 
 const ago = (at: number) => {
@@ -26,7 +29,7 @@ function NewsEntry({ item }: { item: NewsItem }) {
     return (
         <article className={`news-item news-${item.kind}`}>
             <div className="news-item-meta">
-                <span className="news-item-kind">{KIND_LABEL[item.kind]}</span>
+                <span className="news-item-kind">{KIND_LABEL[item.kind] ?? item.kind}</span>
                 <span className="news-item-time">{ago(item.at)}</span>
             </div>
             <p className="news-item-text">{item.text}</p>

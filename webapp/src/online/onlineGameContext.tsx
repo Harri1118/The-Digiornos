@@ -4,13 +4,19 @@ import { GameContext, ONLINE_ONLY_MESSAGE, type ActionResult, type GameContextVa
 import { Link, navigate } from "@/lib/navigation";
 import { setMenuNote } from "@/lib/menuNote";
 import { api, type Parcel, type ServerActionResult, type Snapshot } from "./api";
-import { missingParcels, toClock, toGameOver, toPlayer, toProperty, toStandings } from "./mapping";
+import { addNews, missingParcels, toClock, toGameOver, toNewsItem, toPlayer, toProperty, toStandings } from "./mapping";
 import { dropSession, useSession } from "./session";
+import { useGameEvents } from "./useGameEvents";
+import type { EventHandlers, StopReason } from "./live";
+import type { NewsItem } from "@/data/sampleNews";
 
-// An online game (/game/<id>): the server's snapshot is the game. Polled every POLL_MS until the
-// realtime WebSocket exists; actions are REST calls whose results are merged in right away. Parcel
-// details (address, borough…) come from the parcel API by BBL, fetched once each.
-// Features the server doesn't have yet (auctions, sitdowns, chat, crews) refuse with ONLINE_ONLY_MESSAGE.
+// An online game (/game/<id>): the server's snapshot is the game, kept current by its live events
+// (useGameEvents: the WebSocket). Events handled in place update their own state (news now; chat,
+// sitdowns, invites and auctions plug into `handlers` per type); any other event refetches the
+// snapshot (debounced). The snapshot is polled only while the socket is down. Actions are REST calls
+// whose results are merged in right away. Parcel details (address, borough…) come from the parcel
+// API by BBL, fetched once each.
+// Features not wired online yet (auctions, sitdowns, chat, crews) refuse with ONLINE_ONLY_MESSAGE.
 
 const POLL_MS = 2000;
 const NONE: Property[] = [];
@@ -24,6 +30,10 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
   const token = session?.token ?? null;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [problem, setProblem] = useState<Problem>(null);
+  // The first snapshot's last_event_id: the socket's first cursor (null until it's read).
+  const [after, setAfter] = useState<number | null>(null);
+  // News that arrived as live events (oldest first, each once).
+  const [news, setNews] = useState<NewsItem[]>([]);
   // Parcel details by BBL; `parcelsVersion` re-renders when new ones arrive.
   const parcels = useRef(new Map<number, Parcel>());
   const [parcelsVersion, setParcelsVersion] = useState(0);
@@ -49,6 +59,7 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
     if (r.ok) {
       setSnapshot(r.data);
       setProblem(null);
+      setAfter((a) => a ?? r.data.last_event_id ?? 0);
       void loadParcels(r.data);
       return;
     }
@@ -67,25 +78,45 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
     else if (!snapshot) setProblem({ title: "Can't load the game", text: r.error });
   }, [token, gameId, loadParcels, snapshot]);
 
-  // Poll: once now, then every POLL_MS (each poll waits for the previous one), until the game has
-  // ended: the final snapshot stays on screen even after the server clears the game.
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+  const ended = snapshot?.game.status === "ended";
   const endedRef = useRef(false);
-  endedRef.current = snapshot?.game.status === "ended";
+  endedRef.current = ended;
+
+  // The first snapshot (its last_event_id starts the socket).
   useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      await refreshRef.current();
-      if (!stopped && !endedRef.current) timer = setTimeout(tick, POLL_MS);
-    };
-    void tick();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
+    void refreshRef.current();
   }, [token, gameId]);
+
+  // Events handled in place, by type (social / economy events plug in here); the rest refetch.
+  const handlers = useMemo<EventHandlers>(
+    () => ({
+      news: (payload, frame) => {
+        const item = toNewsItem(payload, frame.created_at);
+        if (item) setNews((feed) => addNews(feed, [item]));
+      },
+    }),
+    [],
+  );
+  const onStop = useCallback((reason: StopReason) => {
+    if (reason === "unauthorized") dropSession();
+    else if (reason === "forbidden") setProblem({ title: "You're not in this game", text: "Join it from the menu's online games first." });
+    // Gone: torn down after it ended (keep the final standings on screen), or gone mid-game.
+    else if (!endedRef.current) {
+      setMenuNote("That game is over and was cleared from the server.");
+      navigate("/");
+    }
+  }, []);
+  const live = useGameEvents({ gameId, token, after, handlers, refetch: () => void refreshRef.current(), onStop });
+
+  // Poll only while the socket is down (it's retrying), and not once the game has ended: the final
+  // snapshot stays on screen even after the server clears the game.
+  useEffect(() => {
+    if (live !== "down" || ended) return;
+    const id = setInterval(() => void refreshRef.current(), POLL_MS);
+    return () => clearInterval(id);
+  }, [live, ended]);
 
   // An action's answer has my player and the property as they are now: merge them in at once.
   const mergeResult = useCallback((r: ServerActionResult) => {
@@ -127,7 +158,7 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       inviteToCrew: notYet,
       leaveCrew: notYet,
       kickFromCrew: notYet,
-      // Out for good; the game may end right away (last one standing). The next poll brings the rest.
+      // Out for good; the game may end right away (last one standing). Events / a refetch bring the rest.
       flip: async () => {
         if (!token) return { ok: false, error: "Log in to play online." };
         const r = await api.flip(token, gameId);
@@ -169,8 +200,8 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       isNearby: () => false,
       // The server is the source of truth; the next snapshot replaces any local change.
       updateProperty: () => {},
-      // The snapshot has no news yet.
-      news: [],
+      // From live events since the page opened (the snapshot's own news list comes with the social contract).
+      news,
       // TEMPORARY (Properties JSON tab): the server's property merged with its parcel-API details.
       debugProperties: snapshot.properties.map((p) => ({ ...p, parcel: parcels.current.get(p.bbl) ?? null })),
       clock: toClock(snapshot.game),
@@ -182,7 +213,7 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       actions,
     };
     // parcelsVersion: new parcel details arrived (they live in a ref).
-  }, [snapshot, parcelsVersion, actions]);
+  }, [snapshot, parcelsVersion, actions, news]);
 
   if (!session) return <OnlineProblem title="Log in to play online" text="Your session ended. Log in again from the menu." />;
   if (problem) return <OnlineProblem {...problem} />;

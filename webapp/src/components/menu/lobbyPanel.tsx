@@ -1,19 +1,26 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Crown, LogIn, Play } from "lucide-react";
 import { navigate } from "@/lib/navigation";
 import { byName } from "@/lib/names";
 import { api, type Snapshot } from "@/online/api";
 import { toPlayer } from "@/online/mapping";
 import { dropSession, useSession } from "@/online/session";
+import { useGameEvents } from "@/online/useGameEvents";
+import type { EventHandlers, StopReason } from "@/online/live";
+import AiBadge from "../aiBadge";
 import { AvatarContent } from "../playerAvatar";
 import MenuPanel from "./menuPanel";
 
 const POLL_MS = 2000;
+// A game needs at least this many players to start (AI agents count).
+const MIN_PLAYERS = 2;
+const NO_HANDLERS: EventHandlers = {};
 const formatUSD = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-// An online game's lobby (/lobby/<id>): who has joined, polled every couple of seconds. The host
-// starts the game; everyone moves to /game/<id> as soon as it has started.
+// An online game's lobby (/lobby/<id>): who has joined, live over the game's socket (so AI agents
+// joining through MCP appear as they join); polled only while the socket is down. The host starts the
+// game once there are 2 players; everyone moves to /game/<id> as soon as it has started.
 export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogIn: () => void }) {
   const session = useSession();
   const token = session?.token ?? null;
@@ -22,6 +29,7 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
   const [state, setState] = useState<"loading" | "ok" | "not-member" | "gone">("loading");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [after, setAfter] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -29,6 +37,7 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
     if (r.ok) {
       setSnapshot(r.data);
       setState("ok");
+      setAfter((a) => a ?? r.data.last_event_id ?? 0);
       if (r.data.game.status !== "lobby") navigate(`/game/${gameId}`);
     } else if (r.status === 401) dropSession();
     else if (r.status === 403) setState("not-member");
@@ -38,9 +47,23 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // Every lobby event (someone joined, the game started) refetches the snapshot.
+  const onStop = useMemo(
+    () => (reason: StopReason) => {
+      if (reason === "unauthorized") dropSession();
+      else if (reason === "forbidden") setState("not-member");
+      else setState("gone");
+    },
+    [],
+  );
+  const live = useGameEvents({ gameId, token, after, handlers: NO_HANDLERS, refetch: () => void load(), onStop });
+  useEffect(() => {
+    if (live !== "down" || state !== "ok") return;
     const id = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(id);
-  }, [load]);
+  }, [live, state, load]);
 
   const close = () => navigate("/");
 
@@ -71,6 +94,7 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
   const game = snapshot?.game;
   const isHost = game?.host_account_id === session.account.id;
   const players = snapshot?.players ?? [];
+  const enough = players.length >= MIN_PLAYERS;
 
   return (
     <MenuPanel title="Lobby" onClose={close}>
@@ -103,6 +127,7 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
                       <AvatarContent player={toPlayer(p)} />
                     </span>
                     <span className="lobby-player-name">{p.name}</span>
+                    {p.kind === "agent" && <AiBadge />}
                     {p.id === snapshot!.me && <span className="scoreboard-you">You</span>}
                     {p.account_id === game.host_account_id && (
                       <span className="lobby-host">
@@ -116,9 +141,16 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
             <div className="menu-form-actions">
               {error && <span className="menu-hint is-error" role="alert">{error}</span>}
               {isHost ? (
-                <button type="button" className="menu-btn menu-btn-primary menu-btn-start" disabled={busy} onClick={() => void act((t) => api.start(t, gameId))}>
-                  <Play size={18} aria-hidden="true" /> {busy ? "Starting…" : "Start game"}
-                </button>
+                <>
+                  {!enough && (
+                    <span className="menu-hint" role="status">
+                      Needs at least {MIN_PLAYERS} players to start (AI agents count).
+                    </span>
+                  )}
+                  <button type="button" className="menu-btn menu-btn-primary menu-btn-start" disabled={busy || !enough} onClick={() => void act((t) => api.start(t, gameId))}>
+                    <Play size={18} aria-hidden="true" /> {busy ? "Starting…" : "Start game"}
+                  </button>
+                </>
               ) : (
                 <span className="menu-note" role="status">Waiting for the host to start…</span>
               )}

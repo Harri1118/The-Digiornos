@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { PLAYER_STATUS, ROLE } from "@/entities/player/player";
 import { HEALTH } from "@/entities/property/property";
 import type { Game, Parcel, ServerPlayer, ServerProperty, ServerStanding } from "./api";
-import { missingParcels, toClock, toGameOver, toPlayer, toProperty, toStandings } from "./mapping";
+import { addNews, missingParcels, toClock, toGameOver, toNewsItem, toPlayer, toProperty, toStandings } from "./mapping";
 
 const serverPlayer = (extra: Partial<ServerPlayer> = {}): ServerPlayer => ({
   id: "p1", game_id: "g1", account_id: "a1", name: "carmela", avatar: "fish", character: null, role: "made_man",
@@ -22,12 +22,18 @@ describe("toPlayer", () => {
   test("a human: enums mapped, the registered icon kept", () => {
     expect(toPlayer(serverPlayer({ role: "capo", status: "jailed", foreclosures: 5 }))).toEqual({
       id: "p1", name: "carmela", balance: 100_000, role: ROLE.CAPO, status: PLAYER_STATUS.JAILED, foreclosures: 5,
-      icon: "fish", character: undefined,
+      icon: "fish", character: undefined, isAgent: false,
     });
   });
 
   test("an unknown icon id is dropped (initials instead)", () => {
     expect(toPlayer(serverPlayer({ avatar: "unicorn" })).icon).toBeUndefined();
+  });
+
+  test("kind: agents are marked (AI badge), humans and old snapshots aren't", () => {
+    expect(toPlayer(serverPlayer({ kind: "agent", character: "tony-soprano" })).isAgent).toBe(true);
+    expect(toPlayer(serverPlayer({ kind: "human" })).isAgent).toBe(false);
+    expect(toPlayer(serverPlayer()).isAgent).toBe(false);
   });
 
   test("an agent: no icon, its character's picture", () => {
@@ -115,4 +121,23 @@ test("toStandings: the server's places and numbers, players from the snapshot, o
   ]);
   // A player missing from the snapshot is rebuilt from the standing (an agent: their picture).
   expect(rows[2]!.player).toMatchObject({ id: "gone", character: "tony-soprano", icon: undefined });
+});
+
+describe("news events", () => {
+  test("toNewsItem: the payload as a feed item; anything else is null", () => {
+    expect(toNewsItem({ id: 77, kind: "sale", text: "Tony bought 12 ELM ST." }, "2026-11-11T09:01:02.123Z")).toEqual({
+      id: 77, kind: "sale", text: "Tony bought 12 ELM ST.", at: Date.parse("2026-11-11T09:01:02.123Z"),
+    });
+    expect(toNewsItem({ id: 78, kind: "market", text: "5 new listings." }, "")?.kind).toBe("market");
+    expect(toNewsItem({ kind: "sale" }, "")).toBeNull();
+    expect(toNewsItem(null, "")).toBeNull();
+  });
+
+  test("addNews: oldest first, each item once (replays and repeats are harmless)", () => {
+    const n = (id: number) => ({ id, kind: "sale" as const, text: `#${id}`, at: id });
+    const feed = addNews([], [n(2), n(1)]);
+    expect(feed.map((x) => x.id)).toEqual([1, 2]);
+    expect(addNews(feed, [n(2), n(1)])).toBe(feed); // nothing new: the same array
+    expect(addNews(feed, [n(3), n(3)]).map((x) => x.id)).toEqual([1, 2, 3]);
+  });
 });

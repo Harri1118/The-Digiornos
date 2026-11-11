@@ -3,6 +3,7 @@ import { HEALTH, type Property } from "@/entities/property/property";
 import { profileIcon } from "@/data/profileIcons";
 import type { GameClock } from "@/game/setup";
 import type { GameOver, Standing } from "@/game/rules";
+import type { NewsItem, NewsKind } from "@/data/sampleNews";
 import { isRunning, type Game, type Parcel, type ServerPlayer, type ServerProperty, type ServerStanding } from "./api";
 
 // The server's shapes → the game's own types, so the same panels draw online and dev games.
@@ -29,6 +30,7 @@ export function toPlayer(p: ServerPlayer): Player {
     // Humans: the profile icon they registered with (if it's one we know). Agents: their character's picture.
     icon: !p.character && profileIcon(p.avatar ?? undefined) ? p.avatar! : undefined,
     character: p.character ?? undefined,
+    isAgent: p.kind === "agent",
   };
 }
 
@@ -96,6 +98,7 @@ export function toStandings(rows: ServerStanding[], players: Player[], propertie
         foreclosures: 0,
         icon: !r.character && profileIcon(r.avatar ?? undefined) ? r.avatar! : undefined,
         character: r.character ?? undefined,
+        isAgent: r.kind === "agent",
       },
       properties: properties.filter((p) => p.owned_by === r.player_id).length,
       portfolio: r.property_worth,
@@ -103,4 +106,20 @@ export function toStandings(rows: ServerStanding[], players: Player[], propertie
       rank: r.place,
       out: r.out_reason ?? undefined,
     }));
+}
+
+// A `news` event's payload ({ id, kind, text }) as a feed item, or null if it isn't one.
+export function toNewsItem(payload: unknown, createdAt: string): NewsItem | null {
+  const p = payload as { id?: unknown; kind?: unknown; text?: unknown } | null;
+  if (!p || typeof p.id !== "number" || typeof p.text !== "string") return null;
+  const at = Date.parse(createdAt);
+  return { id: p.id, kind: (typeof p.kind === "string" ? p.kind : "sale") as NewsKind, text: p.text, at: Number.isNaN(at) ? Date.now() : at };
+}
+
+// Adds news items to a feed (oldest first), once each: an item seen twice (replayed, or already in
+// the snapshot) is kept once.
+export function addNews(feed: NewsItem[], items: NewsItem[]): NewsItem[] {
+  const ids = new Set(feed.map((n) => n.id));
+  const fresh = items.filter((n) => !ids.has(n.id) && (ids.add(n.id), true));
+  return fresh.length ? [...feed, ...fresh].sort((a, b) => a.id - b.id) : feed;
 }

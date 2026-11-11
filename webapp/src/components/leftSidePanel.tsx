@@ -11,6 +11,7 @@ import type { SitdownRequest } from "./ui/invite";
 import { ONLINE_ONLY_MESSAGE, useGame, useProperties } from "@/context/gameContext";
 import CollapsibleSection from "./collapsibleSection";
 import { AvatarContent } from "./playerAvatar";
+import AiBadge from "./aiBadge";
 import { byName } from "@/lib/names";
 
 type LeftSidePanelProps = {
@@ -265,7 +266,10 @@ function OtherPlayerItem({ player, variant, onOpenChat, onShowStats }: { player:
                         <AvatarContent player={player} />
                     </span>
                     <span className="other-player-info">
-                        <span className="other-player-name">{player.name}</span>
+                        <span className="other-player-name">
+                            {player.name}
+                            {player.isAgent && <AiBadge />}
+                        </span>
                         <span className="other-player-meta">
                             {owned.length} {owned.length === 1 ? "property" : "properties"}
                             {theirCrew && !inMyCrew && ` · ${theirCrew.capoId === player.id ? "Capo of " : ""}${theirCrew.name}`}

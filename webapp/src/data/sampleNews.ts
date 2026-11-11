@@ -1,5 +1,6 @@
 // Kinds of game event; each has its own colour in the news feed.
-export type NewsKind = "auction" | "sale" | "burn" | "transfer" | "sitdown" | "foreclosure" | "jail" | "crew";
+// Online games add the server's kinds: market (refresh), out (a player left), game_over.
+export type NewsKind = "auction" | "sale" | "burn" | "transfer" | "sitdown" | "foreclosure" | "jail" | "crew" | "market" | "out" | "game_over";
 
 export type NewsItem = {
     id: number;
