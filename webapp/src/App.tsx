@@ -41,9 +41,11 @@ const selectedSymbol = new SimpleMarkerSymbol({ color: "#0b57d0", size: 16, outl
 const TRI_STATE = webMercatorUtils.geographicToWebMercator(
   new Extent({ xmin: -75.4, ymin: 39.9, xmax: -71.8, ymax: 41.7, spatialReference: { wkid: 4326 } }),
 ) as Extent;
-// The five boroughs: the view with no markers, and the start before fitting to them.
+// NYC: the view with no markers, and the start before fitting to them.
 const NYC_CENTER: [number, number] = [-73.94, 40.7];
-const NYC_ZOOM = 10;
+const NYC_ZOOM = 11;
+// How many zoom levels closer than "every marker fits" the home view is (the map snaps to whole levels).
+const HOME_ZOOM_IN = 1;
 
 // ArcGIS only keeps the view's centre inside `constraints.geometry`, and a fixed min zoom shows more
 // of the world on a bigger window. So from the view's size, scale and rotation: minScale stops
@@ -74,6 +76,8 @@ export function App() {
   const mapRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<MapView | null>(null);
   const graphicsRef = useRef(new Map<number, Graphic>());
+  // The home view (markers fitted, then HOME_ZOOM_IN closer): where the map opens and Recenter goes.
+  const homeRef = useRef<{ center: Point; zoom: number } | null>(null);
   const itemRefs = useRef(new Map<number, HTMLButtonElement>());
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -282,7 +286,14 @@ export function App() {
       );
     for (const graphic of graphics) graphicsRef.current.set(graphic.attributes.id, graphic);
     layer.addMany(graphics);
-    if (graphics.length) mapView.when(() => mapView.goTo(graphics)).catch(() => {});
+    if (graphics.length)
+      mapView
+        .when(async () => {
+          await mapView.goTo(graphics, { animate: false });
+          await mapView.goTo({ zoom: mapView.zoom + HOME_ZOOM_IN }, { animate: false });
+          homeRef.current = { center: mapView.center.clone(), zoom: mapView.zoom };
+        })
+        .catch(() => {});
 
       // Clicking a point selects its row too, so the list and map never disagree.
       mapView.on("click", async (event) => {
@@ -308,12 +319,12 @@ export function App() {
   const selectedProperty: Property | null = (selectedId === null ? undefined : getProperty(selectedId)) ?? null;
   const transferProperty = transfer ? getProperty(transfer.propertyId) : undefined;
 
-  // Undo any rotation, pan or zoom: north-up again, framed around every marker (no markers: NYC).
+  // Undo any rotation, pan or zoom: north-up again, back to the home view (no markers: NYC).
   // goTo keeps to the view's constraints, so this stays inside the tri-state bounds.
   const recenter = () => {
-    const markers = [...graphicsRef.current.values()];
+    const home = homeRef.current;
     viewRef.current
-      ?.goTo(markers.length ? { target: markers, rotation: 0 } : { center: NYC_CENTER, zoom: NYC_ZOOM, rotation: 0 })
+      ?.goTo(home ? { center: home.center, zoom: home.zoom, rotation: 0 } : { center: NYC_CENTER, zoom: NYC_ZOOM, rotation: 0 })
       .catch(() => {});
   };
 
