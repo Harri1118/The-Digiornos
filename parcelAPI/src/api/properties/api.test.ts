@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { MAX_AMOUNT, propertyRoutes, type PropertyJSON } from "./api";
 
-// A tiny `properties` table: BBLs 1..20, each a one-ring triangle. 11..20 are starting-eligible
-// houses on a line running east, ~1 mile apart, getting cheaper eastwards (BBL 20 is the cheapest).
+// A tiny `properties` table: BBLs 1..20, each a one-ring triangle, on a line running east ~1 mile apart.
+// 1..10 are cheap ($50) commercial lots; 11..20 houses getting cheaper eastwards (BBL 20 the cheapest house).
 function testDb() {
   const db = new Database(":memory:");
   db.run("CREATE TABLE properties (BBL INTEGER PRIMARY KEY, Address TEXT, Latitude REAL, Longitude REAL, curmkttot INTEGER, curtaxclass TEXT, Shape_Area REAL, parts BLOB, points BLOB)");
@@ -91,10 +91,10 @@ describe("POST /properties", () => {
 });
 
 describe("POST /startingProperties", () => {
-  test("only real houses (tax class 1), never the cheaper non-homes", async () => {
-    const rows = (await (await post("/startingProperties", "?amount=3&minMiles=0.5")).json()) as PropertyJSON[];
+  test("any type of property: the cheapest near the spot, even if it isn't a house", async () => {
+    const rows = (await (await post("/startingProperties", "?amount=3&minMiles=0.5&radiusMiles=0.5", { exclude: range(11, 20) })).json()) as PropertyJSON[];
     expect(rows).toHaveLength(3);
-    expect(rows.every((r) => r.BBL > 10)).toBe(true);
+    expect(rows.every((r) => r.BBL <= 10)).toBe(true);
   });
   test("keeps away from other players' starts and never repeats them", async () => {
     const rows = (await (await post("/startingProperties", "?amount=1&minMiles=4&radiusMiles=5", { keepAwayFrom: [20] })).json()) as PropertyJSON[];
@@ -105,5 +105,51 @@ describe("POST /startingProperties", () => {
     expect((await post("/startingProperties", "?amount=0")).status).toBe(400);
     expect((await post("/startingProperties", "?amount=1", [1, 2])).status).toBe(400);
     expect((await post("/startingProperties", "?amount=1", { exclude: ["x"] })).status).toBe(400);
+  });
+});
+
+// The same table plus parcels that should never have reached the database: the cheapest of all, so the
+// starting-property search lands on them first.
+function dbWithInvalidRows() {
+  const db = testDb();
+  const insert = db.prepare("INSERT INTO properties VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)");
+  insert.run(101, "BROADWAY", 40.7, -74 + 1.5 / 52.4, 1, "4", 2000);         // no house number
+  insert.run(102, "38 STREET", 40.7, -74 + 5.5 / 52.4, 1, "4", 2000);        // a street, no house number
+  insert.run(103, "A AND B", 40.7, -74 + 12.5 / 52.4, 1, "4", 2000);         // an intersection
+  insert.run(104, "560 SENECA AVENUE", null, null, 1, "4", 2000);            // no coordinates
+  insert.run(105, "", 40.7, -74 + 18.5 / 52.4, 1, "4", 2000);                // empty
+  return db;
+}
+const INVALID = [101, 102, 103, 104, 105];
+const withInvalid = propertyRoutes(dbWithInvalidRows());
+const postInvalid = (path: string, query: string, body?: unknown) =>
+  (withInvalid as Record<string, { POST: (r: Request) => Promise<Response> }>)[path]!.POST(
+    new Request(`http://x${path}${query}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }),
+  );
+function range(from: number, to: number) {
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
+describe("invalid parcels in the database are replaced, never returned", () => {
+  test("/generateRandomSet: all 20 valid ones, none of the 5 invalid ones", async () => {
+    for (let i = 0; i < 10; i++) {
+      const rows = (await (await postInvalid("/generateRandomSet", "?amount=20")).json()) as PropertyJSON[];
+      expect(rows.map((r) => r.BBL).sort((a, b) => a - b)).toEqual(range(1, 20));
+    }
+  });
+  test("/generateRandomSet: replacements respect the excluded BBLs", async () => {
+    const rows = (await (await postInvalid("/generateRandomSet", "?amount=5", range(1, 15))).json()) as PropertyJSON[];
+    expect(rows.map((r) => r.BBL).sort((a, b) => a - b)).toEqual(range(16, 20));
+  });
+  test("/startingProperties: the invalid cheapest parcels are skipped, and the amount is still met", async () => {
+    for (let i = 0; i < 10; i++) {
+      const rows = (await (await postInvalid("/startingProperties", "?amount=4&minMiles=3&radiusMiles=1")).json()) as PropertyJSON[];
+      expect(rows).toHaveLength(4);
+      expect(rows.some((r) => INVALID.includes(r.BBL))).toBe(false);
+    }
+  });
+  test("/properties returns what's stored, even an invalid row", async () => {
+    const rows = (await (await postInvalid("/properties", "", [101, 1])).json()) as PropertyJSON[];
+    expect(rows.map((r) => r.BBL)).toEqual([101, 1]);
   });
 });

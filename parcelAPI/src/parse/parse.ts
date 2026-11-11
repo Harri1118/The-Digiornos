@@ -6,11 +6,16 @@ import { findEntry, openZip } from "./zipEntries";
 import { readCsvRows } from "./csv";
 import { fillMissingValues } from "./fillMissing";
 import { dbfNumber, dbfText, readDbf, readShp } from "./mappluto";
+import { PARCEL_PROBLEMS, parcelProblem, type ParcelProblem } from "./address";
+import { derivePropertyType, type PropertyTypeInput } from "./propertyType";
 
 const PROGRESS_EVERY = 100_000;
 
+const EXAMPLES_PER_REASON = 5;
+
 // Step 4a: read MapPLUTO (.shp + .dbf) straight out of the ZIP, record by record, and insert one
-// `properties` row per parcel. One transaction for the whole ZIP.
+// `properties` row per parcel that can be in the game: a street address (or PO box) and coordinates
+// (parse/address.ts). The rest are dropped and reported by reason. One transaction for the whole ZIP.
 export async function insertParcelsFromZip(dbPath: string, zipFile: string): Promise<void>{
   const label = basename(zipFile);
   const zip = await openZip(zipFile);
@@ -30,6 +35,7 @@ export async function insertParcelsFromZip(dbPath: string, zipFile: string): Pro
     AssessTot: f("AssessTot"), AssessLand: f("AssessLand"), ExemptTot: f("ExemptTot"),
     Latitude: f("Latitude"), Longitude: f("Longitude"), XCoord: f("XCoord"), YCoord: f("YCoord"),
     Shape_Area: f("Shape_Area"),
+    LandUse: f("LandUse"), BldgClass: f("BldgClass"), NumFloors: f("NumFloors"), UnitsRes: f("UnitsRes"), YearBuilt: f("YearBuilt"),
   };
 
   const db = new Database(dbPath);
@@ -38,10 +44,12 @@ export async function insertParcelsFromZip(dbPath: string, zipFile: string): Pro
     INSERT INTO properties (
       BBL, BoroCode, Borough, Address, ZipCode, AssessTot, AssessLand, ExemptTot,
       Latitude, Longitude, XCoord, YCoord, Shape_Area,
-      shape_type, bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax, num_parts, num_points, parts, points
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      shape_type, bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax, num_parts, num_points, parts, points,
+      LandUse, BldgClass, NumFloors, UnitsRes, YearBuilt, PropertyType, PropertyTypeSource
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
-  const counts = { inserted: 0, deleted: 0, skipped: 0, noZip: 0, noShape: 0, noLatLon: 0 };
+  const counts = { inserted: 0, deleted: 0, noZip: 0, noShape: 0 };
+  const dropped = new Map<ParcelProblem, { count: number; examples: string[] }>(PARCEL_PROBLEMS.map((p) => [p, { count: 0, examples: [] }]));
   console.log(`[${label}] Inserting ${dbf.count.toLocaleString()} parcel records into ${basename(dbPath)}...`);
   db.run("BEGIN");
   try {
@@ -57,15 +65,22 @@ export async function insertParcelsFromZip(dbPath: string, zipFile: string): Pro
       const latitude = dbfNumber(record, fields.Latitude);
       const longitude = dbfNumber(record, fields.Longitude);
 
-      // A parcel without an address is ignored, not inserted. A missing ZIP code is filled in by
-      // transaction 3 (fillMissingValues) from the parcels around it.
-      if (!address) {
-        counts.skipped++;
+      // A parcel that isn't a real, mappable address is dropped. A missing ZIP code is not a problem: it's
+      // filled in by transaction 3 (fillMissingValues) from the parcels around it.
+      const problem = parcelProblem({ Address: address, Latitude: latitude, Longitude: longitude });
+      if (problem) {
+        const d = dropped.get(problem)!;
+        d.count++;
+        if (d.examples.length < EXAMPLES_PER_REASON) d.examples.push(`${Math.round(bbl)} "${address ?? ""}"`);
         continue;
       }
       if (!zipCode) counts.noZip++;
       if (!shape.points) counts.noShape++;
-      if (latitude === null || longitude === null) counts.noLatLon++;
+      const landUse = dbfText(record, fields.LandUse, encoding);
+      const bldgClass = dbfText(record, fields.BldgClass, encoding);
+      const numFloors = dbfNumber(record, fields.NumFloors);
+      // Steps 1-2 of the type (LandUse, BldgClass); updatePropertyTypes finishes the rest once the tax class is in.
+      const type = derivePropertyType({ LandUse: landUse, BldgClass: bldgClass, NumFloors: numFloors, curtaxclass: null, AssessLand: null, AssessTot: null });
 
       insert.run(
         Math.round(bbl),
@@ -90,6 +105,13 @@ export async function insertParcelsFromZip(dbPath: string, zipFile: string): Pro
         shape.numPoints,
         shape.parts,
         shape.points,
+        landUse,
+        bldgClass,
+        numFloors,
+        dbfNumber(record, fields.UnitsRes),
+        dbfNumber(record, fields.YearBuilt) || null, // PLUTO writes 0 for "unknown"
+        type.type,
+        type.source,
       );
       counts.inserted++;
       if (counts.inserted % PROGRESS_EVERY === 0) {
@@ -104,12 +126,15 @@ export async function insertParcelsFromZip(dbPath: string, zipFile: string): Pro
   } finally {
     db.close();
   }
+  const droppedTotal = [...dropped.values()].reduce((n, d) => n + d.count, 0);
   console.log(
-    `[${label}] Done: ${counts.inserted.toLocaleString()} parcels inserted.` +
-    ` Ignored ${counts.skipped.toLocaleString()} without an address and ${counts.deleted} deleted records.` +
-    ` Of those inserted: ${counts.noZip.toLocaleString()} without a ZIP code (filled in later), ${counts.noShape.toLocaleString()} without a shape,` +
-    ` ${counts.noLatLon.toLocaleString()} without lat/long.`,
+    `[${label}] Done: ${counts.inserted.toLocaleString()} parcels inserted; ${counts.deleted} deleted records skipped.` +
+    ` Of those inserted: ${counts.noZip.toLocaleString()} without a ZIP code (filled in later), ${counts.noShape.toLocaleString()} without a shape.` +
+    ` Dropped ${droppedTotal.toLocaleString()} that aren't a street address with coordinates:`,
   );
+  for (const [reason, d] of dropped) {
+    if (d.count) console.log(`[${label}]   ${reason}: ${d.count.toLocaleString()}, e.g. ${d.examples.join(", ")}`);
+  }
 }
 
 // Step 4b: read the financial roll CSV row by row and fill in the fields the ZIP lacks (curmkttot,
@@ -168,11 +193,40 @@ export async function updatePricesFromCsv(dbPath: string, csv: Readable, label: 
   );
 }
 
+// Step 4c: finish the property type of the parcels LandUse and BldgClass couldn't decide, now that the
+// roll's tax class is in (before fillMissingValues, which gives unclassed parcels their neighbours' class),
+// then log the distribution by type and by source.
+export function updatePropertyTypes(dbPath: string): void{
+  const label = basename(dbPath);
+  const db = new Database(dbPath);
+  db.run("PRAGMA synchronous = OFF");
+  const rows = db
+    .query<PropertyTypeInput & { BBL: number }, []>(
+      "SELECT BBL, LandUse, BldgClass, NumFloors, curtaxclass, AssessLand, AssessTot FROM properties WHERE PropertyTypeSource = 'inferred'",
+    )
+    .all();
+  const update = db.prepare("UPDATE properties SET PropertyType = ?, PropertyTypeSource = ? WHERE BBL = ?");
+  db.transaction(() => {
+    for (const row of rows) {
+      const { type, source } = derivePropertyType(row);
+      update.run(type, source, row.BBL);
+    }
+  })();
+  const tally = (column: string) =>
+    db.query<{ k: string; n: number }, []>(`SELECT ${column} AS k, COUNT(*) AS n FROM properties GROUP BY k ORDER BY n DESC`).all()
+      .map((r) => `${r.k} ${r.n.toLocaleString()}`).join(", ");
+  console.log(`[${label}] Property types: ${rows.length.toLocaleString()} undecided by LandUse / BldgClass re-derived from the tax class and values.`);
+  console.log(`[${label}]   by type: ${tally("PropertyType")}`);
+  console.log(`[${label}]   by source: ${tally("PropertyTypeSource")}`);
+  db.close();
+}
+
 // Step 4 with a raw CSV: transaction 1 inserts the parcels from the ZIP, transaction 2 fills in the CSV
-// fields, transaction 3 fills whatever is still missing.
+// fields, then the property types are finished, and transaction 3 fills whatever is still missing.
 export async function constructRowsRawCSV(dbPath: string, zipFile: string, csv: string){
   await insertParcelsFromZip(dbPath, zipFile);
   await updatePricesFromCsv(dbPath, createReadStream(csv), basename(csv));
+  updatePropertyTypes(dbPath);
   fillMissingValues(dbPath);
 }
 
@@ -183,6 +237,7 @@ export async function constructRows(dbPath: string, zipFile: string, csvZip: str
   const member = findEntry(zip.names, ".csv");
   if (!member) throw new Error(`${basename(csvZip)}: no .csv file inside`);
   await updatePricesFromCsv(dbPath, await zip.stream(member), `${basename(csvZip)}:${member}`);
+  updatePropertyTypes(dbPath);
   fillMissingValues(dbPath);
 }
 

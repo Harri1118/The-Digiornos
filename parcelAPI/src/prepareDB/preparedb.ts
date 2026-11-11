@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
+import { existsSync } from "node:fs";
 
 // One row per NYC parcel: the "property_shape" primitive (see property_shape.md).
 // Column names match the primitive's field names. Every column comes from MapPLUTO (locations.zip)
@@ -31,6 +32,15 @@ CREATE TABLE properties (
   YCoord      INTEGER,
   Shape_Area  REAL,                 -- square feet
 
+  -- Property type (ZIP), see parse/propertyType.ts
+  LandUse     TEXT,                 -- PLUTO land-use category, '01'-'11'
+  BldgClass   TEXT,                 -- PLUTO building class, e.g. 'A1', 'D4', 'V0'
+  NumFloors   REAL,                 -- floors of the tallest building (0 = no building)
+  UnitsRes    INTEGER,              -- residential units
+  YearBuilt   INTEGER,              -- NULL when unknown (PLUTO's 0)
+  PropertyType       TEXT NOT NULL, -- one of the 11 labels in PROPERTY_TYPES, e.g. 'One & two family homes'
+  PropertyTypeSource TEXT NOT NULL, -- 'landuse' | 'bldgclass' | 'taxclass' | 'inferred'
+
   -- Parcel shape, from the .shp record (ZIP). Coordinates are NY State Plane, US feet.
   shape_type  INTEGER,              -- 5 = Polygon, 0 = no shape
   bbox_xmin   REAL,
@@ -43,6 +53,35 @@ CREATE TABLE properties (
   points      BLOB                  -- num_points x (float64 x, float64 y) little-endian; ring closes on its first point
 );
 `;
+
+// Bumped whenever the table changes; stamped as PRAGMA user_version. index.ts rebuilds a database whose
+// stamp is older or that lacks a REQUIRED_COLUMNS column (e.g. one built by an older deploy on the volume).
+//   0: the first schema (no stamp)
+//   1: + LandUse, BldgClass, NumFloors, UnitsRes, YearBuilt, PropertyType, PropertyTypeSource; invalid parcels dropped
+export const SCHEMA_VERSION = 1;
+export const REQUIRED_COLUMNS = ["LandUse", "BldgClass", "NumFloors", "UnitsRes", "YearBuilt", "PropertyType", "PropertyTypeSource"];
+
+// Why the database at `path` must be rebuilt, or null when it can be used as it is.
+export function rebuildReason(path: string): string | null {
+    if (!existsSync(path)) return "no database yet";
+    let db: Database | null = null;
+    try {
+        db = new Database(path, { readonly: true });
+        const version = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+        const columns = new Set(db.query<{ name: string }, []>("PRAGMA table_info(properties)").all().map((c) => c.name));
+        if (columns.size === 0) return "the database has no properties table";
+        const missing = REQUIRED_COLUMNS.filter((c) => !columns.has(c));
+        if (version < SCHEMA_VERSION || missing.length) {
+            return `the database is schema version ${version}, this build needs ${SCHEMA_VERSION}` +
+                (missing.length ? ` (missing columns: ${missing.join(", ")})` : "");
+        }
+        return null;
+    } catch (error) {
+        return `the database can't be read: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+        db?.close();
+    }
+}
 
 // Step 3: clear any previous (temporary) database at `path` and create a new one with the schema.
 export async function prepareDb(path: string): Promise<void>{
@@ -58,5 +97,6 @@ export async function prepareDb(path: string): Promise<void>{
 
 function runMigrations(db: Database): void{
     db.run(PROPERTIES_DDL);
+    db.run(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
 

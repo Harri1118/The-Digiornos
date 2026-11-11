@@ -26,3 +26,8 @@
 ## AgentGrid terminals (2026-11-11)
 - `spawn_terminal` with `initialCommand` can fail silently ("shell not ready after 3s — the initial command was not typed"): the pane sits at a prompt. For servers, pass `command` + `args` (e.g. `/bin/zsh -c "…"`) instead, and read a pane's output before killing it (one I killed had in fact started).
 
+## Porting a validator: ask what "invalid" means here (2026-11-11)
+- **What happened:** porting the address categorizer into parcelAPI, I planned to reject PO boxes and every non-standard format, as its categories suggested. The user: a parcel is valid iff it has a street address (house number + street) **or a PO box**, plus coordinates; ZIP and format categories (unit, highway, hyphenated) never reject.
+- **Rule:** a categorizer's categories are descriptions, not verdicts. When reusing one as a filter, list which categories drop data and confirm before building on it.
+- **Also:** `Object.values({ "01": …, "10": … })` lists "10"/"11" first (integer-like keys sort before others). Iterate sorted keys when order matters.
+- **Persistent volumes:** parcelAPI's DB survives deploys on Railway's volume, so schema changes need `SCHEMA_VERSION` (PRAGMA user_version) bumped in `preparedb.ts`; `rebuildReason()` then rebuilds on boot.

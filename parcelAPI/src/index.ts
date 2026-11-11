@@ -1,7 +1,7 @@
 import { checkIfLinkIsCsv } from "./helpers";
 import { downloadCsv } from "./injest/CSV";
 import { downloadZip } from "./injest/ZIP";
-import { prepareDb } from "./prepareDB/preparedb";
+import { prepareDb, rebuildReason } from "./prepareDB/preparedb";
 import * as fs from "fs";
 import { resolve } from "node:path";
 import { setupDb } from "./setupDb";
@@ -36,15 +36,22 @@ health.sources = await Promise.all([checkSource("ZIP_LINK", AddressZIPLink), che
 logSourceReport(health.sources);
 
 try {
-  if (!fs.existsSync(dbPath)) {
-    console.log("No db detected, begin initialization script...");
+  // Build the database when there is none, or when it's from an older schema: on Railway it lives on a
+  // persistent volume, so a deploy that changes the table finds the previous deploy's database there.
+  const reason = rebuildReason(dbPath);
+  if (reason) {
+    console.log(`[db] Building ${dbPath}: ${reason}`);
     const broken = health.sources.filter((s) => !s.ok);
-    if (broken.length) throw new Error(`can't build the database: ${broken.map((s) => `${s.variable} ${s.detail}`).join("; ")}`);
-    health.building();
-    // Setup DB Script
+    if (broken.length) throw new Error(`can't build the database (${reason}): ${broken.map((s) => `${s.variable} ${s.detail}`).join("; ")}`);
+    health.building(reason);
+    if (fs.existsSync(dbPath)) {
+      // This code can't serve it, and the volume may not hold two databases while the new one is built.
+      console.log(`[db] Deleting the outdated database before rebuilding`);
+      fs.rmSync(dbPath, { force: true });
+    }
     await setupDb(dbPath, AddressZIPLink!, TaxAddressLink!);
   } else {
-    console.log("Db already present.");
+    console.log(`[db] Using ${dbPath} (current schema)`);
   }
 
   // Step 7. Serve the API (read-only: the database is built once, above).

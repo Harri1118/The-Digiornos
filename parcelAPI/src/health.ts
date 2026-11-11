@@ -86,10 +86,11 @@ export class Health {
   readyAt: Date | null = null;
   error: string | null = null;
   parcels: number | null = null;
+  buildReason: string | null = null; // why the database is being (re)built, e.g. an older schema
   sources: SourceCheck[] = [];
   constructor(readonly dbPath: string) {}
 
-  building() { this.status = "building"; }
+  building(reason: string) { this.status = "building"; this.buildReason = reason; }
   ready(parcels: number) { this.status = "ready"; this.parcels = parcels; this.readyAt = new Date(); }
   fail(message: string) { this.status = "error"; this.error = message; console.error(`[health] error: ${message}`); }
 
@@ -101,7 +102,7 @@ export class Health {
         error: this.error,
         startedAt: this.startedAt,
         readyAt: this.readyAt,
-        database: { path: this.dbPath, parcels: this.parcels },
+        database: { path: this.dbPath, parcels: this.parcels, buildReason: this.buildReason },
         s3: s3Settings(),
         sources: this.sources,
       },

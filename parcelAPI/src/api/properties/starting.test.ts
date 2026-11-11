@@ -1,20 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { buildHomeIndex, isStartingHome, milesBetween, pickStartingHomes, type HomeRow } from "./starting";
+import { buildHomeIndex, isStartingProperty, milesBetween, pickStartingHomes, type HomeRow } from "./starting";
 
 const home = (BBL: number, lat: number, lon: number, price: number, extra: Partial<HomeRow> = {}): HomeRow => ({
-  BBL, Latitude: lat, Longitude: lon, curmkttot: price, curtaxclass: "1", Shape_Area: 2000, Address: `${BBL} MAIN STREET`, ...extra,
+  BBL, Latitude: lat, Longitude: lon, curmkttot: price, Shape_Area: 2000, ...extra,
 });
 // A scripted rng: returns the given values in order, then 0.
 const rolls = (...v: number[]) => () => v.shift() ?? 0;
 
-describe("isStartingHome", () => {
-  test("a class-1 house with a lot and a house-number address", () => {
-    expect(isStartingHome(home(1, 40.7, -74, 300_000))).toBe(true);
-    expect(isStartingHome(home(1, 40.7, -74, 300_000, { curtaxclass: "1B" }))).toBe(false); // vacant land
-    expect(isStartingHome(home(1, 40.7, -74, 300_000, { Shape_Area: 400 }))).toBe(false);
-    expect(isStartingHome(home(1, 40.7, -74, 0))).toBe(false);
-    expect(isStartingHome(home(1, 40.7, -74, 300_000, { Address: "73 PLACE" }))).toBe(false); // a street, no house number
-    expect(isStartingHome(home(1, 40.7, -74, 300_000, { Address: "41-29 38 STREET" }))).toBe(true);
+describe("isStartingProperty", () => {
+  test("any type of property with a price and a lot of 1,000+ sq ft", () => {
+    expect(isStartingProperty(home(1, 40.7, -74, 300_000))).toBe(true);
+    expect(isStartingProperty(home(1, 40.7, -74, 300_000, { Shape_Area: 400 }))).toBe(false);
+    expect(isStartingProperty(home(1, 40.7, -74, 0))).toBe(false);
+    expect(isStartingProperty(home(1, 40.7, -74, 300_000, { curmkttot: null }))).toBe(false);
   });
 });
 

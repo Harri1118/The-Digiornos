@@ -1,5 +1,5 @@
-// Starting properties: each joining player gets the cheapest real house near a random spot that is
-// far from every other player's start. Pure functions over an in-memory index (no database), so
+// Starting properties: each joining player gets the cheapest property (of any type) near a random spot
+// that is far from every other player's start. Pure functions over an in-memory index (no database), so
 // they're testable; api.ts builds the index once at startup.
 
 // Distances in miles: one degree of latitude is ~69 miles; one of longitude ~52.4 at NYC's latitude.
@@ -7,12 +7,12 @@ const MILES_PER_LAT = 69.0;
 const MILES_PER_LON = 52.4;
 const CELL_MILES = 0.5; // grid cell size for "what's near here" lookups
 
-export type HomeRow = { BBL: number; Latitude: number; Longitude: number; curmkttot: number; curtaxclass: string | null; Shape_Area: number | null; Address: string };
+export type HomeRow = { BBL: number; Latitude: number; Longitude: number; curmkttot: number | null; Shape_Area: number | null };
 
-// A real one-to-three-family house: tax class 1 (not 1A condos, 1B vacant land, ...), a price, a lot of
-// at least 1,000 sq ft, and an address with a house number and a street ("40 KEUNE COURT", not "73 PLACE").
-export function isStartingHome(r: HomeRow): boolean {
-  return r.curtaxclass === "1" && r.curmkttot > 0 && (r.Shape_Area ?? 0) >= 1000 && /^\d+(-\d+)?[A-Z]?\s+\S+\s+\S/.test(r.Address);
+// Any type of property with a price and a lot of at least 1,000 sq ft (not a sliver). Every parcel in the
+// database has a valid address and coordinates; api.ts re-checks each pick anyway.
+export function isStartingProperty(r: HomeRow): boolean {
+  return (r.curmkttot ?? 0) > 0 && (r.Shape_Area ?? 0) >= 1000;
 }
 
 export type HomeIndex = {
@@ -26,12 +26,12 @@ export type HomeIndex = {
 const cellOf = (lat: number, lon: number) => [Math.floor((lat * MILES_PER_LAT) / CELL_MILES), Math.floor((lon * MILES_PER_LON) / CELL_MILES)] as const;
 
 export function buildHomeIndex(rows: HomeRow[]): HomeIndex {
-  const homes = rows.filter(isStartingHome);
+  const homes = rows.filter(isStartingProperty);
   const index: HomeIndex = {
     bbl: Float64Array.from(homes, (r) => r.BBL),
     lat: Float64Array.from(homes, (r) => r.Latitude),
     lon: Float64Array.from(homes, (r) => r.Longitude),
-    price: Float64Array.from(homes, (r) => r.curmkttot),
+    price: Float64Array.from(homes, (r) => r.curmkttot!),
     cells: new Map(),
   };
   homes.forEach((r, i) => {
@@ -49,7 +49,7 @@ export const milesBetween = (lat1: number, lon1: number, lat2: number, lon2: num
 export type PickOptions = {
   amount: number;
   minMiles: number;    // how far each start must be from every other start (relaxed if the city runs out of room)
-  radiusMiles: number; // how far around the random spot to look for the cheapest house
+  radiusMiles: number; // how far around the random spot to look for the cheapest property
   exclude: Set<number>; // BBLs that can't be picked (e.g. already in the game)
   keepAwayFrom: [number, number][]; // [lat, lon] of the other players' starts
 };
@@ -57,8 +57,8 @@ export type PickOptions = {
 const ATTEMPTS = 300;  // random spots tried before relaxing the distance
 const RELAXATIONS = 4; // each halves minMiles; after the last, any distance (everyone must get a start)
 
-// Row numbers of up to `amount` homes. Each: pick a random home as the spot; if it's far enough from
-// every start so far, take the cheapest home within radiusMiles of it that is also far enough.
+// Row numbers of up to `amount` properties. Each: pick a random one as the spot; if it's far enough from
+// every start so far, take the cheapest property within radiusMiles of it that is also far enough.
 export function pickStartingHomes(index: HomeIndex, opts: PickOptions, rng: () => number = Math.random): number[] {
   const n = index.bbl.length;
   const taken = [...opts.keepAwayFrom];

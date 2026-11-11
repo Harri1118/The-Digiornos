@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { PropertyDTO } from "../../dto/property";
+import { parcelProblem } from "../../parse/address";
 import { buildHomeIndex, pickStartingHomes, type HomeRow } from "./starting";
 
 // A property as the API sends it: PropertyDTO with the shape blobs decoded, since JSON has no binary.
@@ -82,14 +83,16 @@ function sample(all: Float64Array, amount: number, exclude: Set<number>): number
 
 // Routes for Bun.serve. All POST (the keys go in a JSON body; fetch() can't send a body with GET):
 //   POST /generateRandomSet?amount=N    body: [BBLs to leave out] (optional)
-//     → up to N random properties.
+//     → N random properties (fewer only when the table runs out).
 //   POST /properties                    body: [BBLs]
 //     → those properties (unknown BBLs are skipped), in the order asked.
 //   POST /startingProperties?amount=N&minMiles=3&radiusMiles=1
 //     body: { exclude?: [BBLs], keepAwayFrom?: [BBLs of the other players' starts] } (optional)
-//     → N starting properties: each the cheapest real house (tax class 1) within radiusMiles of a random
+//     → N starting properties: each the cheapest property (any type) within radiusMiles of a random
 //       spot at least minMiles from every other start (relaxed if the city runs out of room).
-// Every result is a JSON array of PropertyJSON.
+// Every result is a JSON array of PropertyJSON. The two random routes re-check every pick with the
+// importer's validator (parse/address.ts) and replace an invalid one with a new pick; /properties
+// returns what's stored.
 export function propertyRoutes(db: Database) {
   // Rows for these BBLs, in the order given.
   const byBbls = (bbls: number[]): PropertyJSON[] => {
@@ -101,9 +104,27 @@ export function propertyRoutes(db: Database) {
     return bbls.flatMap((bbl) => (found.has(bbl) ? [toJSON(found.get(bbl)!)] : []));
   };
 
-  // The ~650k homes that can be starting properties, with a grid for "cheapest near here" (built once).
+  // `amount` valid properties: asks `pick` for BBLs (never one already tried) until it has enough or
+  // `pick` has none left. An invalid row (only possible in a database built by other means) is logged
+  // and replaced, never returned.
+  const validPicks = (amount: number, exclude: Set<number>, pick: (n: number, exclude: Set<number>, valid: PropertyJSON[]) => number[]) => {
+    const valid: PropertyJSON[] = [];
+    while (valid.length < amount) {
+      const bbls = pick(amount - valid.length, exclude, valid);
+      if (bbls.length === 0) break;
+      for (const bbl of bbls) exclude.add(bbl);
+      for (const p of byBbls(bbls)) {
+        const problem = parcelProblem(p);
+        if (problem) console.warn(`[api] replaced invalid parcel ${p.BBL} "${p.Address}": ${problem}`);
+        else valid.push(p);
+      }
+    }
+    return valid;
+  };
+
+  // The properties that can be starting properties, with a grid for "cheapest near here" (built once).
   const homes = buildHomeIndex(
-    db.query<HomeRow, []>("SELECT BBL, Latitude, Longitude, curmkttot, curtaxclass, Shape_Area, Address FROM properties WHERE Latitude IS NOT NULL").all(),
+    db.query<HomeRow, []>("SELECT BBL, Latitude, Longitude, curmkttot, Shape_Area FROM properties WHERE Latitude IS NOT NULL").all(),
   );
 
   // Every BBL, loaded once (~856k numbers, ~7 MB). Picking from memory is far faster than
@@ -125,7 +146,7 @@ export function propertyRoutes(db: Database) {
           exclude = null;
         }
         if (!isBblList(exclude)) return error(400, "body must be a JSON array of BBLs to leave out, e.g. [4002150015]");
-        return json(byBbls(sample(allBbls, amount, new Set(exclude))));
+        return json(validPicks(amount, new Set(exclude), (n, skip) => sample(allBbls, n, skip)));
     }),
 
     "/properties": postOnly("POST /properties (body: JSON array of BBLs)", async (req: Request) => {
@@ -161,11 +182,15 @@ export function propertyRoutes(db: Database) {
         return error(400, "body must be { exclude?: [BBLs], keepAwayFrom?: [BBLs] }");
       }
       // Where the other players started (any property, not only homes).
-      const away = byBbls([...new Set(keepAwayFrom)])
-        .filter((p) => p.Latitude !== null && p.Longitude !== null)
-        .map((p) => [p.Latitude!, p.Longitude!] as [number, number]);
-      const picked = pickStartingHomes(homes, { amount, minMiles, radiusMiles, exclude: new Set([...exclude, ...keepAwayFrom]), keepAwayFrom: away });
-      return json(byBbls(picked.map((i) => homes.bbl[i]!)));
+      const away = byBbls([...new Set(keepAwayFrom)]).map((p) => [p.Latitude, p.Longitude] as [number, number]);
+      const starts = validPicks(amount, new Set([...exclude, ...keepAwayFrom]), (n, skip, valid) =>
+        pickStartingHomes(homes, {
+          amount: n, minMiles, radiusMiles, exclude: skip,
+          // ...and from the starts already picked here.
+          keepAwayFrom: [...away, ...valid.map((p) => [p.Latitude, p.Longitude] as [number, number])],
+        }).map((i) => homes.bbl[i]!),
+      );
+      return json(starts);
     }),
   };
 }

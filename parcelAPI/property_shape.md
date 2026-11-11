@@ -22,6 +22,13 @@ Example parcel: **41-29 38 STREET, Queens, NY 11101** (BBL `4002150015`).
 | `XCoord` | integer(10) | `1004684` | Same point, NY State Plane x in US feet | - | ✓ | - |
 | `YCoord` | integer(10) | `211305` | Same point, NY State Plane y in US feet | - | ✓ | - |
 | `Shape_Area` | decimal(19,11) | `2544.8371233` | Area of the parcel polygon, square feet | - | ✓ | - |
+| `LandUse` | text(2) | `01` | PLUTO land-use category, `01`-`11` | - | ✓ | - |
+| `BldgClass` | text(2) | `B2` | PLUTO building class (data dictionary, Appendix C) | - | ✓ | - |
+| `NumFloors` | decimal | `2` | Floors of the tallest building (0 = no building) | - | ✓ | - |
+| `UnitsRes` | integer | `2` | Residential units | - | ✓ | - |
+| `YearBuilt` | integer | `1910` | Year built; null when unknown | - | ✓ | - |
+| `PropertyType` | text | `One & two family homes` | One of 11 labels: One & two family homes, Multi-family walk-up, Multi-family elevator, Mixed residential + commercial, Commercial & office, Industrial & manufacturing, Transportation & utility, Public facilities & institutions, Open space & recreation, Parking, Vacant land. Derived from `LandUse`, else `BldgClass`, else `curtaxclass`, else inferred (`src/parse/propertyType.ts`) | - | ✓ | ✓ |
+| `PropertyTypeSource` | text | `landuse` | What decided `PropertyType`: `landuse`, `bldgclass`, `taxclass` or `inferred` | - | ✓ | ✓ |
 | `shape_type` | int32 | `5` (Polygon) |  | - | ✓ | - |
 | `bbox` | 4 x float64 | xmin `1004632.255`, ymin `211285.909`, xmax `1004736.649`, ymax `211326.076` |  | - | ✓ | - |
 | `num_parts` | int32 | `1` (number of rings) |  | - | ✓ | - |
@@ -40,5 +47,7 @@ Example parcel: **41-29 38 STREET, Queens, NY 11101** (BBL `4002150015`).
 | 5 | 1004736.6493 | 211310.6214 |
 
 Point 5 repeats point 1, closing the ring.
+
+Every parcel in the database has a street address (house number + street, or a PO box) and coordinates; the importer drops the rest (`src/parse/address.ts`).
 
 `-` in **CSV field**: no matching CSV column. `BoroCode` and `Borough` can be derived from the first digit of `parid`.
