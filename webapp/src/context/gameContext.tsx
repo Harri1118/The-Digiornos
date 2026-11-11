@@ -117,9 +117,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setState((prev) => ({ ...prev, properties: prev.properties.map((p) => (p.id === id ? { ...p, ...changes } : p)) }));
     }, []);
 
+    // Placeholder until real location: the first ten properties on the map (a parcel, so coordinates).
     // Nearby uses the original catalogue order, so it doesn't shift as entries change.
     const nearbyIds = useMemo(
-        () => new Set(state.properties.filter((p) => p.rawObj?.location != null).slice(0, 10).map((p) => p.id)),
+        () => new Set(state.properties.filter((p) => p.details != null).slice(0, 10).map((p) => p.id)),
         [],
     );
 

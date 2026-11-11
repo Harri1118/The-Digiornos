@@ -19,6 +19,7 @@ const parcel = (bbl: number): Parcel => ({
   BBL: bbl, BoroCode: 4, Borough: "QN", Address: "41-29 38 STREET", ZipCode: 11101,
   AssessTot: 70_800, AssessLand: 21_000, ExemptTot: 0, curmkttot: 1_180_000, curtaxclass: "1",
   Latitude: 40.75, Longitude: -73.92, XCoord: 1003456, YCoord: 213456, Shape_Area: 2500,
+  LandUse: "01", BldgClass: "A1", NumFloors: 2, UnitsRes: 1, YearBuilt: 1931, PropertyType: "One & two family homes", PropertyTypeSource: "landuse",
   shape_type: 5, bbox_xmin: 1003440, bbox_ymin: 213440, bbox_xmax: 1003470, bbox_ymax: 213470,
   num_parts: 1, num_points: 5, parts: [0],
   points: [[1003440, 213440], [1003470, 213440], [1003470, 213470], [1003440, 213470], [1003440, 213440]],
@@ -57,7 +58,7 @@ describe("toProperty", () => {
       details: sent, listed_at: "2026-11-11T10:05:00Z",
       burns: 2, vested: 5000, apy: 0.05, foreclosed: false, on_auction: false,
     });
-    // Nothing dropped, the outline included, and the fields the parcel API is adding (and any later one).
+    // Nothing dropped, the outline included, and any field the parcel API adds later.
     const extra = { ...sent, PropertyType: "Multi-family walk-up", PropertyTypeSource: "bldgclass", YearBuilt: 1931, NewField: 7 } as Parcel;
     expect(toProperty(serverProperty(), extra).details).toEqual(extra);
     expect(Object.keys(p.details!).sort()).toEqual(Object.keys(sent).sort());

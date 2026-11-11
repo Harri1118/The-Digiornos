@@ -14,7 +14,7 @@ const player = (id: string, name: string, extra: Partial<Player> = {}): Player =
     id, name, balance: 100_000, role: "Made Man" as Player["role"], status: PLAYER_STATUS.ACTIVE, foreclosures: 0, ...extra,
 });
 const property = (id: number, owned_by: string | null, extra: Partial<Property> = {}): Property => ({
-    id, address: `${id} Test St`, rawObj: {} as Property["rawObj"], owned_by, worth: 20_000, status_health: HEALTH.INTACT,
+    id, address: `${id} Test St`, owned_by, worth: 20_000, status_health: HEALTH.INTACT,
     game_id: "dev", details: null, listed_at: null,
     vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
 });

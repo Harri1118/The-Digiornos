@@ -78,8 +78,8 @@ export function cleanClock(raw: unknown): GameClock | null {
 }
 
 // The local game for these settings: me + the chosen bots, everyone with the starting balance.
-// Properties are assigned as before (10 to me, one to each other player), and sample news about bots
-// who aren't playing is left out.
+// Properties are dealt by loadProperties (3 to me, one each to the first 2 bots alphabetically, the rest
+// on the market), and sample news about bots who aren't playing is left out.
 export function newGameState(settings: UserSettings, setup: GameSetup): GameState {
     const me: Player = { ...defaultPlayer(), name: settings.name, icon: settings.iconId, balance: setup.startingBalance };
     const bots = getRoster()
@@ -89,7 +89,7 @@ export function newGameState(settings: UserSettings, setup: GameSetup): GameStat
     return {
         meId: me.id,
         players: [me, ...bots],
-        properties: loadProperties(me.id, bots.map((b) => b.id)),
+        properties: loadProperties(me.id, bots),
         news: SAMPLE_NEWS.filter((n) => !absent.some((name) => n.text.includes(name))),
         // Everyone starts as an opponent: no crews yet.
         crews: [],

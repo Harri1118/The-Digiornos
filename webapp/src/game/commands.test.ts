@@ -7,7 +7,7 @@ const player = (id: string, name: string, extra: Partial<Player> = {}): Player =
     id, name, balance: 100_000, role: ROLE.MADE, status: PLAYER_STATUS.ACTIVE, foreclosures: 0, ...extra,
 });
 const property = (id: number, address: string, owned_by: string | null, extra: Partial<Property> = {}): Property => ({
-    id, address, rawObj: {} as Property["rawObj"], owned_by, worth: 20_000, status_health: HEALTH.INTACT,
+    id, address, owned_by, worth: 20_000, status_health: HEALTH.INTACT,
     game_id: "dev", details: null, listed_at: null,
     vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
 });
@@ -18,13 +18,13 @@ const TONY_B = player("tonyb", "Tony Blundetto");
 const SIL = player("sil", "Silvio Dante");
 const PAULIE = player("paulie", "Paulie Walnuts", { status: PLAYER_STATUS.JAILED, foreclosures: 5 });
 
-const FIRST = property(1, "215 First St, Cambridge, MA 2142", "me");
+const FIRST = property(1, "361 Sterling Pl, Brooklyn, NY 11238", "me");
 // Starts with FIRST's whole address: the longer one must win when it's typed out.
-const FIRST_UNIT = property(2, "215 First St, Cambridge, MA 2142, Unit 4", "me");
-const GLAD = property(3, "3 Gladstone St, East Boston, MA 2128-2612", "tony");
-const MARKET = property(4, "1424 W OLYMPIC BLVD, 90015", null);
-const SEIZED = property(5, "920 S MATEO ST, 90021", null, { foreclosed: true, burns: 4 });
-const BURNT = property(6, "12 Main St", "me", { burns: 3, status_health: HEALTH.DISREPAIR, vested: 5000, apy: 0.05 });
+const FIRST_UNIT = property(2, "361 Sterling Pl, Brooklyn, NY 11238, Unit 4", "me");
+const GLAD = property(3, "23-15 Steinway St, Astoria, NY 11105-2612", "tony");
+const MARKET = property(4, "260 GRAHAM AVE, 11206", null);
+const SEIZED = property(5, "2922 BARNES AVE, 10467", null, { foreclosed: true, burns: 4 });
+const BURNT = property(6, "46 Tarlton St", "me", { burns: 3, status_health: HEALTH.DISREPAIR, vested: 5000, apy: 0.05 });
 
 const ctx: CommandContext = {
     me: ME,
@@ -47,40 +47,40 @@ const values = (input: string) => suggest(input, ctx).map((s) => s.value);
 
 describe("parseCommand", () => {
     test("addresses with commas and multi-word names around 'to'", () => {
-        expect(parsed("/transfer 215 First St, Cambridge, MA 2142 to Tony Soprano")).toEqual({ name: "transfer", property: FIRST, to: TONY });
+        expect(parsed("/transfer 361 Sterling Pl, Brooklyn, NY 11238 to Tony Soprano")).toEqual({ name: "transfer", property: FIRST, to: TONY });
     });
 
     test("case-insensitive, extra spaces tolerated", () => {
-        expect(parsed("  /TRANSFER 215 first st, cambridge, ma 2142   TO   tony soprano  ")).toEqual({ name: "transfer", property: FIRST, to: TONY });
-        expect(parsed("/Buy 1424 w olympic blvd, 90015")).toEqual({ name: "buy", property: MARKET });
+        expect(parsed("  /TRANSFER 361 sterling pl, brooklyn, ny 11238   TO   tony soprano  ")).toEqual({ name: "transfer", property: FIRST, to: TONY });
+        expect(parsed("/Buy 260 graham ave, 11206")).toEqual({ name: "buy", property: MARKET });
     });
 
     test("the longest matching address wins", () => {
-        expect(parsed("/sell 215 First St, Cambridge, MA 2142, Unit 4")).toEqual({ name: "sell", property: FIRST_UNIT });
-        expect(parsed("/sell 215 First St, Cambridge, MA 2142")).toEqual({ name: "sell", property: FIRST });
-        expect(parsed("/transfer 215 First St, Cambridge, MA 2142, Unit 4 to Silvio Dante")).toMatchObject({ property: FIRST_UNIT, to: SIL });
+        expect(parsed("/sell 361 Sterling Pl, Brooklyn, NY 11238, Unit 4")).toEqual({ name: "sell", property: FIRST_UNIT });
+        expect(parsed("/sell 361 Sterling Pl, Brooklyn, NY 11238")).toEqual({ name: "sell", property: FIRST });
+        expect(parsed("/transfer 361 Sterling Pl, Brooklyn, NY 11238, Unit 4 to Silvio Dante")).toMatchObject({ property: FIRST_UNIT, to: SIL });
     });
 
     test("a name must end at a word boundary", () => {
         expect(error("/dm Tony Sopranos")).toBe('No player matches "Tony Sopranos".');
-        expect(error("/sell 12 Main Street")).toBe('No property matches "12 Main Street".');
+        expect(error("/sell 46 Tarlton Street")).toBe('No property matches "46 Tarlton Street".');
     });
 
     test("transfer errors name what didn't match", () => {
-        expect(error("/transfer 12 Main to Tony Soprano")).toBe('No property matches "12 Main".');
-        expect(error("/transfer 12 Main St to Tony")).toBe('No player matches "Tony".');
-        expect(error("/transfer 12 Main St")).toBe("Usage: /transfer <address> to <player>");
+        expect(error("/transfer 46 Tarlton to Tony Soprano")).toBe('No property matches "46 Tarlton".');
+        expect(error("/transfer 46 Tarlton St to Tony")).toBe('No player matches "Tony".');
+        expect(error("/transfer 46 Tarlton St")).toBe("Usage: /transfer <address> to <player>");
         expect(error("/transfer")).toBe("Usage: /transfer <address> to <player>");
     });
 
     test("any property parses (the rules report wrong owners)", () => {
-        expect(parsed("/sell 3 Gladstone St, East Boston, MA 2128-2612")).toEqual({ name: "sell", property: GLAD });
+        expect(parsed("/sell 23-15 Steinway St, Astoria, NY 11105-2612")).toEqual({ name: "sell", property: GLAD });
     });
 
     test("bid: just the property (auctions are public only)", () => {
-        expect(parsed("/bid 12 Main St")).toEqual({ name: "bid", property: BURNT });
-        expect(parsed("/bid 215 First St, Cambridge, MA 2142")).toEqual({ name: "bid", property: FIRST });
-        expect(error("/bid 12 Main St private")).toBe('No property matches "12 Main St private".');
+        expect(parsed("/bid 46 Tarlton St")).toEqual({ name: "bid", property: BURNT });
+        expect(parsed("/bid 361 Sterling Pl, Brooklyn, NY 11238")).toEqual({ name: "bid", property: FIRST });
+        expect(error("/bid 46 Tarlton St private")).toBe('No property matches "46 Tarlton St private".');
         expect(error("/bid 99 Nowhere Rd")).toBe('No property matches "99 Nowhere Rd".');
         expect(error("/bid")).toBe("Usage: /bid <address>");
     });
@@ -100,8 +100,8 @@ describe("parseCommand", () => {
     test("status: player or property, 'all' first or last", () => {
         expect(parsed("/status Tony Soprano")).toEqual({ name: "status", target: { kind: "player", player: TONY }, all: false });
         expect(parsed("/status antonio alto")).toMatchObject({ target: { kind: "player", player: ME } });
-        expect(parsed("/status all 215 First St, Cambridge, MA 2142")).toEqual({ name: "status", target: { kind: "property", property: FIRST }, all: true });
-        expect(parsed("/status 12 Main St ALL")).toEqual({ name: "status", target: { kind: "property", property: BURNT }, all: true });
+        expect(parsed("/status all 361 Sterling Pl, Brooklyn, NY 11238")).toEqual({ name: "status", target: { kind: "property", property: FIRST }, all: true });
+        expect(parsed("/status 46 Tarlton St ALL")).toEqual({ name: "status", target: { kind: "property", property: BURNT }, all: true });
         expect(error("/status all Carmela")).toBe('No property or player matches "Carmela".');
         expect(error("/status")).toBe("Usage: /status [all] <property|player>");
     });
@@ -129,8 +129,8 @@ describe("suggest", () => {
     test("properties fit the command", () => {
         expect(labels("/sell ")).toEqual([FIRST.address, FIRST_UNIT.address, BURNT.address]);
         expect(labels("/buy ")).toEqual([MARKET.address]);
-        expect(labels("/sell cambridge")).toEqual([FIRST.address, FIRST_UNIT.address]);
-        expect(labels("/sell MAIN")).toEqual([BURNT.address]);
+        expect(labels("/sell brooklyn")).toEqual([FIRST.address, FIRST_UNIT.address]);
+        expect(labels("/sell TARLTON")).toEqual([BURNT.address]);
     });
 
     test("prefix matches come before substring matches", () => {
@@ -139,14 +139,14 @@ describe("suggest", () => {
     });
 
     test("transfer: property then ' to ', then other players", () => {
-        expect(values("/transfer 12")).toEqual(["/transfer 12 Main St to "]);
-        expect(labels("/transfer 12 Main St to ")).toEqual(["Paulie Walnuts", "Silvio Dante", "Tony Blundetto", "Tony Soprano"]);
-        expect(values("/transfer 215 First St, Cambridge, MA 2142 TO sil")).toEqual(["/transfer 215 First St, Cambridge, MA 2142 TO Silvio Dante"]);
+        expect(values("/transfer 46")).toEqual(["/transfer 46 Tarlton St to "]);
+        expect(labels("/transfer 46 Tarlton St to ")).toEqual(["Paulie Walnuts", "Silvio Dante", "Tony Blundetto", "Tony Soprano"]);
+        expect(values("/transfer 361 Sterling Pl, Brooklyn, NY 11238 TO sil")).toEqual(["/transfer 361 Sterling Pl, Brooklyn, NY 11238 TO Silvio Dante"]);
     });
 
     test("bid: my properties, and nothing after the address", () => {
-        expect(values("/bid 12 m")).toEqual(["/bid 12 Main St"]);
-        expect(values("/bid 12 Main St ")).toEqual([]);
+        expect(values("/bid 46 t")).toEqual(["/bid 46 Tarlton St"]);
+        expect(values("/bid 46 Tarlton St ")).toEqual([]);
     });
 
     test("sitdown: offered again after each ', ', minus picked and jailed players", () => {
@@ -162,14 +162,14 @@ describe("suggest", () => {
         const s = suggest("/status ", ctx);
         expect(s[0]).toMatchObject({ label: "all", kind: "option", value: "/status all " });
         expect(suggest("/status tony s", ctx)).toEqual([{ label: "Tony Soprano", value: "/status Tony Soprano", kind: "player" }]);
-        expect(suggest("/status all main", ctx)).toEqual([{ label: "12 Main St", value: "/status all 12 Main St", kind: "property" }]);
+        expect(suggest("/status all tarlton", ctx)).toEqual([{ label: "46 Tarlton St", value: "/status all 46 Tarlton St", kind: "property" }]);
         expect(values("/status Tony Soprano a")).toEqual(["/status Tony Soprano all"]);
     });
 
     test("a complete final argument closes the list, so Enter sends", () => {
         expect(values("/dm Tony Soprano")).toEqual([]);
-        expect(values("/buy 1424 W Olympic Blvd, 90015")).toEqual([]);
-        expect(values("/bid 12 Main St")).toEqual([]);
+        expect(values("/buy 260 Graham Ave, 11206")).toEqual([]);
+        expect(values("/bid 46 Tarlton St")).toEqual([]);
         expect(values("/status Tony Soprano")).toEqual([]);
         expect(values("/status Tony Soprano all")).toEqual([]);
         expect(values("/sitdown Tony Soprano, Silvio Dante")).toEqual([]);

@@ -33,7 +33,7 @@ const formatUSD = (n: number) =>
 export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSelectProperty }: LeftSidePanelProps){
     //const [myLocations, setLocations] = useState(0);
 
-    const { properties, propertiesOf, others: otherPlayers, news, crewOf, mode, newsClearedThrough, clearNews } = useGame();
+    const { properties, propertiesOf, isNearby, others: otherPlayers, news, crewOf, mode, newsClearedThrough, clearNews } = useGame();
     // Your crew's members; everyone else (including other crews) is an opponent. Everyone starts as an opponent.
     const myCrew = crewOf(player.id);
     const friends = otherPlayers.filter((p) => myCrew?.memberIds.includes(p.id));
@@ -41,8 +41,8 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
     // Jailed players can't call sitdowns.
     const sitdownBlocked = isJailed(player) ? JAIL_MESSAGE : undefined;
     const myProperties = propertiesOf(player.id);
-    // Placeholder until real location: the first ten properties on the map.
-    const nearbyProperties = useMemo(() => properties.filter((p) => p.rawObj?.location != null).slice(0, 10), [properties]);
+    // Placeholder until real location: dev games, the first ten properties on the map (isNearby); none online.
+    const nearbyProperties = useMemo(() => properties.filter((p) => isNearby(p.id)), [properties, isNearby]);
     // What can be bought: nobody owns it and the bank hasn't foreclosed it.
     const marketProperties = useMemo(() => properties.filter((p) => p.owned_by === null && !p.foreclosed), [properties]);
 

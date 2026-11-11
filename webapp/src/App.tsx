@@ -23,7 +23,6 @@ import Transfer from "./components/ui/transfer";
 import Scoreboard from "./components/ui/scoreboard";
 import PropertiesJson from "./components/ui/propertiesJson";
 import Modal from "./components/ui/modal";
-import {CATEGORY_LABELS, sampleAddresses, type SampleAddress} from "./data/sampleAddresses";
 import Point from "@arcgis/core/geometry/Point";
 import SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";
 import type { Property } from "./entities/property/property";
@@ -45,7 +44,7 @@ export function App() {
   const [announcement, setAnnouncement] = useState("");
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const { me: player, others: otherPlayers, getProperty, actions, clock, over, mode } = useGame();
+  const { me: player, others: otherPlayers, properties, getProperty, actions, clock, over, mode } = useGame();
   const onlineApi = useOnline();
   // Online games run on the server: no Menu button (you leave by flipping).
   const online = mode === "online";
@@ -202,12 +201,6 @@ export function App() {
   const allWindowZ = [...chats, ...sitdownInvites, ...sitdowns, ...Object.values(sitdownWins), ...auctions, ...(transfer ? [transfer] : [])].map((w) => w.z);
   const stackIndex = (z: number) => 10 + allWindowZ.filter((other) => other < z).length;
 
-  // e.g. "Malformed · ZIP is missing its leading zero": the category alone doesn't say
-// what's wrong, and the street itself usually looks fine.
-function categoryLabel(a: SampleAddress) {
-  const label = CATEGORY_LABELS[a.category] ?? a.category;
-  return a.categoryNote ? `${label} · ${a.categoryNote}` : label;
-}
     useEffect(() => {
     if (!mapRef.current) return;
     let view: MapView | undefined;
@@ -224,14 +217,14 @@ function categoryLabel(a: SampleAddress) {
       });
       view = mapView;
       viewRef.current = mapView;
-      const graphics = sampleAddresses.flatMap((a) =>
-        a.location
+      // Dev games: a marker at each property's parcel point (online: none yet).
+      const graphics = (mode === "local" ? properties : []).flatMap((p) =>
+        p.details
           ? [
               new Graphic({
-                geometry: new Point(a.location),
+                geometry: new Point({ latitude: p.details.Latitude, longitude: p.details.Longitude }),
                 symbol: markerSymbol,
-                attributes: { id: a.id },
-                // popupTemplate: { title: a.address, content: categoryLabel(a) },
+                attributes: { id: p.id },
               }),
             ]
           : [],

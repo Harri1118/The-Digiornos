@@ -4,7 +4,7 @@ import { nicknamesOf } from "./nicknames";
 import type { Player } from "@/entities/player/player";
 import { foreclosureChance, GAME_OVER_MESSAGE, isJailed, JAIL_MESSAGE } from "./rules";
 
-// Chat commands ("/transfer 215 First St, Cambridge, MA 2142 to Tony Soprano"), as pure functions:
+// Chat commands ("/transfer 361 STERLING PLACE to Tony Soprano"), as pure functions:
 // `suggest` builds the autocomplete list for what's typed so far, `parseCommand` reads a finished
 // command. The chat composer runs the result (components/ui/chatComposer.tsx).
 //

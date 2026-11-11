@@ -59,7 +59,7 @@ function decodePoints(blob: Uint8Array | null): [number, number][] | null {
   return Array.from({ length: blob.byteLength / 16 }, (_, i) => [view.getFloat64(i * 16, true), view.getFloat64(i * 16 + 8, true)]);
 }
 
-const toJSON = (p: PropertyDTO): PropertyJSON => ({ ...p, parts: decodeParts(p.parts), points: decodePoints(p.points) });
+export const toJSON = (p: PropertyDTO): PropertyJSON => ({ ...p, parts: decodeParts(p.parts), points: decodePoints(p.points) });
 
 // Up to `amount` different BBLs from `all`, in random order, skipping `exclude`.
 function sample(all: Float64Array, amount: number, exclude: Set<number>): number[] {
