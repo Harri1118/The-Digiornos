@@ -1,13 +1,16 @@
-import { loadOtherPlayers, type Player } from "@/entities/player/player";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Building2, CalendarPlus, ChevronRight, MapPin, MessageCircle, MoreHorizontal, UserPlus, Users, UserX, Wallet } from "lucide-react";
+import type { Player } from "@/entities/player/player";
+import { isJailed, JAIL_MESSAGE, MAX_CREW_NAME } from "@/game/rules";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Building2, ChartPie, CalendarPlus, ChevronRight, MapPin, MessageCircle, MoreHorizontal, UserPlus, Users, UserX, Wallet } from "lucide-react";
 import { HEALTH, type Property } from "@/entities/property/property";
 import Modal from "./ui/modal";
 import PortfolioOverview from "./portfolioOverview";
+import PlayerStats from "./playerStats";
 import NewsFeed, { NewsLog } from "./newsFeed";
-import { SAMPLE_NEWS } from "@/data/sampleNews";
 import type { SitdownRequest } from "./ui/invite";
-import { useProperties } from "@/context/propertiesContext";
+import { useGame, useProperties } from "@/context/gameContext";
+import CollapsibleSection from "./collapsibleSection";
+import { PLAYER_AVATARS } from "@/data/playerAvatars";
 
 type LeftSidePanelProps = {
     player: Player;
@@ -21,18 +24,18 @@ type LeftSidePanelProps = {
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-// Tony's crew are friends; everyone else is an opponent.
-const FRIEND_NAMES = new Set(["Tony Soprano", "Christopher Moltisanti", "Paulie Walnuts", "Silvio Dante", "Bobby Baccalieri"]);
-const otherPlayers = loadOtherPlayers();
-const friends = otherPlayers.filter((p) => FRIEND_NAMES.has(p.name));
-const opponents = otherPlayers.filter((p) => !FRIEND_NAMES.has(p.name));
-
 const initialsOf = (name: string) => name.split(" ").map((w) => w[0]).join("").slice(0, 2);
 
 export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsClearedThrough, onClearNews }: LeftSidePanelProps){
     //const [myLocations, setLocations] = useState(0);
 
-    const { properties, propertiesOf } = useProperties();
+    const { properties, propertiesOf, others: otherPlayers, news, crewOf } = useGame();
+    // Your crew's members; everyone else (including other crews) is an opponent. Everyone starts as an opponent.
+    const myCrew = crewOf(player.id);
+    const friends = otherPlayers.filter((p) => myCrew?.memberIds.includes(p.id));
+    const opponents = otherPlayers.filter((p) => !myCrew?.memberIds.includes(p.id));
+    // Jailed players can't call sitdowns.
+    const sitdownBlocked = isJailed(player) ? JAIL_MESSAGE : undefined;
     const myProperties = propertiesOf(player.id);
     // Placeholder until real location: the first ten properties on the map.
     const nearbyProperties = useMemo(() => properties.filter((p) => p.rawObj.location != null).slice(0, 10), [properties]);
@@ -41,6 +44,8 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsC
     const portfolioWorth = myProperties.reduce((sum, p) => sum + p.worth, 0);
 
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+    // "Show player stats" from a player's ⋯ menu: which player (by id) and whether crew or opponent.
+    const [stats, setStats] = useState<{ playerId: string; relation: "crew" | "opponent" } | null>(null);
     const [newsLogOpen, setNewsLogOpen] = useState(false);
 
     return (
@@ -92,65 +97,131 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, newsC
             </CollapsibleSection>
 
             <CollapsibleSection title="Crew">
-                <OtherPlayerList players={friends} variant="friend" emptyText="No friends yet." onOpenChat={onOpenChat} />
-                <button type="button" className="sitdown-btn sitdown-btn-crew" onClick={() => onCallSitdown({ id: "crew", title: "Call a crew sitdown", players: friends })}>
-                    <Users size={15} aria-hidden="true" /> Call a crew sitdown
-                </button>
+                {myCrew ? (
+                    <>
+                        <CrewCard />
+                        <OtherPlayerList players={friends} variant="friend" emptyText="No members yet. Invite players from Opponents (⋯ menu)." onOpenChat={onOpenChat} onShowStats={(id) => setStats({ playerId: id, relation: "crew" })} />
+                        <button type="button" className="sitdown-btn sitdown-btn-crew" disabled={!!sitdownBlocked} title={sitdownBlocked} onClick={() => onCallSitdown({ id: "crew", title: "Call a crew sitdown", players: friends })}>
+                            <Users size={15} aria-hidden="true" /> Call a crew sitdown
+                        </button>
+                    </>
+                ) : (
+                    <CreateCrewForm />
+                )}
             </CollapsibleSection>
 
             <CollapsibleSection title="Opponents">
-                <OtherPlayerList players={opponents} variant="opponent" emptyText="No opponents." onOpenChat={onOpenChat} />
+                <OtherPlayerList players={opponents} variant="opponent" emptyText="No opponents." onOpenChat={onOpenChat} onShowStats={(id) => setStats({ playerId: id, relation: "opponent" })} />
             </CollapsibleSection>
 
             <CollapsibleSection title="Recent news" defaultOpen>
                 <NewsFeed
-                    items={SAMPLE_NEWS}
+                    items={news}
                     clearedThrough={newsClearedThrough}
                     onClear={onClearNews}
                     onViewAll={() => setNewsLogOpen(true)}
                 />
             </CollapsibleSection>
+            <Modal isOpen={stats !== null} onClose={() => setStats(null)}>
+                {stats && <PlayerStats playerId={stats.playerId} relation={stats.relation} />}
+            </Modal>
             <Modal isOpen={newsLogOpen} onClose={() => setNewsLogOpen(false)} className="modal-content-fullscreen">
-                <NewsLog items={SAMPLE_NEWS} />
+                <NewsLog items={news} />
             </Modal>
 
-            <button type="button" className="sitdown-btn" onClick={() => onCallSitdown({ id: "all", title: "Call a sitdown", players: otherPlayers })}>
+            <button type="button" className="sitdown-btn" disabled={!!sitdownBlocked} title={sitdownBlocked} onClick={() => onCallSitdown({ id: "all", title: "Call a sitdown", players: otherPlayers })}>
                 <CalendarPlus size={15} aria-hidden="true" /> Call a sitdown
             </button>
         </div>
     )
 }
 
-function CollapsibleSection({ title, defaultOpen = false, children }: { title: string; defaultOpen?: boolean; children: ReactNode }) {
+// Not in a crew: name one to found it (you become its Capo).
+function CreateCrewForm() {
+    const { actions } = useGame();
+    const [name, setName] = useState("");
+    const [error, setError] = useState<string | null>(null);
     return (
-        <details className="panel-collapsible" open={defaultOpen}>
-            <summary className="panel-section-label">
-                {title}
-                <ChevronRight size={14} className="panel-collapsible-chevron" aria-hidden="true" />
-            </summary>
-            {children}
-        </details>
+        <form
+            className="crew-create"
+            onSubmit={(e) => {
+                e.preventDefault();
+                const result = actions.createCrew(name);
+                if (result.ok) setName("");
+                setError(result.ok ? null : result.error);
+            }}
+        >
+            <p className="crew-create-hint">You're not in a crew. Name one to found it; you'll be its Capo.</p>
+            <div className="crew-create-row">
+                <input
+                    className="crew-create-input"
+                    value={name}
+                    maxLength={MAX_CREW_NAME}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Crew name"
+                    aria-label="Crew name"
+                />
+                <button type="submit" className="crew-btn" disabled={!name.trim()}>
+                    <Users size={14} aria-hidden="true" /> Create
+                </button>
+            </div>
+            {error && <p className="crew-error" role="status">{error}</p>}
+        </form>
     );
 }
 
-function OtherPlayerList({ players, variant, emptyText, onOpenChat }: { players: Player[]; variant: "friend" | "opponent"; emptyText: string; onOpenChat: (playerName: string) => void }) {
+// Your crew: its name, its capo, and Dissolve (capo) or Leave (member).
+function CrewCard() {
+    const { me, crewOf, getPlayer, actions } = useGame();
+    const crew = crewOf(me.id);
+    if (!crew) return null;
+    const isCapo = crew.capoId === me.id;
+    return (
+        <div className="crew-card">
+            <div className="crew-card-info">
+                <span className="crew-card-name">{crew.name}</span>
+                <span className="crew-card-meta">
+                    Capo: {isCapo ? "You" : getPlayer(crew.capoId)?.name} · {crew.memberIds.length} {crew.memberIds.length === 1 ? "member" : "members"}
+                </span>
+            </div>
+            <button
+                type="button"
+                className="crew-btn crew-btn-danger"
+                onClick={() => actions.leaveCrew()}
+                title={isCapo ? "Ends the crew for everyone" : "Leave this crew"}
+            >
+                {isCapo ? "Dissolve" : "Leave"}
+            </button>
+        </div>
+    );
+}
+
+function OtherPlayerList({ players, variant, emptyText, onOpenChat, onShowStats }: { players: Player[]; variant: "friend" | "opponent"; emptyText: string; onOpenChat: (playerName: string) => void; onShowStats: (playerId: string) => void }) {
     if (players.length === 0) {
         return <p className="panel-empty">{emptyText}</p>;
     }
     return (
         <ul className="other-players">
             {players.map((p) => (
-                <OtherPlayerItem key={p.name} player={p} variant={variant} onOpenChat={onOpenChat} />
+                <OtherPlayerItem key={p.name} player={p} variant={variant} onOpenChat={onOpenChat} onShowStats={onShowStats} />
             ))}
         </ul>
     );
 }
 
-function OtherPlayerItem({ player, variant, onOpenChat }: { player: Player; variant: "friend" | "opponent"; onOpenChat: (playerName: string) => void }) {
+function OtherPlayerItem({ player, variant, onOpenChat, onShowStats }: { player: Player; variant: "friend" | "opponent"; onOpenChat: (playerName: string) => void; onShowStats: (playerId: string) => void }) {
     const [expanded, setExpanded] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
     const owned = useProperties().propertiesOf(player.id);
+    const { me, crewOf, crewInvitePending, actions } = useGame();
+    const myCrew = crewOf(me.id);
+    const theirCrew = crewOf(player.id);
+    const isCapo = myCrew?.capoId === me.id;
+    const inMyCrew = !!myCrew && myCrew === theirCrew;
+    const pending = crewInvitePending(player.id);
+    const inviteBlocked = !myCrew ? "Create a crew first" : !isCapo ? "Only your crew's Capo can invite players" : pending ? "Waiting for their answer" : null;
+    const leadsAnotherCrew = !!theirCrew && !inMyCrew && theirCrew.capoId === player.id;
 
     // Close the "..." menu on an outside click or Escape.
     useEffect(() => {
@@ -177,12 +248,14 @@ function OtherPlayerItem({ player, variant, onOpenChat }: { player: Player; vari
                     onClick={() => setExpanded((o) => !o)}
                 >
                     <span className={`other-player-avatar other-player-avatar-${variant}`} aria-hidden="true">
-                        {initialsOf(player.name)}
+                        {PLAYER_AVATARS[player.id] ? <img src={PLAYER_AVATARS[player.id]} alt="" /> : initialsOf(player.name)}
                     </span>
                     <span className="other-player-info">
                         <span className="other-player-name">{player.name}</span>
                         <span className="other-player-meta">
                             {owned.length} {owned.length === 1 ? "property" : "properties"}
+                            {theirCrew && !inMyCrew && ` · ${theirCrew.capoId === player.id ? "Capo of " : ""}${theirCrew.name}`}
+                            {isJailed(player) && <span className="other-player-jailed"> · In jail</span>}
                         </span>
                     </span>
                 </button>
@@ -204,24 +277,45 @@ function OtherPlayerItem({ player, variant, onOpenChat }: { player: Player; vari
                     </button>
                     {menuOpen && (
                         <div className="other-player-menu" role="menu">
-                            {/* Friends are already in the Social Club, so they can be kicked; opponents can be invited. */}
-                            {variant === "friend" ? (
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    className="other-player-menu-item other-player-menu-item-danger"
-                                    onClick={() => setMenuOpen(false)}
-                                >
-                                    <UserX size={15} aria-hidden="true" /> Kick from Social Club
-                                </button>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                className="other-player-menu-item"
+                                onClick={() => {
+                                    setMenuOpen(false);
+                                    onShowStats(player.id);
+                                }}
+                            >
+                                <ChartPie size={15} aria-hidden="true" /> Show player stats
+                            </button>
+                            {/* Crew: your crew's Capo kicks members and invites anyone else (a Capo brings their whole crew). */}
+                            {inMyCrew ? (
+                                isCapo && (
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="other-player-menu-item other-player-menu-item-danger"
+                                        onClick={() => {
+                                            setMenuOpen(false);
+                                            actions.kickFromCrew(player.id);
+                                        }}
+                                    >
+                                        <UserX size={15} aria-hidden="true" /> Kick from crew
+                                    </button>
+                                )
                             ) : (
                                 <button
                                     type="button"
                                     role="menuitem"
                                     className="other-player-menu-item"
-                                    onClick={() => setMenuOpen(false)}
+                                    disabled={!!inviteBlocked}
+                                    title={inviteBlocked ?? (leadsAnotherCrew ? `Merges ${theirCrew!.name} into ${myCrew!.name}` : undefined)}
+                                    onClick={() => {
+                                        setMenuOpen(false);
+                                        actions.inviteToCrew(player.id);
+                                    }}
                                 >
-                                    <UserPlus size={15} aria-hidden="true" /> Invite to Social Club
+                                    <UserPlus size={15} aria-hidden="true" /> {pending ? "Invite sent" : leadsAnotherCrew ? "Invite to crew (merge)" : "Invite to crew"}
                                 </button>
                             )}
                         </div>

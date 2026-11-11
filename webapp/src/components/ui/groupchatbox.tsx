@@ -1,15 +1,13 @@
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
-import { Maximize2, Minus, SendHorizontal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Maximize2, Minus } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
 import type { Player } from "@/entities/player/player";
+import ChatComposer, { ChatLog, chatMessage, type ChatMessage } from "./chatComposer";
+import { useGame } from "@/context/gameContext";
+import { PLAYER_AVATARS } from "@/data/playerAvatars";
+import { isJailed } from "@/game/rules";
 
-type Message = {
-  id: string;
-  text: string;
-  isBot: boolean;
-  // Which member said it (bot replies only); omitted for system notices.
-  sender?: string;
-};
+const initialsOf = (name: string) => name.split(" ").map((w) => w[0]).join("").slice(0, 2);
 
 type GroupChatBoxProps = {
   members: Player[];
@@ -17,40 +15,45 @@ type GroupChatBoxProps = {
   onSalute: () => void;
 };
 
-// Group chat for a sitdown: a floating, draggable window like ChatBox, titled with every member's name.
+// Group chat for a sitdown: a floating, draggable window like ChatBox, titled "Sitdown"; a dropdown lists who's in it.
 export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
   const names = members.map((m) => m.name).join(", ");
-  const [messages, setMessages] = useState<Message[]>([
-    { id: "welcome", text: `Sitdown started with ${names}.`, isBot: true },
+  // The opening notice has no sender; member replies name who said them.
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    { id: "welcome", kind: "text", text: `Sitdown started with ${names}.`, mine: false },
   ]);
-  const [inputValue, setInputValue] = useState("");
-  const logRef = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState("");
   const drag = useDraggable<HTMLDivElement>();
   const [minimized, setMinimized] = useState(false);
+  const { me, getPlayer } = useGame();
+  // "Who's here" dropdown: you first, then the members (live status, e.g. jailed).
+  const [membersOpen, setMembersOpen] = useState(false);
+  const membersRef = useRef<HTMLSpanElement>(null);
+  const everyone = [me, ...members.map((m) => getPlayer(m.id) ?? m)];
 
-  // Keep the newest message in view (also after restoring from minimized).
-  // Scrolls only the message list, never the page or sidebar around it.
+  // Close the dropdown on an outside click or Escape.
   useEffect(() => {
-    const log = logRef.current;
-    if (log) log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
-  }, [messages, minimized]);
+    if (!membersOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (!membersRef.current?.contains(e.target as Node)) setMembersOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMembersOpen(false);
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [membersOpen]);
 
-  // A <form> submit covers both the Send button and Enter in the input.
-  const handleSend = (e: SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const text = inputValue.trim();
-    if (!text) return;
-
-    setMessages((prev) => [...prev, { id: crypto.randomUUID(), text, isBot: false }]);
-    setInputValue("");
-
-    // Simulate a reply from a random member after 1 second
+  const post = (message: ChatMessage) => {
+    setMessages((prev) => [...prev, message]);
+    // Simulate a reply from a random member after 1 second to what the user says (not to command results).
+    if (message.kind === "system") return;
+    const said = message.kind === "text" ? message.text : message.emoji;
     setTimeout(() => {
       const sender = members[Math.floor(Math.random() * members.length)]?.name;
-      setMessages((prev) => [
-        ...prev,
-        { id: crypto.randomUUID(), text: `Got your message: ${text}`, isBot: true, sender },
-      ]);
+      setMessages((prev) => [...prev, chatMessage({ kind: "text", text: `Got your message: ${said}`, mine: false, sender })]);
     }, 1000);
   };
 
@@ -64,7 +67,35 @@ export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
     >
       {/* The header is the drag handle (its buttons still click normally). */}
       <div className="chatbox-header chatbox-header-draggable" onPointerDown={drag.onPointerDown}>
-        <span className="chatbox-title" title={names}>{names}</span>
+        <span className="sitdown-members-wrap" ref={membersRef}>
+          <button
+            type="button"
+            className="sitdown-title-btn"
+            onClick={() => setMembersOpen((o) => !o)}
+            aria-haspopup="true"
+            aria-expanded={membersOpen}
+            title={names}
+          >
+            <span className="chatbox-title">Sitdown</span>
+            <span className="sitdown-count">{everyone.length}</span>
+            <ChevronDown size={14} className={`sitdown-chevron ${membersOpen ? "is-open" : ""}`} aria-hidden="true" />
+          </button>
+          {membersOpen && !minimized && (
+            // Presses here mustn't start dragging the window (the header is the drag handle).
+            <ul className="sitdown-members" aria-label="In this sitdown" onPointerDown={(e) => e.stopPropagation()}>
+              {everyone.map((p) => (
+                <li key={p.id} className="sitdown-member">
+                  <span className="other-player-avatar other-player-avatar-friend" aria-hidden="true">
+                    {PLAYER_AVATARS[p.id] ? <img src={PLAYER_AVATARS[p.id]} alt="" /> : initialsOf(p.name)}
+                  </span>
+                  <span className="sitdown-member-name">{p.name}</span>
+                  {p.id === me.id && <span className="sitdown-member-tag">You</span>}
+                  {isJailed(p) && <span className="sitdown-member-tag is-jailed">Jailed</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </span>
         <span className="window-controls">
           <button
             type="button"
@@ -83,27 +114,8 @@ export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
       {/* Minimized: only the header shows. Messages and the draft live in state, so nothing is lost. */}
       {!minimized && (
         <>
-          <div className="chatbox-log" ref={logRef} role="log" aria-live="polite">
-            {messages.map((msg) => (
-              <div key={msg.id} className={`chatbox-msg ${msg.isBot ? "chatbox-msg-bot" : "chatbox-msg-user"}`}>
-                {msg.sender && <span className="chatbox-sender">{msg.sender}</span>}
-                {msg.text}
-              </div>
-            ))}
-          </div>
-          <form className="chatbox-input-area" onSubmit={handleSend}>
-            <input
-              type="text"
-              className="chatbox-input"
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              placeholder="Type a message..."
-              aria-label="Message"
-            />
-            <button type="submit" className="chatbox-send" disabled={!inputValue.trim()}>
-              <SendHorizontal size={16} aria-hidden="true" /> Send
-            </button>
-          </form>
+          <ChatLog messages={messages} />
+          <ChatComposer onPost={post} value={draft} onChange={setDraft} />
         </>
       )}
     </div>

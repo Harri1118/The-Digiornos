@@ -2,7 +2,9 @@ export enum PLAYER_STATUS{
     ACTIVE = "Active",
     DISCONNECTED = "Disconnected",
     WON = "Won",
-    DEFEATED = "Defeated"
+    DEFEATED = "Defeated",
+    // Too many foreclosures: can only buy, invest and sell for the rest of the game (see game/rules.ts).
+    JAILED = "Jailed",
 }
 
 export enum ROLE{
@@ -16,6 +18,7 @@ export type Player = {
     balance: number,
     role: ROLE,
     status: PLAYER_STATUS,
+    foreclosures: number, // properties the bank has seized from this player
 }
 
 export function defaultPlayer(): Player{
@@ -25,6 +28,7 @@ export function defaultPlayer(): Player{
       balance: 100000,
       role: ROLE.CAPO,
       status: PLAYER_STATUS.ACTIVE,
+      foreclosures: 0,
     }
     return p
 }
@@ -48,5 +52,6 @@ export function loadOtherPlayers(): Player[]{
         balance: 100000,
         role: ROLE.MADE,
         status: PLAYER_STATUS.ACTIVE,
+        foreclosures: 0,
     }));
 }

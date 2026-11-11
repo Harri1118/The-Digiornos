@@ -20,10 +20,11 @@ import {CATEGORY_LABELS, sampleAddresses, type SampleAddress} from "./data/sampl
 import Point from "@arcgis/core/geometry/Point";
 import SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";
 import type { Property } from "./entities/property/property";
-import { useProperties } from "./context/propertiesContext";
-import {defaultPlayer, loadOtherPlayers, type Player, PLAYER_STATUS} from "./entities/player/player";
-
-const otherPlayers = loadOtherPlayers();
+import { useGame, type ActionResult } from "./context/gameContext";
+import { UiActionsContext, type UiActions } from "./context/uiActions";
+import { PLAYER_AVATARS } from "./data/playerAvatars";
+import type { Visibility } from "./game/rules";
+import type { Player } from "./entities/player/player";
 
 const markerSymbol = new SimpleMarkerSymbol({ color: "#c62828", size: 10, outline: { color: "white", width: 1.5 } });
 const selectedSymbol = new SimpleMarkerSymbol({ color: "#0b57d0", size: 16, outline: { color: "white", width: 2 } });
@@ -37,8 +38,7 @@ export function App() {
   const [announcement, setAnnouncement] = useState("");
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const [player, setPlayer] = useState(defaultPlayer);
-  const { getProperty } = useProperties();
+  const { me: player, others: otherPlayers, getProperty, actions } = useGame();
   // One floating window per player. Closed windows stay mounted (hidden) so each keeps its
   // message history and dragged position. `slot` picks the starting spot; `z` is the stacking order.
   const [chats, setChats] = useState<{ name: string; open: boolean; slot: number; z: number }[]>([]);
@@ -49,7 +49,8 @@ export function App() {
 
   // One auction window per property, like chats: kept mounted (hidden) when closed so its bids survive.
   // Windows keep the property's id, not a copy, so they always show its current entry from the context.
-  const [auctions, setAuctions] = useState<{ propertyId: number; open: boolean; slot: number; z: number }[]>([]);
+  // `autoStart`: the /bid command opens the window with the auction already started.
+  const [auctions, setAuctions] = useState<{ propertyId: number; open: boolean; slot: number; z: number; autoStart?: Visibility }[]>([]);
 
   // Chats, sitdown group chats and auctions share the docked starting spots: take the first one no open window uses.
   const firstFreeSlot = () => {
@@ -92,12 +93,20 @@ export function App() {
     setSitdownInvites((prev) => prev.map((s) => (s.id === id ? { ...s, z } : s)));
   };
 
-  // "Begin" in an invite: close the invite and open a group chat with the ticked players.
-  const beginSitdown = (inviteId: SitdownRequest["id"], members: Player[]) => {
-    closeSitdownInvite(inviteId);
+  // Calls a sitdown (refused e.g. in jail) and opens its group chat.
+  const startSitdown = (members: Player[]): ActionResult => {
+    const result = actions.callSitdown(members.map((m) => m.id));
+    if (!result.ok) return result;
     const z = ++zCounter.current;
     const slot = firstFreeSlot();
     setSitdowns((prev) => [...prev, { id: crypto.randomUUID(), members, slot, z }]);
+    return result;
+  };
+  // "Begin" in an invite: start the sitdown, and close the invite if it started.
+  const beginSitdown = (inviteId: SitdownRequest["id"], members: Player[]): ActionResult => {
+    const result = startSitdown(members);
+    if (result.ok) closeSitdownInvite(inviteId);
+    return result;
   };
   const endSitdown = (id: string) => setSitdowns((prev) => prev.filter((s) => s.id !== id));
   const bringSitdownToFront = (id: string) => {
@@ -105,13 +114,13 @@ export function App() {
     setSitdowns((prev) => prev.map((s) => (s.id === id ? { ...s, z } : s)));
   };
 
-  const openAuction = (property: Property) => {
+  const openAuction = (propertyId: number, autoStart?: Visibility) => {
     const z = ++zCounter.current;
     const slot = firstFreeSlot();
     setAuctions((prev) =>
-      prev.some((a) => a.propertyId === property.id)
-        ? prev.map((a) => (a.propertyId === property.id ? { ...a, open: true, z } : a))
-        : [...prev, { propertyId: property.id, open: true, slot, z }],
+      prev.some((a) => a.propertyId === propertyId)
+        ? prev.map((a) => (a.propertyId === propertyId ? { ...a, open: true, z, autoStart: autoStart ?? a.autoStart } : a))
+        : [...prev, { propertyId, open: true, slot, z, autoStart }],
     );
   };
   const closeAuction = (id: number) =>
@@ -121,9 +130,12 @@ export function App() {
     setAuctions((prev) => prev.map((a) => (a.propertyId === id ? { ...a, z } : a)));
   };
 
-  // Transfer-ownership window (dummy UI): one at a time, for the property it was opened from.
+  // Transfer-ownership window: one at a time, for the property it was opened from.
   const [transfer, setTransfer] = useState<{ propertyId: number; z: number } | null>(null);
-  const openTransfer = (property: Property) => setTransfer({ propertyId: property.id, z: ++zCounter.current });
+  const openTransfer = (propertyId: number) => setTransfer({ propertyId, z: ++zCounter.current });
+
+  // For components deep in the tree (chat commands) that open these windows.
+  const uiActions: UiActions = { openChat, openAuction, openTransfer, startSitdown };
   const bringTransferToFront = () => setTransfer((t) => (t ? { ...t, z: ++zCounter.current } : t));
 
   // Scoreboard is a full-screen modal (covers everything), opened from the header.
@@ -209,6 +221,7 @@ function categoryLabel(a: SampleAddress) {
 
 
   return (
+    <UiActionsContext.Provider value={uiActions}>
     <div className="main-page">
       <Modal isOpen={scoreboardOpen} onClose={() => setScoreboardOpen(false)} className="modal-content-fullscreen">
         <Scoreboard players={[player, ...otherPlayers]} me={player.name} />
@@ -276,7 +289,11 @@ function categoryLabel(a: SampleAddress) {
               style={{ "--chat-col": c.slot % 2, "--chat-row": Math.floor(c.slot / 2), zIndex: stackIndex(c.z) } as CSSProperties}
               onPointerDownCapture={() => bringChatToFront(c.name)}
             >
-              <ChatBox title={c.name} onClose={() => closeChat(c.name)} />
+              <ChatBox
+                title={c.name}
+                avatar={PLAYER_AVATARS[otherPlayers.find((p) => p.name === c.name)?.id ?? ""]}
+                onClose={() => closeChat(c.name)}
+              />
             </div>
           ))}
           {sitdowns.map((s) => (
@@ -300,7 +317,7 @@ function categoryLabel(a: SampleAddress) {
                 style={{ "--chat-col": a.slot % 2, "--chat-row": Math.floor(a.slot / 2), zIndex: stackIndex(a.z) } as CSSProperties}
                 onPointerDownCapture={() => bringAuctionToFront(a.propertyId)}
               >
-                <AuctionBox property={property} onClose={() => closeAuction(a.propertyId)} />
+                <AuctionBox property={property} autoStart={a.autoStart} onClose={() => closeAuction(a.propertyId)} />
               </div>
             );
           })}
@@ -338,11 +355,12 @@ function categoryLabel(a: SampleAddress) {
           </button>
           {rightOpen && 
             <div className="sidebar-content">
-              <RightSidePanel property={selectedProperty} me={player} players={[player, ...otherPlayers]} onAuction={openAuction} onTransfer={openTransfer} />
+              <RightSidePanel property={selectedProperty} me={player} players={[player, ...otherPlayers]} onAuction={(p) => openAuction(p.id)} onTransfer={(p) => openTransfer(p.id)} />
             </div>}
         </aside>
       </div>
     </div>
+    </UiActionsContext.Provider>
   );
 }
 

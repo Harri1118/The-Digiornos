@@ -22,15 +22,22 @@
   --nearby-badge: #16a34a;
   --nearby-ring: #22c55e;
 
-  --buy-bg: #16a34a;
-  --buy-bg-hover: #15803d;
+  --buy-bg: #2563eb;
+  --buy-bg-hover: #1d4ed8;
+  --buy-glow: rgba(59, 130, 246, 0.45);
+  --buy-glow-strong: rgba(59, 130, 246, 0.7);
   --auction-text: #fbbf24;
   --auction-bg: rgba(245, 158, 11, 0.1);
   --auction-bg-hover: rgba(245, 158, 11, 0.18);
   --auction-border: rgba(245, 158, 11, 0.55);
-  --invest-text: #111827;
-  --invest-bg: #e5e7eb;
-  --invest-bg-hover: #ffffff;
+  --invest-text: #ffffff;
+  --invest-bg: #16a34a;
+  --invest-bg-hover: #15803d;
+  --invest-glow: rgba(34, 197, 94, 0.45);
+  --invest-glow-strong: rgba(34, 197, 94, 0.7);
+  --press-burst: rgba(74, 222, 128, 0.85);
+  --press-burst-end: rgba(74, 222, 128, 0);
+  --yield-text: #86efac;
   --sell-text: #93c5fd;
   --sell-border: rgba(96, 165, 250, 0.5);
   --sell-bg-hover: rgba(59, 130, 246, 0.12);
@@ -54,9 +61,23 @@
   --series-6: #008300;
 
   --news-sitdown: #a78bfa;
+  --news-foreclosure: #fb923c;
+  --news-jail: #f87171;
+  --news-crew: #5eead4;
+  --jailed-text: #fca5a5;
+  --jailed-bg: rgba(239, 68, 68, 0.12);
+  --jailed-border: rgba(248, 113, 113, 0.5);
 
   --chat-user-bg: #2563eb;
   --chat-user-bg-hover: #1d4ed8;
+  /* Command results in a chat (system messages) */
+  --chat-ok-text: #86efac;
+  --chat-ok-border: rgba(34, 197, 94, 0.4);
+  --chat-error-text: #fca5a5;
+  --chat-error-border: rgba(248, 113, 113, 0.45);
+  --chat-info-border: rgba(96, 165, 250, 0.35);
+  --chat-shared-bg: rgba(37, 99, 235, 0.14);
+  --chat-option-active: rgba(59, 130, 246, 0.22);
 }
 
 /* ==========================================================================
@@ -520,6 +541,16 @@ body {
   border-color: var(--transfer-border);
 }
 
+.other-player-jailed {
+  color: var(--jailed-text);
+}
+
+.player-status-jailed {
+  color: var(--jailed-text);
+  background: var(--jailed-bg);
+  border-color: var(--jailed-border);
+}
+
 .player-balance {
   display: flex;
   flex-direction: column;
@@ -789,6 +820,15 @@ body {
   background: linear-gradient(135deg, var(--burn-bg), #9a3412);
 }
 
+/* A profile picture instead of initials: fills the circle, cropped from the top (faces) */
+.other-player-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 50%;
+}
+
 .other-player-info {
   display: flex;
   flex: 1;
@@ -900,6 +940,125 @@ body {
   background: var(--transfer-bg-hover);
 }
 
+/* A menu item that doesn't apply right now (its tooltip says why), e.g. "Invite to crew" without a crew */
+.other-player-menu-item:disabled {
+  color: var(--text-muted);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+/* Crew (a clan): the create form when you're in none, the crew card when you are */
+.crew-create {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.crew-create-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.crew-create-row {
+  display: flex;
+  gap: 8px;
+}
+
+.crew-create-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.crew-create-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.crew-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--sell-text);
+  background: transparent;
+  border: 1px solid var(--sell-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.crew-btn:hover:not(:disabled) {
+  background: var(--sell-bg-hover);
+}
+
+.crew-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.crew-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.crew-btn-danger {
+  color: var(--transfer-text);
+  border-color: var(--transfer-border);
+}
+
+.crew-btn-danger:hover:not(:disabled) {
+  background: var(--transfer-bg-hover);
+}
+
+.crew-error {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--transfer-text);
+}
+
+.crew-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  background: var(--balance-bg);
+  border: 1px solid var(--balance-border);
+  border-radius: 8px;
+}
+
+.crew-card-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.crew-card-name {
+  overflow: hidden;
+  font-weight: 700;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crew-card-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 /* "Call a sitdown" (bottom of the panel) and "Call a crew sitdown" (end of the Crew list) */
 .sitdown-btn {
   display: flex;
@@ -937,6 +1096,12 @@ body {
 
 .sitdown-btn-crew:hover {
   background: var(--sell-bg-hover);
+}
+
+/* In jail: sitdowns are off (the tooltip says why) */
+.sitdown-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* ==========================================================================
@@ -1081,6 +1246,9 @@ body {
 .news-burn { --news-colour: var(--transfer-text); }
 .news-transfer { --news-colour: var(--sell-text); }
 .news-sitdown { --news-colour: var(--news-sitdown); }
+.news-foreclosure { --news-colour: var(--news-foreclosure); }
+.news-jail { --news-colour: var(--news-jail); }
+.news-crew { --news-colour: var(--news-crew); }
 
 /* ==========================================================================
    Right panel: selected property (card, nearby notice, details, actions)
@@ -1194,6 +1362,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Yield on renovation money (Property details dropdown) */
+.panel-detail-yield {
+  color: var(--yield-text);
+}
+
 .panel-actions {
   display: flex;
   flex-direction: column;
@@ -1214,7 +1387,7 @@ body {
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
 }
 
 .panel-btn:hover {
@@ -1226,6 +1399,35 @@ body {
   outline-offset: 2px;
 }
 
+/* Not available for this property (the tooltip says why) */
+.panel-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+/* Result of the last action, under the buttons */
+.panel-feedback {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.panel-feedback.is-ok {
+  color: var(--nearby-text);
+  background: var(--nearby-bg);
+  border-color: var(--nearby-border);
+}
+
+.panel-feedback.is-error {
+  color: var(--transfer-text);
+  background: var(--transfer-bg-hover);
+  border-color: var(--transfer-border);
+}
+
 /* Buy / Auction sit side by side above the actions */
 .panel-trade {
   display: grid;
@@ -1234,13 +1436,16 @@ body {
 }
 
 .panel-btn-buy {
+  position: relative;
   color: #ffffff;
   background: var(--buy-bg);
   border-color: var(--buy-bg);
+  box-shadow: 0 0 12px var(--buy-glow);
 }
 
 .panel-btn-buy:hover {
   background: var(--buy-bg-hover);
+  box-shadow: 0 0 18px var(--buy-glow-strong);
 }
 
 .panel-btn-auction {
@@ -1254,13 +1459,47 @@ body {
 }
 
 .panel-btn-invest {
+  position: relative;
   color: var(--invest-text);
   background: var(--invest-bg);
   border-color: var(--invest-bg);
+  box-shadow: 0 0 12px var(--invest-glow);
 }
 
 .panel-btn-invest:hover {
   background: var(--invest-bg-hover);
+  box-shadow: 0 0 18px var(--invest-glow-strong);
+}
+
+/* Buy / Invest press feedback: the button dips, and a green ring pulses out from it.
+   The ring is a <span> remounted on every click (see rightSidePanel.tsx), so it replays each time. */
+.panel-btn-buy:active,
+.panel-btn-invest:active {
+  transform: scale(0.97);
+}
+
+.panel-btn-burst {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: press-burst 0.6s ease-out forwards;
+}
+
+@keyframes press-burst {
+  from { box-shadow: 0 0 0 0 var(--press-burst); }
+  to { box-shadow: 0 0 0 14px var(--press-burst-end); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-btn-buy:active,
+  .panel-btn-invest:active {
+    transform: none;
+  }
+
+  .panel-btn-burst {
+    animation: none;
+  }
 }
 
 .panel-btn-sell {
@@ -1646,6 +1885,42 @@ body {
   }
 }
 
+/* Player stats modal (from a player's ⋯ menu): reuses the portfolio pieces, plus a profile header and tiles */
+.stats-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.stats-modal-avatar.other-player-avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 1.2rem;
+}
+
+.stats-modal-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+
+.stats-modal-alert {
+  color: var(--jailed-text);
+}
+
+/* Long addresses wrap instead of widening the table */
+.stats-modal-table .stats-modal-address {
+  white-space: normal;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .stats-modal-tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 /* ==========================================================================
    Scoreboard (full-screen modal body)
    ========================================================================== */
@@ -1737,7 +2012,8 @@ body {
   color: var(--text-strong);
 }
 
-.scoreboard-you {
+.scoreboard-you,
+.scoreboard-jailed {
   margin-left: 8px;
   padding: 1px 7px;
   font-size: 0.7rem;
@@ -1745,6 +2021,11 @@ body {
   color: var(--nearby-text);
   border: 1px solid var(--nearby-border);
   border-radius: 999px;
+}
+
+.scoreboard-jailed {
+  color: var(--jailed-text);
+  border-color: var(--jailed-border);
 }
 
 .scoreboard-net {
@@ -1854,6 +2135,16 @@ body {
 
 .invite-row:has(.invite-checkbox:checked) {
   border-color: var(--sell-border);
+}
+
+/* A jailed player: can't be picked for a sitdown */
+.invite-row.is-jailed {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.invite-row.is-jailed .invite-meta {
+  color: var(--jailed-text);
 }
 
 /* Transfer window: the property's address in the subtitle */
@@ -2068,6 +2359,23 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
+/* Direct chat header: the other player's picture next to their name */
+.chatbox-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chatbox-avatar {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 50%;
+}
+
 .chatbox-title {
   min-width: 0;
   overflow: hidden;
@@ -2116,6 +2424,117 @@ body {
   color: var(--sell-text);
 }
 
+/* Sitdown header: "Sitdown (n)" opens a dropdown of everyone in the chat */
+.sitdown-members-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.sitdown-title-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px;
+  margin-left: -6px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.sitdown-title-btn:hover {
+  background: var(--bg-surface-hover);
+}
+
+.sitdown-title-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.sitdown-count {
+  padding: 0 6px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.sitdown-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.sitdown-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.sitdown-members {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -6px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 220px;
+  max-height: 300px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  cursor: default;
+  animation: modal-pop 0.12s ease-out;
+}
+
+.sitdown-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  font-size: 0.85rem;
+}
+
+.sitdown-member-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sitdown-member-tag {
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--nearby-text);
+  border: 1px solid var(--nearby-border);
+  border-radius: 999px;
+}
+
+.sitdown-member-tag.is-jailed {
+  color: var(--jailed-text);
+  border-color: var(--jailed-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sitdown-chevron {
+    transition: none;
+  }
+
+  .sitdown-members {
+    animation: none;
+  }
+}
+
 .salute-btn {
   padding: 5px 10px;
   font: inherit;
@@ -2136,6 +2555,229 @@ body {
 .salute-btn:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* Chat composer: command suggestions + sticker picker (chatComposer.tsx).
+   The popup sits just above the input, over the bottom of the message log (inside the window). */
+.chat-composer {
+  position: relative;
+}
+
+.chat-popup {
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  left: 8px;
+  z-index: 1;
+  max-height: 240px;
+  padding: 4px;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.chat-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  color: var(--text);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.chat-suggestion.is-active {
+  background: var(--chat-option-active);
+}
+
+.chat-suggestion-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-suggestion-detail {
+  flex-basis: 100%;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+/* /status mixes players and properties: a small tag says which */
+.chat-suggestion-kind {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.chat-suggestion-kind-player {
+  color: var(--news-sitdown);
+}
+
+.chat-suggestion-kind-property {
+  color: var(--auction-text);
+}
+
+.chat-stickers {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+}
+
+.chat-sticker-option {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  font-size: 1.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.chat-sticker-option.is-active {
+  background: var(--chat-option-active);
+}
+
+/* Sticker messages: a big emoji, no bubble */
+.chat-sticker {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+}
+
+.chat-sticker-mine {
+  align-self: flex-end;
+}
+
+.chat-sticker-emoji {
+  font-size: 2.75rem;
+  line-height: 1.1;
+}
+
+/* Command results: a notice across the log ("Only you can see this"), or a card posted to the
+   chat by /status all (right-aligned like the user's own messages). */
+.chat-system {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--chat-info-border);
+  border-radius: 8px;
+}
+
+.chat-system-ok {
+  border-color: var(--chat-ok-border);
+}
+
+.chat-system-ok .chat-system-text {
+  color: var(--chat-ok-text);
+}
+
+.chat-system-error {
+  border-color: var(--chat-error-border);
+}
+
+.chat-system-error .chat-system-text {
+  color: var(--chat-error-text);
+}
+
+.chat-system-shared {
+  align-self: flex-end;
+  max-width: 85%;
+  background: var(--chat-shared-bg);
+  border-bottom-right-radius: 4px;
+}
+
+.chat-system-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-system-note {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.chat-card-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.chat-card-rows {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+}
+
+.chat-card-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chat-card-row dt {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.chat-card-row dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.chat-card-stacked .chat-card-row {
+  flex-direction: column;
+  gap: 0;
+}
+
+.chat-card-stacked .chat-card-row dt {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-strong);
+}
+
+.chat-card-stacked .chat-card-row dd {
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.chat-card-alert {
+  font-weight: 600;
+  color: var(--jailed-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-popup {
+    animation: chat-popup-in 0.12s ease-out;
+  }
+
+  .chat-sticker-emoji {
+    animation: chat-sticker-pop 0.25s ease-out;
+  }
+
+  @keyframes chat-popup-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  @keyframes chat-sticker-pop {
+    from {
+      transform: scale(0.4);
+    }
+  }
 }
 
 /* Auction window (reuses the chat box frame): gavel in the title, current-bid bar, and the Pass button */
@@ -2193,4 +2835,88 @@ body {
 .auction-pass:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* Auction window, seller side: Invite button, public/private pill, countdown, invite list, start controls */
+.auction-invite-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.auction-visibility {
+  margin-left: 8px;
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--auction-text);
+  border: 1px solid var(--auction-border);
+  border-radius: 999px;
+}
+
+.auction-timer {
+  margin-right: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.auction-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  padding: 10px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border);
+}
+
+.auction-controls {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.auction-choice {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  padding: 3px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.auction-choice-btn {
+  flex: 1;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.auction-choice-btn.is-active {
+  color: var(--auction-text);
+  background: var(--auction-bg);
+}
+
+.auction-choice-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.auction-note,
+.auction-error {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.auction-error {
+  color: var(--transfer-text);
 }

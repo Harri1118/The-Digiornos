@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Player } from "@/entities/player/player";
-import { useProperties } from "@/context/propertiesContext";
+import { useProperties } from "@/context/gameContext";
 
 // Placeholder figures until real portfolio analytics exist.
 const ALLOCATION = [

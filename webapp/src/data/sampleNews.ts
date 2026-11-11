@@ -1,15 +1,15 @@
 // Kinds of game event; each has its own colour in the news feed.
-export type NewsKind = "auction" | "sale" | "burn" | "transfer" | "sitdown";
+export type NewsKind = "auction" | "sale" | "burn" | "transfer" | "sitdown" | "foreclosure" | "jail" | "crew";
 
 export type NewsItem = {
     id: number;
     kind: NewsKind;
     text: string;
-    minutesAgo: number;
+    at: number; // when it happened (ms since epoch)
 };
 
-// Sample news until real game events exist. Oldest first, like a chat log.
-export const SAMPLE_NEWS: NewsItem[] = [
+// Sample news from before the page opened (minutes ago). Oldest first, like a chat log.
+const RAW_NEWS: (Omit<NewsItem, "at"> & { minutesAgo: number })[] = [
     { id: 1, kind: "sale", text: "Tony Soprano bought 4768 Euclid Rd Ste 104 for $24,500.", minutesAgo: 58 },
     { id: 2, kind: "sale", text: "Feech La Manna bought 8255 Craig St for $24,500.", minutesAgo: 55 },
     { id: 3, kind: "sitdown", text: "Junior Soprano called a sitdown with Phil Leotardo and Feech La Manna.", minutesAgo: 52 },
@@ -33,3 +33,6 @@ export const SAMPLE_NEWS: NewsItem[] = [
     { id: 21, kind: "transfer", text: "Bobby Baccalieri transferred 24321 County Road 96 to Tony Soprano.", minutesAgo: 1 },
     { id: 22, kind: "sale", text: "Silvio Dante bought 1608 W Sherwin Ave for $24,500.", minutesAgo: 0 },
 ];
+
+const OPENED_AT = Date.now();
+export const SAMPLE_NEWS: NewsItem[] = RAW_NEWS.map(({ minutesAgo, ...item }) => ({ ...item, at: OPENED_AT - minutesAgo * 60_000 }));

@@ -3,7 +3,7 @@ import { Maximize2, Minus, X } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
 import type { Player } from "@/entities/player/player";
 import type { Property } from "@/entities/property/property";
-import { useProperties } from "@/context/propertiesContext";
+import { useGame } from "@/context/gameContext";
 
 type TransferProps = {
     property: Property;
@@ -11,13 +11,14 @@ type TransferProps = {
     onClose: () => void;
 };
 
-// Dummy UI for now: pick one player and press Transfer (which just closes the window).
+// Pick one player and press Transfer: gives them the property (game/rules.ts transfer) and closes.
 // A floating, draggable window like the sitdown invite, and it reuses that window's styles.
 export default function Transfer({ property, players, onClose }: TransferProps) {
-    const [recipient, setRecipient] = useState<string | null>(null);
+    const [recipient, setRecipient] = useState<string | null>(null); // player id
+    const [error, setError] = useState<string | null>(null);
     const [minimized, setMinimized] = useState(false);
     const drag = useDraggable<HTMLDivElement>();
-    const { propertiesOf } = useProperties();
+    const { propertiesOf, actions } = useGame();
 
     return (
         <div className="invite" ref={drag.ref} style={drag.style} role="dialog" aria-label="Transfer ownership">
@@ -48,14 +49,14 @@ export default function Transfer({ property, players, onClose }: TransferProps) 
 
                     <ul className="invite-list" role="radiogroup" aria-label="New owner">
                         {players.map((p) => (
-                            <li key={p.name}>
+                            <li key={p.id}>
                                 <label className="invite-row">
                                     <input
                                         type="radio"
                                         name={`transfer-${property.id}`}
                                         className="invite-checkbox"
-                                        checked={recipient === p.name}
-                                        onChange={() => setRecipient(p.name)}
+                                        checked={recipient === p.id}
+                                        onChange={() => setRecipient(p.id)}
                                     />
                                     <span className="invite-name">{p.name}</span>
                                     <span className="invite-meta">
@@ -66,11 +67,22 @@ export default function Transfer({ property, players, onClose }: TransferProps) 
                         ))}
                     </ul>
 
+                    {error && <p className="invite-hint is-warning" role="status">{error}</p>}
+
                     <div className="invite-actions">
                         <button type="button" className="invite-btn" onClick={onClose}>
                             Cancel
                         </button>
-                        <button type="button" className="invite-btn invite-btn-primary" disabled={!recipient} onClick={onClose}>
+                        <button
+                            type="button"
+                            className="invite-btn invite-btn-primary"
+                            disabled={!recipient}
+                            onClick={() => {
+                                const result = actions.transfer(property.id, recipient!);
+                                if (result.ok) onClose();
+                                else setError(result.error);
+                            }}
+                        >
                             Transfer
                         </button>
                     </div>

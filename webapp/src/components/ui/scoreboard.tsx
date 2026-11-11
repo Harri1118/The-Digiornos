@@ -1,6 +1,7 @@
 import { Trophy } from "lucide-react";
 import type { Player } from "@/entities/player/player";
-import { useProperties } from "@/context/propertiesContext";
+import { useProperties } from "@/context/gameContext";
+import { isJailed } from "@/game/rules";
 
 type ScoreboardProps = {
     players: Player[];
@@ -56,6 +57,7 @@ export default function Scoreboard({ players, me }: ScoreboardProps) {
                                     <th scope="row" className="scoreboard-name">
                                         {r.player.name}
                                         {isMe && <span className="scoreboard-you">You</span>}
+                                        {isJailed(r.player) && <span className="scoreboard-jailed">Jailed</span>}
                                     </th>
                                     <td className="num">{r.count}</td>
                                     <td className="num">{formatUSD(r.portfolio)}</td>

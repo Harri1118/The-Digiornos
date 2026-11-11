@@ -120,6 +120,17 @@ For more information, read the Bun API docs in `node_modules/bun-types/docs/**.m
 
 ## State (this project)
 
-- Property entries live in one place: `PropertiesProvider` (`src/context/propertiesContext.tsx`, wrapped around `<App />` in `frontend.tsx`). Read them with `useProperties()`: `properties`, `getProperty(id)`, `propertiesOf(playerId)`; change them with `updateProperty(id, changes)` (the hook for live backend updates).
+- The whole game (players, property entries, news) lives in one place: `GameProvider` (`src/context/gameContext.tsx`, wrapped around `<App />` in `frontend.tsx`). Read it with `useGame()` (`me`, `others`, `getPlayer`, `news`, `actions`…) or just the properties with `useProperties()`: `properties`, `getProperty(id)`, `propertiesOf(playerId)`; `updateProperty(id, changes)` is the hook for live backend updates.
+- Game rules are pure functions in `src/game/rules.ts` (tested with `bun test`); `actions.*` runs them and returns `{ ok, message } | { ok: false, error }`, which callers show. Never change balances/ownership outside the rules.
+- Windows App manages (chats, auctions, transfer, sitdowns) are opened from anywhere with `useUiActions()` (`src/context/uiActions.tsx`).
 - Never keep a copy of a `Property` in other state or props that outlive a render: store its `id` and look it up (e.g. auction/transfer windows in `App.tsx`). A copy goes stale when the entry changes.
 - Ownership is on the property (`owned_by` = owner's `Player.id`), not on `Player`; a player's properties are `propertiesOf(player.id)`. Key anything new by `Player.id`, not by name.
+
+## Chat (this project)
+
+- Chat commands and `:sticker` live in `src/game/commands.ts` (pure parse + suggest, tested) and `src/components/ui/chatComposer.tsx` (shared by ChatBox and GroupChatBox). Add a command in `COMMANDS` + `parseCommand` + `suggest`, then run it in the composer's `run`.
+- Addresses and names contain spaces and commas: never split arguments on them; match the longest known name at each position (`matchLongest`).
+
+## Dev server gotcha
+
+- `bun --hot` can cache a failed `@/…` import for a file created after it started (new modules and new images, e.g. `src/assets/players/*.jpg`) ("Could not resolve: @/game/commands") even though `tsc` and `bun test` resolve it. Saving the importer with a relative path once, then switching back to `@/…`, clears it; no restart needed.

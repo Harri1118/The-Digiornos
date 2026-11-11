@@ -2,7 +2,8 @@ import type { Player } from "@/entities/player/player";
 import { useState } from "react";
 import { Maximize2, Minus, X } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
-import { useProperties } from "@/context/propertiesContext";
+import { useGame, type ActionResult } from "@/context/gameContext";
+import { isJailed, MIN_SITDOWN_PLAYERS } from "@/game/rules";
 
 // What the left panel asks App to open: one floating invite window per sitdown type.
 export type SitdownRequest = {
@@ -11,14 +12,12 @@ export type SitdownRequest = {
     players: Player[];
 };
 
-const MIN_SITDOWN_PLAYERS = 2;
-
 type InvitePanelProps = {
     title: string;
     players: Player[];
     onClose: () => void;
-    // Starts the sitdown with the ticked players.
-    onBegin: (members: Player[]) => void;
+    // Starts the sitdown with the ticked players (refused e.g. in jail).
+    onBegin: (members: Player[]) => ActionResult;
 };
 
 // A floating, draggable window (like ChatBox), not a modal: the rest of the page stays usable.
@@ -26,9 +25,13 @@ export default function Invite({ title, players, onClose, onBegin }: InvitePanel
     const [invited, setInvited] = useState<Set<string>>(new Set());
     const drag = useDraggable<HTMLDivElement>();
     const [minimized, setMinimized] = useState(false);
-    const { propertiesOf } = useProperties();
+    const { propertiesOf, getPlayer } = useGame();
+    const [error, setError] = useState<string | null>(null);
+    // Jailed players can't join a sitdown. `players` was captured when the window opened, so read live status.
+    const jailed = (p: Player) => isJailed(getPlayer(p.id) ?? p);
+    const invitable = players.filter((p) => !jailed(p));
 
-    const allInvited = players.length > 0 && players.every((p) => invited.has(p.name));
+    const allInvited = invitable.length > 0 && invitable.every((p) => invited.has(p.name));
     // A sitdown needs at least two invited players.
     const enoughInvited = invited.size >= MIN_SITDOWN_PLAYERS;
 
@@ -77,30 +80,32 @@ export default function Invite({ title, players, onClose, onBegin }: InvitePanel
                                 ref={(el) => {
                                     if (el) el.indeterminate = invited.size > 0 && !allInvited;
                                 }}
-                                onChange={() => setInvited(allInvited ? new Set() : new Set(players.map((p) => p.name)))}
+                                onChange={() => setInvited(allInvited ? new Set() : new Set(invitable.map((p) => p.name)))}
                             />
                             <span className="invite-name">Invite all</span>
-                            <span className="invite-meta">{players.length} players</span>
+                            <span className="invite-meta">{invitable.length} players</span>
                         </label>
                     </li>
                     {players.map((item) => (
                         <li key={item.name}>
-                            <label className="invite-row">
+                            <label className={`invite-row ${jailed(item) ? "is-jailed" : ""}`} title={jailed(item) ? "In jail: can't join a sitdown" : undefined}>
                                 <input
                                     type="checkbox"
                                     className="invite-checkbox"
-                                    checked={invited.has(item.name)}
+                                    checked={invited.has(item.name) && !jailed(item)}
+                                    disabled={jailed(item)}
                                     onChange={() => toggle(item.name)}
                                 />
                                 <span className="invite-name">{item.name}</span>
                                 <span className="invite-meta">
-                                    {propertiesOf(item.id).length} {propertiesOf(item.id).length === 1 ? "property" : "properties"}
+                                    {jailed(item) ? "In jail" : `${propertiesOf(item.id).length} ${propertiesOf(item.id).length === 1 ? "property" : "properties"}`}
                                 </span>
                             </label>
                         </li>
                     ))}
                 </ul>
 
+                {error && <p className="invite-hint is-warning" role="status">{error}</p>}
                 {!enoughInvited && (
                     <p className={`invite-hint ${invited.size > 0 ? "is-warning" : ""}`} role="status">
                         At least {MIN_SITDOWN_PLAYERS} required for a sitdown
@@ -116,7 +121,9 @@ export default function Invite({ title, players, onClose, onBegin }: InvitePanel
                         className="invite-btn invite-btn-primary"
                         disabled={!enoughInvited}
                         onClick={() => {
-                            onBegin(players.filter((p) => invited.has(p.name)));
+                            const result = onBegin(invitable.filter((p) => invited.has(p.name)));
+                            if (!result.ok) return setError(result.error);
+                            setError(null);
                             setInvited(new Set()); // fresh list next time this invite opens
                         }}
                     >

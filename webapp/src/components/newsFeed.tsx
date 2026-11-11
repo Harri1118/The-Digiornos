@@ -11,9 +11,15 @@ const KIND_LABEL: Record<NewsKind, string> = {
     burn: "Burn",
     transfer: "Transfer",
     sitdown: "Sitdown",
+    foreclosure: "Foreclosure",
+    jail: "Jail",
+    crew: "Crew",
 };
 
-const ago = (m: number) => (m < 1 ? "just now" : `${m}m ago`);
+const ago = (at: number) => {
+    const m = Math.floor((Date.now() - at) / 60_000);
+    return m < 1 ? "just now" : `${m}m ago`;
+};
 
 // One event: coloured stripe + kind label (colour coded by event kind), time, and text.
 function NewsEntry({ item }: { item: NewsItem }) {
@@ -21,7 +27,7 @@ function NewsEntry({ item }: { item: NewsItem }) {
         <article className={`news-item news-${item.kind}`}>
             <div className="news-item-meta">
                 <span className="news-item-kind">{KIND_LABEL[item.kind]}</span>
-                <span className="news-item-time">{ago(item.minutesAgo)}</span>
+                <span className="news-item-time">{ago(item.at)}</span>
             </div>
             <p className="news-item-text">{item.text}</p>
         </article>

@@ -1,0 +1,263 @@
+import { describe, expect, test } from "bun:test";
+import { HEALTH } from "@/entities/property/property";
+import { PLAYER_STATUS, type Player } from "@/entities/player/player";
+import type { Property } from "@/entities/property/property";
+import * as rules from "./rules";
+import type { GameState, Result } from "./rules";
+
+const ME = "me";
+const TONY = "tony";
+const SIL = "sil";
+const PAULIE = "paulie";
+
+const player = (id: string, name: string, extra: Partial<Player> = {}): Player => ({
+    id, name, balance: 100_000, role: "Made Man" as Player["role"], status: PLAYER_STATUS.ACTIVE, foreclosures: 0, ...extra,
+});
+const property = (id: number, owned_by: string | null, extra: Partial<Property> = {}): Property => ({
+    id, address: `${id} Test St`, rawObj: {} as Property["rawObj"], owned_by, worth: 20_000, status_health: HEALTH.INTACT,
+    details: { Borough: null, ZipCode: null, curtaxclass: "1", AssessTot: null, AssessLand: null, Shape_Area: null },
+    vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
+});
+const game = (properties: Property[], players: Player[] = []): GameState => ({
+    meId: ME,
+    players: [player(ME, "Antonio Alto"), player(TONY, "Tony Soprano"), player(SIL, "Silvio Dante"), player(PAULIE, "Paulie Walnuts"), ...players],
+    properties,
+    news: [],
+    crews: [],
+    crewInvites: [],
+});
+// A scripted Rng: returns the given rolls in order.
+const rolls = (...values: number[]) => () => values.shift() ?? 0.99;
+
+const ok = (r: Result) => {
+    if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
+    return r.state;
+};
+const err = (r: Result) => {
+    if (r.ok) throw new Error(`expected an error, got: ${r.message}`);
+    return r.error;
+};
+const meOf = (s: GameState) => s.players.find((p) => p.id === ME)!;
+const prop = (s: GameState, id: number) => s.properties.find((p) => p.id === id)!;
+
+describe("buy", () => {
+    test("pays the worth, or 10% less when close by, and posts a sale", () => {
+        const s = game([property(1, null), property(2, null)]);
+        const a = ok(rules.buy(s, 1, false));
+        expect(prop(a, 1).owned_by).toBe(ME);
+        expect(meOf(a).balance).toBe(80_000);
+        expect(a.news.at(-1)!.kind).toBe("sale");
+        expect(meOf(ok(rules.buy(s, 2, true))).balance).toBe(82_000);
+    });
+    test("refuses owned, foreclosed or unaffordable properties", () => {
+        const s = game([property(1, TONY), property(2, null, { foreclosed: true }), property(3, null, { worth: 500_000 })]);
+        expect(err(rules.buy(s, 1, false))).toContain("isn't on the market");
+        expect(err(rules.buy(s, 2, false))).toContain("foreclosed");
+        expect(err(rules.buy(s, 3, false))).toContain("Not enough money");
+    });
+    test("works in jail", () => {
+        const s = game([property(1, null)]);
+        s.players[0] = player(ME, "Antonio Alto", { status: PLAYER_STATUS.JAILED });
+        expect(prop(ok(rules.buy(s, 1, false)), 1).owned_by).toBe(ME);
+    });
+});
+
+describe("sell", () => {
+    test("pays worth x 1.3 and puts it back on the market", () => {
+        const a = ok(rules.sell(game([property(1, ME)]), 1));
+        expect(meOf(a).balance).toBe(126_000);
+        expect(prop(a, 1).owned_by).toBeNull();
+    });
+    test("only your own properties", () => {
+        expect(err(rules.sell(game([property(1, TONY)]), 1))).toContain("don't own");
+    });
+});
+
+describe("burn", () => {
+    test("pays worth x 1.6, keeps it burnt at 25% worth, and counts the burn", () => {
+        const a = ok(rules.burn(game([property(1, ME)]), 1, rolls(0)));
+        expect(meOf(a).balance).toBe(132_000);
+        expect(prop(a, 1)).toMatchObject({ owned_by: ME, status_health: HEALTH.DISREPAIR, worth: 5_000, burns: 1 });
+        expect(a.news.at(-1)!.kind).toBe("burn");
+    });
+    test("can't burn a burnt property until it's repaired", () => {
+        const s = game([property(1, ME, { status_health: HEALTH.DISREPAIR })]);
+        expect(err(rules.burn(s, 1, rolls(0)))).toContain("already burnt");
+    });
+    test("no foreclosure risk before the 4th burn, even on a 0 roll", () => {
+        const a = ok(rules.burn(game([property(1, ME, { burns: 2 })]), 1, rolls(0)));
+        expect(prop(a, 1).foreclosed).toBe(false);
+    });
+    test("from the 4th burn: 50% foreclosure, with no payout", () => {
+        const s = game([property(1, ME, { burns: 3 })]);
+        const safe = ok(rules.burn(s, 1, rolls(0.5)));
+        expect(prop(safe, 1).foreclosed).toBe(false);
+        const seized = ok(rules.burn(s, 1, rolls(0.49, 0.99)));
+        expect(prop(seized, 1)).toMatchObject({ owned_by: null, foreclosed: true, burns: 4 });
+        expect(meOf(seized)).toMatchObject({ balance: 100_000, foreclosures: 1 });
+        expect(seized.news.at(-1)!.kind).toBe("foreclosure");
+    });
+    test("refused in jail", () => {
+        const s = game([property(1, ME)]);
+        s.players[0] = player(ME, "Antonio Alto", { status: PLAYER_STATUS.JAILED });
+        expect(err(rules.burn(s, 1, rolls(0)))).toBe(rules.JAIL_MESSAGE);
+    });
+});
+
+describe("jail", () => {
+    test("chance: 0 before the 5th foreclosure, then 50%, +15% each, capped at 100%", () => {
+        expect([4, 5, 6, 7, 8, 9, 12].map(rules.jailChance)).toEqual([0, 0.5, 0.65, 0.8, 0.95, 1, 1]);
+    });
+    test("a 5th foreclosure sends you to jail on a roll under 50%", () => {
+        const s = game([property(1, ME, { burns: 3 })]);
+        s.players[0] = player(ME, "Antonio Alto", { foreclosures: 4 });
+        const free = ok(rules.burn(s, 1, rolls(0, 0.5)));
+        expect(meOf(free)).toMatchObject({ foreclosures: 5, status: PLAYER_STATUS.ACTIVE });
+        const jailed = ok(rules.burn(s, 1, rolls(0, 0.49)));
+        expect(meOf(jailed).status).toBe(PLAYER_STATUS.JAILED);
+        expect(jailed.news.at(-1)!.kind).toBe("jail");
+    });
+    test("blocks transfers, auctions and sitdowns, but not buy / invest / sell", () => {
+        const s = game([property(1, ME), property(2, ME), property(3, null)]);
+        s.players[0] = player(ME, "Antonio Alto", { status: PLAYER_STATUS.JAILED });
+        expect(err(rules.transfer(s, 1, TONY))).toBe(rules.JAIL_MESSAGE);
+        expect(err(rules.startAuction(s, 1, "public"))).toBe(rules.JAIL_MESSAGE);
+        expect(err(rules.callSitdown(s, [TONY, SIL]))).toBe(rules.JAIL_MESSAGE);
+        ok(rules.invest(s, 1));
+        ok(rules.sell(s, 2));
+        ok(rules.buy(s, 3, false));
+    });
+    test("jailed players can't be invited to a sitdown", () => {
+        const s = game([]);
+        s.players[1] = player(TONY, "Tony Soprano", { status: PLAYER_STATUS.JAILED });
+        expect(err(rules.callSitdown(s, [TONY, SIL]))).toContain("Tony Soprano is in jail");
+    });
+});
+
+describe("invest", () => {
+    test("spends $5,000, adds $6,250 of worth, and repairs a burnt property", () => {
+        const a = ok(rules.invest(game([property(1, ME, { status_health: HEALTH.DISREPAIR, worth: 5_000 })]), 1));
+        expect(meOf(a).balance).toBe(95_000);
+        expect(prop(a, 1)).toMatchObject({ worth: 11_250, vested: 5_000, status_health: HEALTH.INTACT });
+    });
+    test("Enhanced once vested reaches half the worth", () => {
+        const s = game([property(1, ME, { vested: 10_000, worth: 25_000 })]);
+        expect(prop(ok(rules.invest(s, 1)), 1).status_health).toBe(HEALTH.INTACT); // vested 15,000 < 31,250 / 2
+        s.properties[0] = property(1, ME, { vested: 12_000, worth: 25_000 });
+        expect(prop(ok(rules.invest(s, 1)), 1).status_health).toBe(HEALTH.ENHANCED); // vested 17,000 >= 31,250 / 2
+    });
+    test("needs $5,000", () => {
+        const s = game([property(1, ME)]);
+        s.players[0] = player(ME, "Antonio Alto", { balance: 4_999 });
+        expect(err(rules.invest(s, 1))).toContain("Not enough money");
+    });
+});
+
+describe("transfer, auction, sitdown", () => {
+    test("transfer gives the property away and posts it", () => {
+        const a = ok(rules.transfer(game([property(1, ME)]), 1, TONY));
+        expect(prop(a, 1).owned_by).toBe(TONY);
+        expect(a.news.at(-1)!.text).toContain("transferred");
+    });
+    test("an auction locks the property: no sell, burn, transfer or second auction until it closes", () => {
+        const s = ok(rules.startAuction(game([property(1, ME)]), 1, "public"));
+        expect(prop(s, 1).on_auction).toBe(true);
+        for (const r of [rules.sell(s, 1), rules.burn(s, 1, rolls(0)), rules.transfer(s, 1, TONY), rules.startAuction(s, 1, "private")]) {
+            expect(err(r)).toContain("up for auction");
+        }
+        ok(rules.invest(s, 1));
+        expect(prop(ok(rules.settleAuction(s, 1, null, 0)), 1).on_auction).toBe(false);
+    });
+    test("settling needs a running auction", () => {
+        expect(err(rules.settleAuction(game([property(1, ME)]), 1, TONY, 30_000))).toContain("no longer up for auction");
+    });
+    test("a winner who can't pay: the sale falls through and the seller keeps it", () => {
+        const s = game([property(1, ME, { on_auction: true })]);
+        s.players[1] = player(TONY, "Tony Soprano", { balance: 1_000 });
+        const a = ok(rules.settleAuction(s, 1, TONY, 30_000));
+        expect(prop(a, 1)).toMatchObject({ owned_by: ME, on_auction: false });
+    });
+    test("auction: the winner pays the seller and gets the property", () => {
+        const a = ok(rules.settleAuction(game([property(1, ME, { on_auction: true })]), 1, TONY, 30_000));
+        expect(prop(a, 1).owned_by).toBe(TONY);
+        expect(a.players.find((p) => p.id === TONY)!.balance).toBe(70_000);
+        expect(meOf(a).balance).toBe(130_000);
+    });
+    test("auction with no bids changes nothing but the news", () => {
+        const s = game([property(1, ME, { on_auction: true })]);
+        const a = ok(rules.settleAuction(s, 1, null, 0));
+        expect(prop(a, 1)).toMatchObject({ owned_by: ME, on_auction: false });
+        expect(a.news.at(-1)!.text).toContain("no bids");
+    });
+    test("private bids stay out of the news; public ones are posted", () => {
+        const s = game([property(1, ME)]);
+        expect(rules.recordBid(s, 1, TONY, 25_000, "private").news).toHaveLength(0);
+        expect(rules.recordBid(s, 1, TONY, 25_000, "public").news.at(-1)!.text).toBe("Tony Soprano bid $25,000 on 1 Test St.");
+    });
+    test("sitdown needs two other players", () => {
+        expect(err(rules.callSitdown(game([]), [TONY]))).toContain("at least 2");
+        expect(ok(rules.callSitdown(game([]), [TONY, SIL, PAULIE])).news.at(-1)!.text).toBe(
+            "Antonio Alto called a sitdown with Tony Soprano, Silvio Dante and Paulie Walnuts.",
+        );
+    });
+});
+
+describe("crews", () => {
+    const crewNamed = (s: GameState, name: string) => s.crews.find((c) => c.name === name)!;
+
+    test("everyone starts with no crew; creating one makes you its capo", () => {
+        const s = game([]);
+        expect(s.crews).toHaveLength(0);
+        const a = ok(rules.createCrew(s, "  The   Bing  ", "c1"));
+        expect(crewNamed(a, "The Bing")).toEqual({ id: "c1", name: "The Bing", capoId: ME, memberIds: [ME] });
+        expect(a.news.at(-1)!.kind).toBe("crew");
+        expect(err(rules.createCrew(a, "Another", "c2"))).toContain("already in The Bing");
+        expect(err(rules.createCrew(s, "   ", "c3"))).toContain("name");
+    });
+
+    test("an invited player with no crew joins when they accept", () => {
+        const s = ok(rules.createCrew(game([]), "The Bing", "c1"));
+        const invited = ok(rules.inviteToCrew(s, TONY));
+        expect(invited.crewInvites).toEqual([{ crewId: "c1", playerId: TONY }]);
+        expect(err(rules.inviteToCrew(invited, TONY))).toContain("already has an invite");
+        const joined = ok(rules.acceptCrewInvite(invited, "c1", TONY));
+        expect(crewNamed(joined, "The Bing").memberIds).toEqual([ME, TONY]);
+        expect(joined.crewInvites).toHaveLength(0);
+    });
+
+    test("inviting another crew's capo merges their crew into yours; the inviter stays capo", () => {
+        let s = game([]);
+        s = { ...s, crews: [{ id: "x", name: "Lupertazzi", capoId: TONY, memberIds: [TONY, SIL] }] };
+        s = ok(rules.createCrew(s, "The Bing", "c1"));
+        s = ok(rules.inviteToCrew(s, TONY));
+        const merged = ok(rules.acceptCrewInvite(s, "c1", TONY));
+        expect(merged.crews).toEqual([{ id: "c1", name: "The Bing", capoId: ME, memberIds: [ME, TONY, SIL] }]);
+        expect(merged.news.at(-1)!.text).toContain("merged the Lupertazzi crew into The Bing");
+    });
+
+    test("a member of another crew leaves it to join", () => {
+        let s = game([]);
+        s = { ...s, crews: [{ id: "x", name: "Lupertazzi", capoId: TONY, memberIds: [TONY, SIL] }] };
+        s = ok(rules.createCrew(s, "The Bing", "c1"));
+        const a = ok(rules.acceptCrewInvite(ok(rules.inviteToCrew(s, SIL)), "c1", SIL));
+        expect(crewNamed(a, "Lupertazzi").memberIds).toEqual([TONY]);
+        expect(crewNamed(a, "The Bing").memberIds).toEqual([ME, SIL]);
+    });
+
+    test("only the capo invites or kicks; a member leaves; the capo leaving dissolves the crew", () => {
+        let s = game([]);
+        s = { ...s, crews: [{ id: "x", name: "Lupertazzi", capoId: TONY, memberIds: [TONY, ME] }] };
+        expect(err(rules.inviteToCrew(s, SIL))).toContain("Only your crew's Capo");
+        expect(err(rules.kickFromCrew(s, TONY))).toContain("Only your crew's Capo");
+        expect(crewNamed(ok(rules.leaveCrew(s)), "Lupertazzi").memberIds).toEqual([TONY]);
+
+        let mine = ok(rules.createCrew(game([]), "The Bing", "c1"));
+        mine = ok(rules.acceptCrewInvite(ok(rules.inviteToCrew(mine, TONY)), "c1", TONY));
+        expect(crewNamed(ok(rules.kickFromCrew(mine, TONY)), "The Bing").memberIds).toEqual([ME]);
+        const pending = ok(rules.inviteToCrew(mine, SIL));
+        const gone = ok(rules.leaveCrew(pending));
+        expect(gone.crews).toHaveLength(0);
+        expect(gone.crewInvites).toHaveLength(0);
+        expect(err(rules.acceptCrewInvite(gone, "c1", SIL))).toContain("invite is gone");
+    });
+});
