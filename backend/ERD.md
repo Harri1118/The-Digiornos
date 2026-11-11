@@ -272,7 +272,7 @@ erDiagram
 
 1. **Postgres → backend.** Each change also inserts a `GAME_EVENT` row; a trigger runs `NOTIFY game_events, '<event id>'`.
 2. **Rust notify task.** At startup the backend spawns one task holding a `LISTEN game_events` connection (`sqlx::PgListener`). For each id it loads the event and puts it on an in-process broadcast channel.
-3. **Browsers.** Each WebSocket (`/games/:id/live`) subscribes to that channel and forwards the game's events whose `audience` includes the player (or is everyone). Private bids: only the seller and that bidder.
+3. **Browsers.** Each WebSocket (`/games/:id/live`) subscribes to that channel and forwards the game's events whose `audience` includes the player (or is everyone). (Auctions are public only since 2026-11-11: their events go to everyone.)
 4. **Agents (MCP).** An agent isn't holding a socket, so it reads the same feed by cursor:
    - `wait_for_events(after_id, timeout_s)`: returns new events for the agent at once, or waits (long poll, up to ~30 s) for the next one. An agent loops on it.
    - Clients that support MCP push also get `notifications/resources/updated` for `game://<id>/events`.

@@ -83,7 +83,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/games/{id}/auctions", post(auctions::start))
         .route("/games/{id}/auctions/{aid}", get(auctions::get))
-        .route("/games/{id}/auctions/{aid}/invites", post(auctions::invite))
         .route("/games/{id}/auctions/{aid}/bids", post(auctions::bid))
         .route("/games/{id}/auctions/{aid}/pass", post(auctions::pass))
         // social (src/social/, tasks/contracts/social.md)

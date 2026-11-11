@@ -10,12 +10,8 @@ export type AuctionLine = { id: string; text: string; mine: boolean };
 export function auctionLines(a: Auction, meId: string, nameOf: (playerId: string) => string | undefined): AuctionLine[] {
   const who = (id: string) => (id === meId ? "You" : nameOf(id) ?? "Someone");
   const lines: AuctionLine[] = [
-    { id: "open", text: `${a.visibility === "private" ? "Private (invite-only)" : "Public"} auction. Bidding opens at ${usd(a.opening_price)}.`, mine: a.seller_player_id === meId },
+    { id: "open", text: `Auction started. Bidding opens at ${usd(a.opening_price)}.`, mine: a.seller_player_id === meId },
   ];
-  if (a.sealed) lines.push({ id: "sealed", text: "Invite-only: the bids are hidden from players who weren't invited.", mine: false });
-  if (a.invited_player_ids.length) {
-    lines.push({ id: "invited", text: `Invited: ${a.invited_player_ids.map(who).join(", ")}.`, mine: a.seller_player_id === meId });
-  }
   for (const b of [...a.bids].reverse()) {
     lines.push({ id: `bid-${b.player_id}-${b.amount}`, text: `${who(b.player_id)} bid ${usd(b.amount)}.`, mine: b.player_id === meId });
   }

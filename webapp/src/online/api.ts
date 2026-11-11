@@ -147,21 +147,18 @@ export type Auction = {
   bbl: number;
   address: string;
   seller_player_id: string;
-  visibility: "public" | "private";
   status: "live" | "sold" | "no_bids" | "cancelled";
   opening_price: number;
   started_at: string;
   ends_at: string;
-  sealed: boolean; // a private auction you're not a member of: the members-only fields are hidden
   high_bid: AuctionBid | null;
   min_bid: number | null;
-  bid_count: number | null;
+  bid_count: number;
   bids: AuctionBid[]; // newest first
-  invited_player_ids: string[];
   passed_player_ids: string[];
   winner_player_id: string | null;
   final_amount: number | null;
-  me: { member: boolean; invited: boolean; passed: boolean; can_bid: boolean; max_bid: number };
+  me: { passed: boolean; can_bid: boolean; max_bid: number };
 };
 export type AuctionResult = { message: string; auction: Auction };
 
@@ -194,8 +191,7 @@ export type Snapshot = {
   news?: ServerNewsItem[]; // the latest 15, oldest first, unfiltered
   news_cleared_through?: number | null;
   // economy
-  auctions?: Auction[]; // live ones, as I may see them
-  my_auction_invites?: string[];
+  auctions?: Auction[]; // live ones (auctions are public only)
   penalties?: Penalties;
 };
 
@@ -325,10 +321,8 @@ export const api = {
     backend<{ card: Card; message: ServerChatMessage | null }>(`/games/${g}/status`, { method: "POST", body: { ...target, ...(share ? { share } : {}) }, token: t }),
 
   // ---- auctions ----
-  startAuction: (t: string, g: string, bbl: number, visibility: "public" | "private", invitePlayerIds: string[] = []) =>
-    backend<AuctionResult>(`/games/${g}/auctions`, { method: "POST", body: { bbl, visibility, invite_player_ids: invitePlayerIds }, token: t }),
-  inviteToAuction: (t: string, g: string, auctionId: string, playerIds: string[]) =>
-    backend<AuctionResult>(`/games/${g}/auctions/${auctionId}/invites`, { method: "POST", body: { player_ids: playerIds }, token: t }),
+  startAuction: (t: string, g: string, bbl: number) =>
+    backend<AuctionResult>(`/games/${g}/auctions`, { method: "POST", body: { bbl }, token: t }),
   bid: (t: string, g: string, auctionId: string, amount: number) =>
     backend<AuctionResult>(`/games/${g}/auctions/${auctionId}/bids`, { method: "POST", body: { amount }, token: t }),
   pass: (t: string, g: string, auctionId: string) => backend<AuctionResult>(`/games/${g}/auctions/${auctionId}/pass`, { method: "POST", token: t }),

@@ -13,8 +13,10 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::auth::{self, NewAccount};
+use crate::game::{self, NewGame};
+use crate::parcel_api::fake::FakeParcels;
 use crate::tests::mcp::{Client, app, mcp_on};
-use crate::tests::{admin_token, call, human, test_app, test_pool, token};
+use crate::tests::{admin_token, call, human, test_app, test_pool, token, unique_username};
 
 #[tokio::test]
 async fn me_says_who_is_admin() {
@@ -476,6 +478,195 @@ async fn retire_hides_the_character_and_restore_brings_it_back() {
         .await
         .unwrap();
 
+    cleanup(&pool, &id).await;
+}
+
+#[tokio::test]
+async fn retiring_a_character_locks_out_its_agent_accounts() {
+    let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
+    let app = app(&pool);
+    let fake = FakeParcels::new();
+    let admin = admin_token(&pool).await;
+    let (id, body) = new_character();
+    let (_, created) = call(
+        &app,
+        Method::POST,
+        "/admin/profiles",
+        Some(&admin),
+        Some(body),
+    )
+    .await;
+    let name = created["display_name"].as_str().unwrap().to_owned();
+    let locked_out = format!(
+        "{name} is retired: agents can't log in as this character or join games with it until an admin \
+         restores it. Register as another character (list_profiles)."
+    );
+
+    // An agent account for the character, logged in (REST token + an MCP session), already in a
+    // running game, and a lobby it hasn't joined yet.
+    let username = unique_username();
+    let agent = auth::register(
+        &pool,
+        &username,
+        "pw",
+        NewAccount::Agent { profile_id: &id },
+    )
+    .await
+    .unwrap();
+    let session = auth::login(&pool, &username, "pw").await.unwrap().0;
+    let (mut mcp, _) = Client::connect(&app, Some(&session)).await;
+    let host = human(&pool).await;
+    let playing = game::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+    for account in [&host, &agent] {
+        game::join_game(&pool, &fake, account, playing.id)
+            .await
+            .unwrap();
+    }
+    game::start_game(&pool, &fake, &host, playing.id)
+        .await
+        .unwrap();
+    let lobby = game::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/admin/profiles/{id}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // No login, REST or MCP (a wrong password still gets the usual 401).
+    let creds = json!({ "username": username, "password": "pw" });
+    let (status, body) = call(&app, Method::POST, "/auth/login", None, Some(creds)).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::FORBIDDEN, Some(locked_out.as_str()))
+    );
+    let wrong = json!({ "username": username, "password": "nope" });
+    let (status, _) = call(&app, Method::POST, "/auth/login", None, Some(wrong)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (mut fresh, _) = Client::connect(&app, None).await;
+    let err = fresh
+        .call("login", json!({ "username": username, "password": "pw" }))
+        .await
+        .unwrap_err();
+    assert!(err.contains(&locked_out), "{err}");
+    // No new account for the character.
+    let err = fresh
+        .call("register_agent", json!({ "profile_id": id }))
+        .await
+        .unwrap_err();
+    assert!(err.contains(&locked_out), "{err}");
+
+    // The existing session can't join or create games, over REST or MCP.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/games/{}/join", lobby.id),
+        Some(&session),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::FORBIDDEN, Some(locked_out.as_str()))
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/games",
+        Some(&session),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for (tool, args) in [
+        ("join_game", json!({ "game_id": lobby.id })),
+        ("create_game", json!({})),
+    ] {
+        let err = mcp.call(tool, args).await.unwrap_err();
+        assert!(err.contains(&locked_out), "{tool}: {err}");
+    }
+
+    // The game it's already in carries on: it still plays, and the game ends normally with it in the standings.
+    let home: i64 =
+        sqlx::query_scalar("SELECT bbl FROM game_property WHERE game_id = $1 AND owner_player_id = (SELECT id FROM game_player WHERE game_id = $1 AND account_id = $2)")
+            .bind(playing.id)
+            .bind(agent.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let now = chrono::Utc::now();
+    game::act(
+        &pool,
+        &fake,
+        &agent,
+        playing.id,
+        home,
+        game::Action::Sell,
+        now,
+    )
+    .await
+    .unwrap();
+    mcp.call("get_game", json!({ "game_id": playing.id }))
+        .await
+        .unwrap();
+    let started_at = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+        "SELECT started_at FROM game WHERE id = $1",
+    )
+    .bind(playing.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let end = started_at + chrono::Duration::minutes(10);
+    assert!(
+        crate::game::game_over::check_game(&pool, playing.id, end)
+            .await
+            .unwrap()
+    );
+    let snap = game::snapshot(&pool, &host, playing.id, end).await.unwrap();
+    let standings = snap.standings.unwrap();
+    assert!(
+        standings
+            .iter()
+            .any(|s| s.character.as_deref() == Some(id.as_str()) && s.out_reason.is_none())
+    );
+
+    // Restored: back in.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/admin/profiles/{id}"),
+        Some(&admin),
+        Some(json!({ "retired": false })),
+    )
+    .await;
+    let creds = json!({ "username": username, "password": "pw" });
+    let (status, _) = call(&app, Method::POST, "/auth/login", None, Some(creds)).await;
+    assert_eq!(status, StatusCode::OK);
+    mcp.call("join_game", json!({ "game_id": lobby.id }))
+        .await
+        .unwrap();
+
+    for game_id in [playing.id, lobby.id] {
+        sqlx::query("DELETE FROM game WHERE id = $1")
+            .bind(game_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query("DELETE FROM placement WHERE profile_id = $1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
     cleanup(&pool, &id).await;
 }
 

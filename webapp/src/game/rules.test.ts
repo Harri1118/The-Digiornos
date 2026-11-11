@@ -121,7 +121,7 @@ describe("jail", () => {
         const s = game([property(1, ME), property(2, ME), property(3, null)]);
         s.players[0] = player(ME, "Antonio Alto", { status: PLAYER_STATUS.JAILED });
         expect(err(rules.transfer(s, 1, TONY))).toBe(rules.JAIL_MESSAGE);
-        expect(err(rules.startAuction(s, 1, "public"))).toBe(rules.JAIL_MESSAGE);
+        expect(err(rules.startAuction(s, 1))).toBe(rules.JAIL_MESSAGE);
         expect(err(rules.callSitdown(s, [TONY, SIL]))).toBe(rules.JAIL_MESSAGE);
         ok(rules.invest(s, 1));
         ok(rules.sell(s, 2));
@@ -160,9 +160,10 @@ describe("transfer, auction, sitdown", () => {
         expect(a.news.at(-1)!.text).toContain("transferred");
     });
     test("an auction locks the property: no sell, burn, transfer or second auction until it closes", () => {
-        const s = ok(rules.startAuction(game([property(1, ME)]), 1, "public"));
+        const s = ok(rules.startAuction(game([property(1, ME)]), 1));
+        expect(s.news.at(-1)!.text).toBe("Antonio Alto put 1 Test St up for auction.");
         expect(prop(s, 1).on_auction).toBe(true);
-        for (const r of [rules.sell(s, 1), rules.burn(s, 1, rolls(0)), rules.transfer(s, 1, TONY), rules.startAuction(s, 1, "private")]) {
+        for (const r of [rules.sell(s, 1), rules.burn(s, 1, rolls(0)), rules.transfer(s, 1, TONY), rules.startAuction(s, 1)]) {
             expect(err(r)).toContain("up for auction");
         }
         ok(rules.invest(s, 1));
@@ -189,10 +190,9 @@ describe("transfer, auction, sitdown", () => {
         expect(prop(a, 1)).toMatchObject({ owned_by: ME, on_auction: false });
         expect(a.news.at(-1)!.text).toContain("no bids");
     });
-    test("private bids stay out of the news; public ones are posted", () => {
+    test("every bid goes in the news (auctions are public)", () => {
         const s = game([property(1, ME)]);
-        expect(rules.recordBid(s, 1, TONY, 25_000, "private").news).toHaveLength(0);
-        expect(rules.recordBid(s, 1, TONY, 25_000, "public").news.at(-1)!.text).toBe("Tony Soprano bid $25,000 on 1 Test St.");
+        expect(rules.recordBid(s, 1, TONY, 25_000).news.at(-1)!.text).toBe("Tony Soprano bid $25,000 on 1 Test St.");
     });
     test("sitdown needs two other players", () => {
         expect(err(rules.callSitdown(game([]), [TONY]))).toContain("at least 2");

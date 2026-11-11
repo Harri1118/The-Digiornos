@@ -25,14 +25,12 @@ type LeftSidePanelProps = {
     onCallSitdown: (sitdown: SitdownRequest) => void;
     // Shows a property in the right panel (the rows in the property lists).
     onSelectProperty: (id: number) => void;
-    // Online: opens a property's auction window (from an auction invite in Requests).
-    onOpenAuction: (propertyId: number) => void;
 };
 
 const formatUSD = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSelectProperty, onOpenAuction }: LeftSidePanelProps){
+export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSelectProperty }: LeftSidePanelProps){
     //const [myLocations, setLocations] = useState(0);
 
     const { properties, propertiesOf, others: otherPlayers, news, crewOf, mode, newsClearedThrough, clearNews } = useGame();
@@ -58,7 +56,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
     return (
         <div className="panel">
             {/* Online: what's waiting for my answer (DM requests, sitdown / crew / auction invites) */}
-            {mode === "online" && <Requests onOpenChat={onOpenChat} onOpenAuction={onOpenAuction} />}
+            {mode === "online" && <Requests onOpenChat={onOpenChat} />}
             <div className="player-header">
                 <div className="player-avatar" aria-hidden="true"><AvatarContent player={player} /></div>
                 <div className="player-identity">

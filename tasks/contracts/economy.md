@@ -10,7 +10,7 @@ Conventions (same as today's routes):
 
 | status | message | when |
 |---|---|---|
-| 400 | serde / axum text | malformed body, bad UUID in the path, unknown `visibility` |
+| 400 | serde / axum text | malformed body, bad UUID in the path |
 | 401 | (auth's existing messages) | no/invalid token |
 | 404 | `No such game.` | |
 | 403 | `You're not in this game.` | |
@@ -26,15 +26,14 @@ Reads (`GET`) skip the three game-state 409s (an ended game can still be read un
 ## 1. Auctions
 
 ### Model
-- **Public**: anyone in the game may bid, except the seller, jailed players and players who are out. Invites are just a nudge (the invitee gets an event). Every bid is visible to everyone and goes to the news.
-- **Private**: **invite-only**. Only invited players may bid. **Members** = the seller + the invitees. Bids, passes and the invite list are visible to members only (event audience = members). Non-members see that the auction exists (property `on_auction`, visibility, end time), never the bids. Only the start and the result go to the news.
-  > This follows the brief ("private bids visible to the auction's members"). It's not a sealed-bid auction: members see each other's bids. The rules note §5 says "sealed: bidders see only their own"; the brief wins.
+- **Public only** (the user, 2026-11-11: "Let's make it public only for now. No more private bids."). Anyone in the game may bid, except the seller, jailed players and players who are out. Every bid and pass is visible to everyone (events to the whole game) and every bid goes to the news. There are no invites and no private auctions.
+  > Private (invite-only) auctions and the invite route were removed. The `auction_invite` table and the `auction.visibility` column stay in the schema, unused (every new auction is written `'public'`); no migration.
 - **Opening price** = the property's worth when the auction starts (as in the webapp). The first bid must be **more than** the opening price; every later bid must be **more than the high bid** (strictly; no minimum step).
 - **Duration**: `AUCTION_SECONDS = 60` from the start (`ends_at`), as in the webapp. No extension on late bids.
 - **Pass**: a player says they're out of *this* auction. It's final: they can't bid on it again.
 - **Closing** happens on whichever comes first:
   1. `ends_at` passes: the existing background tick (every 5 s) closes it, so it closes within ~5 s of `ends_at`. Bids at or after `ends_at` are refused.
-  2. **Everyone has passed**: right after a pass, if every *eligible bidder* other than the current high bidder has passed, the auction closes in that same request. Eligible bidders: players in the game who aren't the seller, aren't jailed and aren't out; in a private auction, only the invitees among them. Only a pass triggers this (a bid never closes an auction early). If nobody is eligible, it just runs to `ends_at`.
+  2. **Everyone has passed**: right after a pass, if every *eligible bidder* other than the current high bidder has passed, the auction closes in that same request. Eligible bidders: players in the game who aren't the seller, aren't jailed and aren't out. Only a pass triggers this (a bid never closes an auction early). If nobody is eligible, it just runs to `ends_at`.
   3. **The game ends** (time limit or last standing): live auctions are settled as they stand, in the same transaction, *before* the standings are computed.
 - **Settlement** (one transaction):
   - High bid exists → `status = "sold"`. The winner pays `final_amount` (ledger `auction_purchase`, −amount), **even if that takes their balance below $0** (user decision 3). The seller gets it (ledger `auction_sale`, +amount). The property goes to the winner, and `on_auction` becomes false.
@@ -43,7 +42,7 @@ Reads (`GET`) skip the three game-state 409s (an ended game can still be read un
   - `in_debt_since` is updated for both sides (§2.4).
 - **Bidding cap (anti-dumping)**: overdraw is allowed, but not without limit. Without a cap, a crewmate could bid $10M on a $500 house and hand the seller $10M. A bid may not exceed your **bidding power** = `balance + worth of the properties you own − your current high bids in other live auctions`. So the debt you can take on is bounded by what you could sell. This is the economy worker's addition; **the user should confirm it**.
 - `on_auction` already blocks sell, burn, transfer and a second auction (`"<address> is up for auction until it closes."`). Invest stays allowed. A DB partial unique index also allows only one live auction per property.
-- Jail: a jailed player can't start an auction, invite, bid or pass (`You're in jail: you can only buy, invest and sell.`).
+- Jail: a jailed player can't start an auction, bid or pass (`You're in jail: you can only buy, invest and sell.`).
 
 ### The `Auction` object (one shape everywhere: responses, snapshot, `get_auction`)
 ```jsonc
@@ -52,25 +51,20 @@ Reads (`GET`) skip the three game-state 409s (an ended game can still be read un
   "bbl": 3012340056,
   "address": "12 ELM STREET",       // looked up once at the start
   "seller_player_id": "uuid",
-  "visibility": "public",            // "public" | "private"
   "status": "live",                  // "live" | "sold" | "no_bids" | "cancelled" (the seller went out)
   "opening_price": 9780,
   "started_at": "2026-11-11T20:00:00Z",
   "ends_at": "2026-11-11T20:01:00Z",
-  "sealed": false,                   // true = a private auction you're not a member of: the fields marked † are hidden
-  "high_bid": { "player_id": "uuid", "amount": 10500, "at": "…" },   // † null when sealed or no bids
-  "min_bid": 10501,                  // † the smallest bid accepted now (high + 1, or opening + 1); null when sealed or not live
-  "bid_count": 3,                    // † null when sealed
-  "bids": [{ "player_id": "uuid", "amount": 10500, "at": "…" }],     // † newest first; [] when sealed
-  "invited_player_ids": ["uuid"],    // † [] when sealed
-  "passed_player_ids": ["uuid"],     // † [] when sealed
-  "winner_player_id": null,          // set when status = "sold" (public knowledge, also when sealed)
-  "final_amount": null,              // set when status = "sold" (public knowledge)
+  "high_bid": { "player_id": "uuid", "amount": 10500, "at": "…" },   // null with no bids
+  "min_bid": 10501,                  // the smallest bid accepted now (high + 1, or opening + 1); null when not live
+  "bid_count": 3,
+  "bids": [{ "player_id": "uuid", "amount": 10500, "at": "…" }],     // newest first
+  "passed_player_ids": ["uuid"],
+  "winner_player_id": null,          // set when status = "sold"
+  "final_amount": null,              // set when status = "sold"
   "me": {
-    "member": true,      // the seller or an invitee (public auctions: everyone counts as a member)
-    "invited": false,
     "passed": false,
-    "can_bid": true,     // live, not the seller/jailed/out/passed/high bidder, and (public or invited)
+    "can_bid": true,     // live, and not the seller/jailed/out/passed/high bidder
     "max_bid": 84000     // your bidding power now (see the cap); 0 if you can't bid at all
   }
 }
@@ -82,9 +76,9 @@ Every action response is `{ "message": string, "auction": Auction }` (the caller
 #### `POST /games/{id}/auctions` → `201`
 Starts an auction on a property you own. MCP: **`start_auction`**.
 ```json
-{ "bbl": 3012340056, "visibility": "public", "invite_player_ids": ["uuid"] }
+{ "bbl": 3012340056 }
 ```
-`invite_player_ids` is optional (default `[]`) and follows the invite rules below. Private auctions may start with no invitees and invite later.
+Always public. An optional `"visibility": "public"` is still accepted; `"private"` is refused (old clients get a clear error instead of an auction they didn't ask for). `invite_player_ids` is ignored.
 
 | status | message |
 |---|---|
@@ -93,29 +87,13 @@ Starts an auction on a property you own. MCP: **`start_auction`**.
 | 409 | `You don't own <address>.` |
 | 409 | `<address> is up for auction until it closes.` |
 | 409 | `You're in jail: you can only buy, invest and sell.` |
-| + the invite errors below |
+| 400 | `Auctions are public only: there are no private auctions.` (`"visibility": "private"`; REST only) |
 
-`message`: `<address> is up for public auction.` / `<address> is up for private auction.` (webapp text).
-News (`auction`): `<seller> put <address> up for a public auction.` / `… up for a private auction.`
+`message`: `<address> is up for auction.`
+News (`auction`): `<seller> put <address> up for auction.`
 
-#### `POST /games/{id}/auctions/{aid}/invites` → `200`
-Seller only; while the auction is live. MCP: **`invite_to_auction`**.
-```json
-{ "player_ids": ["uuid", "uuid"] }
-```
-Inviting someone already invited is a no-op (no error, no event for them).
-
-| status | message |
-|---|---|
-| 400 | `Pick at least one player to invite.` (empty list) |
-| 409 | `Only the seller can invite players.` |
-| 409 | `The auction for <address> has closed.` |
-| 409 | `You're in jail: you can only buy, invest and sell.` |
-| 409 | `Pick players in this game to invite.` (an id isn't a player of this game, or is the seller) |
-| 409 | `<name> is out of the game.` |
-| 409 | `<name> is in jail and can't bid.` / `<a>, <b> are in jail and can't bid.` |
-
-`message`: `Invite sent to <name>.` / `Invites sent to <a> and <b>.` / `Invites sent to <a>, <b> and <c>.` (new invitees only; `Already invited.` if none were new).
+#### ~~`POST /games/{id}/auctions/{aid}/invites`~~ (removed 2026-11-11)
+Gone with private auctions, along with the MCP tool `invite_to_auction` (the route now 404s).
 
 #### `POST /games/{id}/auctions/{aid}/bids` → `200`
 MCP: **`bid`**.
@@ -129,14 +107,13 @@ MCP: **`bid`**.
 | 409 | `The auction for <address> has closed.` (not live, or `now >= ends_at`) |
 | 409 | `You can't bid on your own auction.` |
 | 409 | `You're in jail: you can only buy, invest and sell.` |
-| 409 | `This auction is invite-only: you weren't invited.` |
 | 409 | `You passed on this auction.` |
 | 409 | `You're already the high bidder.` |
 | 409 | `Bid more than <usd(high bid or opening price)>.` |
 | 409 | `You can bid at most <usd(max_bid)>: your cash plus your properties' worth, minus your leading bids elsewhere.` |
 
 `message`: `You bid <usd(amount)> on <address>.`
-News (public only, `auction`): `<bidder> bid <usd(amount)> on <address>.` (webapp `recordBid`).
+News (`auction`): `<bidder> bid <usd(amount)> on <address>.` (webapp `recordBid`).
 
 #### `POST /games/{id}/auctions/{aid}/pass` → `200`
 No body. MCP: **`pass_auction`**. It may close the auction (the response then shows `status` `sold` / `no_bids`).
@@ -146,16 +123,15 @@ No body. MCP: **`pass_auction`**. It may close the auction (the response then sh
 | 409 | `The auction for <address> has closed.` |
 | 409 | `You can't pass on your own auction.` |
 | 409 | `You're in jail: you can only buy, invest and sell.` |
-| 409 | `This auction is invite-only: you weren't invited.` |
 | 409 | `You already passed on this auction.` |
 | 409 | `You're the high bidder: you can't pass.` |
 
 `message`: `You passed on <address>.`, plus ` Everyone's passed: the auction is closed.` if it closed.
 
 #### `GET /games/{id}/auctions/{aid}` → `200 Auction`
-Members-only fields are hidden from non-members (`sealed: true`). Works for closed auctions too, until teardown. MCP: **`get_auction`**.
+Works for closed auctions too, until teardown. MCP: **`get_auction`**.
 
-### 1b. When a player goes out (Flip, or over 10 minutes in debt)
+### 1b. When a player goes out (Flip, or in debt past the debt limit, §2.4)
 In the same transaction that sets `out_reason` (with its existing `out` news and `player` event):
 - **Their properties go back on the market** as unowned listings (`owner_player_id = null`, `listed_at = now`), **upgrades intact** (worth, vested, apy, health, burns unchanged). The market loop treats them like any other listing (they can be bought, or dropped at a refresh). Foreclosed ones stay foreclosed.
 - **Their live auctions are cancelled** (`status = "cancelled"`, no money moves); the property is released with the rest.
@@ -190,7 +166,7 @@ Charge times: hour *h* (h = 1, 2, …) is charged at `started_at + h × seconds_
 | `DISREPAIR_UPKEEP_MULTIPLIER` | `2` (a property sitting burnt costs double) |
 | `AUCTION_SECONDS` | `60` |
 | `MIN_PLAYERS_TO_START` | `2` |
-| debt limit | `DEBT_LIMIT` = 10 min, unchanged (it lives in `game/game_over.rs`; `rules.rs` re-exports it) |
+| debt limit | `debt_limit(duration_minutes)` = **one third of the game's length** (10 min → 3 min 20 s, 15 → 5 min, 20 → 6 min 40 s, 30 → 10 min); dev games (no length) `DEV_DEBT_LIMIT` = 10 min. The one source for the game-over tick, the debt news, the snapshot's `penalties` and the MCP game guide (user decision, 2026-11-11). |
 
 ### 2.3 Why these numbers (measured, not guessed)
 The data comes from the parcel API's DB (`locations.sqlite`, 856,160 parcels), ÷100 as the game scales prices, using the parcel API's own picker code:
@@ -212,15 +188,15 @@ Per in-game hour, a property costs 2% of its worth + $50, i.e. ~2.5%/h on a medi
 | over-extended (8 listings, all-in) | ~$95k | ~$5k | ~$2.3k | **hour 3 (6 min)** | in debt | in debt at 6 min, **out at 16 min** unless they sell |
 | burn-cycler (4 properties, 3 burns each, sitting burnt) | small worth | varies | ~$4.0k upkeep alone | when payouts run dry | | upkeep eats ~$56k |
 
-So the careful player never goes negative, and the over-extended one does. The fix is always the same: **sell** (1.3× worth) to get back above $0, so debt is a liquidity crunch, not a death sentence. That's the 10-minute window the debt rule already gives. The rule of thumb for players: keep enough cash for the rest of the game's charges.
+So the careful player never goes negative, and the over-extended one does. The fix is always the same: **sell** (1.3× worth) to get back above $0, so debt is a liquidity crunch, not a death sentence. That's the window the debt rule gives (a third of the game's length, §2.2). The rule of thumb for players: keep enough cash for the rest of the game's charges.
 - Why 2% and not 3%: over a 30-min game, 2% × 14 = 28% of a property's worth, just under the 30% sell markup, so holding still beats nothing but loses to flipping. At 3% (42%), holding anything all game would be a guaranteed loss.
 - Why a $50 flat base, not more: the starting house is worth ~$1k; at $200/h, upkeep alone would cost more than the house over a 30-min game.
 - Why $150 per burn ×2 in Disrepair: a burn pays 1.6× worth (≈ $15.6k on a median listing). Upkeep should make a scorched portfolio a real liability (~$1k/h per thrice-burnt, unrepaired property) without cancelling the burn payout itself.
 - The scenarios scale with the $50k / $250k balances (the charges are proportional to what you hold).
 
 ### 2.4 `in_debt_since` (set and clear)
-Every balance change goes through the same SQL: `in_debt_since = CASE WHEN balance < 0 THEN COALESCE(in_debt_since, now) ELSE NULL END`. That covers actions (as today), auction settlement (winner and seller) and the hourly charge (each player). The existing game-over tick puts out anyone with `in_debt_since <= now − 10 min`, unchanged.
-When a player goes from ≥ $0 to < $0 (any cause), news (`debt`): `<name> is in debt (<usd(balance)>): out of the game in 10 minutes unless they get back above $0.`
+Every balance change goes through the same SQL: `in_debt_since = CASE WHEN balance < 0 THEN COALESCE(in_debt_since, now) ELSE NULL END`. That covers actions (as today), auction settlement (winner and seller) and the hourly charge (each player). The game-over tick puts out anyone with `in_debt_since <= now − debt_limit(game.duration_minutes)` (§2.2), with news (`out`) `<name> was in debt for <limit> and is out of the game.`
+When a player goes from ≥ $0 to < $0 (any cause), news (`debt`): `<name> is in debt (<usd(balance)>): out of the game in <limit> unless they get back above $0.` `<limit>` reads like `3 minutes 20 seconds` / `10 minutes` (`rules::duration_text`).
 
 ### 2.5 The hourly charge's writes (one transaction per game-hour, restart-safe)
 - `game.penalty_hours_charged` (new, default 0) is the last hour charged. The tick charges hours `penalty_hours_charged + 1 …` that are due, one transaction each, and bumps the counter in that same transaction. A crash before commit charges nothing, and the retry charges it once.
@@ -250,17 +226,16 @@ Enforced by a DB unique index on `game_player (game_id, character) WHERE charact
 ---
 
 ## 4. Events (`game_event`)
-The envelope and the audience semantics are in `tasks/contracts/realtime.md`. "Members" = the seller + the invitees (the `game_player` ids).
+The envelope and the audience semantics are in `tasks/contracts/realtime.md`. Every auction event goes to the whole game (audience NULL): auctions are public only.
 
 | type | payload | audience | when |
 |---|---|---|---|
-| `auction` | `{ action: "started", auction_id, bbl, seller_player_id, visibility, opening_price, ends_at }` | NULL (everyone) | start |
-| `auction` | `{ action: "invited", auction_id, bbl, seller_player_id, visibility, ends_at, player_ids: [new invitees] }` | the seller + **all** invitees | invite (and invites sent with the start) |
-| `bid` | `{ auction_id, bbl, player_id, amount, at }` | public: NULL · private: members | each bid |
-| `auction` | `{ action: "passed", auction_id, bbl, player_id }` | public: NULL · private: members | each pass |
+| `auction` | `{ action: "started", auction_id, bbl, seller_player_id, opening_price, ends_at }` | NULL (everyone) | start |
+| `bid` | `{ auction_id, bbl, player_id, amount, at }` | NULL | each bid |
+| `auction` | `{ action: "passed", auction_id, bbl, player_id }` | NULL | each pass |
 | `auction` | `{ action: "closed", auction_id, bbl, seller_player_id, status: "sold" \| "no_bids", winner_player_id, final_amount }` | NULL | settlement (timer, all passed, game end) |
 | `auction` | `{ action: "cancelled", auction_id, bbl, seller_player_id, reason: "seller_out" }` | NULL | the seller went out (§1b) |
-| `auction` | `{ action: "bids_voided", auction_id, bbl, player_id, high_bid: { player_id, amount, at } \| null }` | public: NULL · private: members | a bidder went out (§1b) |
+| `auction` | `{ action: "bids_voided", auction_id, bbl, player_id, high_bid: { player_id, amount, at } \| null }` | NULL | a bidder went out (§1b) |
 | `property` | `{ market: { added: [bbl], removed: [] }, released_by: player_id }` | NULL | an out player's properties went back on the market (§1b) |
 | `property` | `{ bbl, owner_player_id, on_auction }` | NULL | start (`on_auction: true`) and settlement |
 | `player` | `{ player_ids: [seller, winner] }` | NULL | settlement (balances changed) |
@@ -276,8 +251,7 @@ Client handling: `bid` / `auction` update the auction window directly. `property
 ```jsonc
 {
   // … existing fields …
-  "auctions": [Auction],              // every LIVE auction in the game, as the caller may see it (sealed ones included)
-  "my_auction_invites": ["uuid"],     // live auctions you're invited to and haven't passed or bid on yet (details in `auctions`)
+  "auctions": [Auction],              // every LIVE auction in the game
   "penalties": {
     "tax_rate_per_hour": 0.02,
     "upkeep_base_per_hour": 50,
@@ -288,8 +262,8 @@ Client handling: `bid` / `auction` update the auction window directly. `property
     "next_charge_at": "2026-…Z",      // null in the lobby, after the end, or when the next hour falls at/after the time limit
     "my_next_tax": 1820,              // what you'd pay at the next charge, at your current holdings
     "my_next_upkeep": 400,
-    "debt_limit_seconds": 600,
-    "my_out_at": null                 // in_debt_since + 10 min while you're in debt
+    "debt_limit_seconds": 200,        // debt_limit(): a third of the game (200 in a 10-minute game; 600 in dev games)
+    "my_out_at": null                 // in_debt_since + debt_limit_seconds while you're in debt
   }
 }
 ```
@@ -300,13 +274,12 @@ Per-property figures: the client computes them with the formulas in §2.1 (`wort
 ## 6. MCP tools (same service functions as the routes; the parity test maps them)
 | route | tool | arguments (+ optional `session_token` as today) |
 |---|---|---|
-| `POST /games/{id}/auctions` | `start_auction` | `game_id, bbl, visibility ("public"\|"private"), invite_player_ids?` |
-| `POST /games/{id}/auctions/{aid}/invites` | `invite_to_auction` | `game_id, auction_id, player_ids` |
+| `POST /games/{id}/auctions` | `start_auction` | `game_id, bbl` |
 | `POST /games/{id}/auctions/{aid}/bids` | `bid` | `game_id, auction_id, amount` |
 | `POST /games/{id}/auctions/{aid}/pass` | `pass_auction` | `game_id, auction_id` |
 | `GET /games/{id}/auctions/{aid}` | `get_auction` | `game_id, auction_id` |
 
-Results are the same JSON as REST. Errors carry the same message text. The MCP game guide gains a short section on auctions (60 s, invite-only private auctions, the bid cap, passing) and the hourly charges (keep cash for them; sell to get out of debt).
+Results are the same JSON as REST. Errors carry the same message text. The MCP game guide gains a short section on auctions (60 s, public, the bid cap, passing) and the hourly charges (keep cash for them; sell to get out of debt).
 
 ---
 
@@ -320,9 +293,9 @@ Results are the same JSON as REST. Errors carry the same message text. The MCP g
 **Coordination (shared CHECK lists):** `news_item_kind_check`, `game_event_type_check` and `ledger_entry_reason_check` are redefined with DROP + ADD. Any later migration that redefines them (Social 25–29) **must keep** `tax`, `debt` (news), `penalty` (events), `tax`, `upkeep` (ledger), plus realtime's `presence`. A test (`tests/db.rs`) inserts every value, so a dropped one fails loudly.
 
 ## 8. Notes for the user
-1. **In a 10-minute game, debt can't put anyone out**: the debt limit (10 min) is as long as the game. There, debt only costs net worth (and the in-debt badge). It bites in 15/20/30-minute and dev games. If it should bite in 10-minute games too, a shorter limit (e.g. 4 min = 2 in-game hours) is a one-line change to `DEBT_LIMIT` in `game_over.rs`. Not changed without your call.
+1. ~~In a 10-minute game, debt can't put anyone out.~~ **Decided (2026-11-11):** the debt limit is a third of the game's length (3 min 20 s in a 10-minute game), 10 min in dev games (§2.2).
 2. The **bidding cap** (§1) is my addition, to stop crewmates dumping unlimited money through a rigged auction.
-3. **Private = invite-only, bids visible to members** (your brief), not sealed bids (the rules note).
+3. ~~Private = invite-only.~~ **Decided (2026-11-11):** auctions are public only; private auctions and invites are gone.
 4. Live auctions are **settled when the game ends**, before the standings.
 5. Upkeep follows the building's **burn history**, so buying a torched building costs more to keep.
 6. Existing tests that start 1-player games get a second player (the new start rule).

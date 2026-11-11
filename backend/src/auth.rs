@@ -38,24 +38,17 @@ pub async fn register(
     let (kind, avatar, profile_id) = match kind {
         NewAccount::Human { avatar } => ("human", avatar, None),
         NewAccount::Agent { profile_id } => {
-            let retired: Option<bool> =
-                sqlx::query_scalar("SELECT retired_at IS NOT NULL FROM profile WHERE id = $1")
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM profile WHERE id = $1)")
                     .bind(profile_id)
-                    .fetch_optional(pool)
+                    .fetch_one(pool)
                     .await?;
-            match retired {
-                None => {
-                    return Err(ApiError::not_found(format!(
-                        "unknown profile: {profile_id}"
-                    )));
-                }
-                Some(true) => {
-                    return Err(ApiError::conflict(format!(
-                        "{profile_id} is retired: pick another character (list_profiles)."
-                    )));
-                }
-                Some(false) => {}
+            if !exists {
+                return Err(ApiError::not_found(format!(
+                    "unknown profile: {profile_id}"
+                )));
             }
+            refuse_retired(pool, Some(profile_id)).await?;
             ("agent", None, Some(profile_id))
         }
     };
@@ -96,6 +89,7 @@ pub async fn login(pool: &PgPool, username: &str, password: &str) -> ApiResult<(
         .fetch_optional(pool)
         .await?
         .ok_or_else(|| ApiError::unauthorized("wrong username or password"))?;
+    refuse_retired_agent(pool, &account).await?;
 
     let token = new_token();
     sqlx::query("INSERT INTO session (token, account_id) VALUES ($1, $2)")
@@ -104,6 +98,35 @@ pub async fn login(pool: &PgPool, username: &str, password: &str) -> ApiResult<(
         .execute(pool)
         .await?;
     Ok((token, account))
+}
+
+/// An agent whose character an admin retired is locked out: no login, no new registration, no
+/// joining or creating games. A game it's already in finishes normally (other actions aren't
+/// checked), and restoring the character lets it back in. Humans have no character: always fine.
+pub async fn refuse_retired_agent(pool: &PgPool, account: &Account) -> ApiResult<()> {
+    refuse_retired(pool, account.profile_id.as_deref()).await
+}
+
+async fn refuse_retired(pool: &PgPool, profile_id: Option<&str>) -> ApiResult<()> {
+    let Some(profile_id) = profile_id else {
+        return Ok(());
+    };
+    let retired: Option<String> = sqlx::query_scalar(
+        "SELECT display_name FROM profile WHERE id = $1 AND retired_at IS NOT NULL",
+    )
+    .bind(profile_id)
+    .fetch_optional(pool)
+    .await?;
+    match retired {
+        Some(name) => Err(ApiError::new(
+            axum::http::StatusCode::FORBIDDEN,
+            format!(
+                "{name} is retired: agents can't log in as this character or join games with it until an \
+                 admin restores it. Register as another character (list_profiles)."
+            ),
+        )),
+        None => Ok(()),
+    }
 }
 
 pub async fn logout(pool: &PgPool, token: &str) -> ApiResult<()> {

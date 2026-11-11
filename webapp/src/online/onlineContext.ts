@@ -15,8 +15,7 @@ export type OnlineApi = {
   // From the snapshot.
   invites: { crews: CrewInvite[]; sitdowns: Sitdown[]; dms: DmRequest[] };
   mySitdowns: Sitdown[]; // live sitdowns I've joined (incl. the ones I called)
-  auctions: Auction[]; // live auctions, as I may see them
-  myAuctionInvites: string[]; // auction ids
+  auctions: Auction[]; // live auctions (all public)
   penalties: Penalties | null;
 
   dm: {
@@ -36,8 +35,7 @@ export type OnlineApi = {
   setOpen: (channel: Channel, open: boolean) => void;
   answerCrewInvite: (inviteId: string, answer: "accept" | "decline") => Promise<OnlineResult>;
   auction: {
-    start: (bbl: number, visibility: "public" | "private", invitePlayerIds: string[]) => Promise<OnlineResult<Auction>>;
-    invite: (auctionId: string, playerIds: string[]) => Promise<OnlineResult<Auction>>;
+    start: (bbl: number) => Promise<OnlineResult<Auction>>;
     bid: (auctionId: string, amount: number) => Promise<OnlineResult<Auction>>;
     pass: (auctionId: string) => Promise<OnlineResult<Auction>>;
     get: (auctionId: string) => Promise<OnlineResult<Auction>>;

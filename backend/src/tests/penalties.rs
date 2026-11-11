@@ -103,7 +103,7 @@ async fn tax_and_upkeep_are_charged_exactly_once_per_in_game_hour_even_after_a_r
         (0, 1, Some(start + hour))
     );
     assert_eq!((p.my_next_tax, p.my_next_upkeep), bills[0]);
-    assert_eq!(p.debt_limit_seconds, 600);
+    assert_eq!(p.debt_limit_seconds, 200, "a third of a 10-minute game");
 
     // Hour 1, then the same tick again (no double charge).
     assert_eq!(

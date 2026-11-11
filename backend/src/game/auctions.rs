@@ -1,5 +1,5 @@
-//! Auctions (tasks/contracts/economy.md §1): public or private (invite-only), 60 seconds, bids must
-//! beat the high bid, players can pass. An auction closes at `ends_at` (the game-over loop's tick),
+//! Auctions (tasks/contracts/economy.md §1): public only (everyone in the game sees every bid), 60
+//! seconds, bids must beat the high bid, players can pass. An auction closes at `ends_at` (the game-over loop's tick),
 //! as soon as everyone but the high bidder has passed, or when the game ends. Settling moves the
 //! property and the money; the winner pays even if that takes them below $0.
 //!
@@ -7,17 +7,14 @@
 //! players involved (sorted by id, in one statement), the property.
 
 use chrono::{DateTime, Duration, Utc};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{
-    address_of, emit, emit_to, find_game, load_player, load_property, member_id, post_news,
-};
+use super::{address_of, emit, find_game, load_player, load_property, member_id, post_news};
 use crate::entities::account::Account;
-use crate::entities::game::player::{JAILED, Player, player_columns, player_from};
+use crate::entities::game::player::{JAILED, Player};
 use crate::entities::game::{Game, game_columns};
 use crate::error::{ApiError, ApiResult};
 use crate::game::game_over::refuse_unless_running;
@@ -30,22 +27,6 @@ pub const SOLD: &str = "sold";
 pub const NO_BIDS: &str = "no_bids";
 pub const CANCELLED: &str = "cancelled";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Visibility {
-    Public,
-    Private,
-}
-
-impl Visibility {
-    fn as_str(self) -> &'static str {
-        match self {
-            Visibility::Public => "public",
-            Visibility::Private => "private",
-        }
-    }
-}
-
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct Row {
     id: Uuid,
@@ -53,7 +34,6 @@ struct Row {
     bbl: i64,
     address: String,
     seller_player_id: Uuid,
-    visibility: String,
     status: String,
     opening_price: i64,
     started_at: DateTime<Utc>,
@@ -64,15 +44,12 @@ struct Row {
 
 macro_rules! auction_columns {
     () => {
-        "id, game_id, bbl, address, seller_player_id, visibility, status, opening_price, started_at, ends_at, \
+        "id, game_id, bbl, address, seller_player_id, status, opening_price, started_at, ends_at, \
          winner_player_id, final_amount"
     };
 }
 
 impl Row {
-    fn private(&self) -> bool {
-        self.visibility == "private"
-    }
     /// Live and still before its end (the tick may not have closed it yet).
     fn open(&self, now: DateTime<Utc>) -> bool {
         self.status == LIVE && now < self.ends_at
@@ -92,8 +69,6 @@ pub struct Bid {
 /// The caller's side of an auction.
 #[derive(Debug, Serialize)]
 pub struct Me {
-    pub member: bool,
-    pub invited: bool,
     pub passed: bool,
     pub can_bid: bool,
     pub max_bid: i64,
@@ -106,17 +81,14 @@ pub struct Auction {
     pub bbl: i64,
     pub address: String,
     pub seller_player_id: Uuid,
-    pub visibility: String,
     pub status: String,
     pub opening_price: i64,
     pub started_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
-    pub sealed: bool,
     pub high_bid: Option<Bid>,
     pub min_bid: Option<i64>,
-    pub bid_count: Option<i64>,
+    pub bid_count: i64,
     pub bids: Vec<Bid>,
-    pub invited_player_ids: Vec<Uuid>,
     pub passed_player_ids: Vec<Uuid>,
     pub winner_player_id: Option<Uuid>,
     pub final_amount: Option<i64>,
@@ -144,15 +116,6 @@ async fn bids(conn: &mut PgConnection, auction_id: Uuid) -> ApiResult<Vec<Bid>> 
 
 async fn high_bid(conn: &mut PgConnection, auction_id: Uuid) -> ApiResult<Option<Bid>> {
     Ok(bids(conn, auction_id).await?.into_iter().next())
-}
-
-async fn invited(conn: &mut PgConnection, auction_id: Uuid) -> ApiResult<Vec<Uuid>> {
-    Ok(sqlx::query_scalar(
-        "SELECT player_id FROM auction_invite WHERE auction_id = $1 ORDER BY at, player_id",
-    )
-    .bind(auction_id)
-    .fetch_all(conn)
-    .await?)
 }
 
 async fn passed(conn: &mut PgConnection, auction_id: Uuid) -> ApiResult<Vec<Uuid>> {
@@ -188,26 +151,15 @@ pub async fn bidding_power(
     .await?)
 }
 
-/// Builds `me`'s view of an auction: members see everything; a non-member of a private auction
-/// sees it sealed (no bids, invites or passes).
+/// Builds `me`'s view of an auction (everyone sees the bids and passes; `me` is the caller's side).
 async fn view(
     conn: &mut PgConnection,
     row: &Row,
     me: &Player,
     now: DateTime<Utc>,
 ) -> ApiResult<Auction> {
-    let invited_ids = invited(&mut *conn, row.id).await?;
-    let is_invited = invited_ids.contains(&me.id);
-    let member = !row.private() || me.id == row.seller_player_id || is_invited;
-    let sealed = !member;
-    let (bids, passed_ids) = if sealed {
-        (vec![], vec![])
-    } else {
-        (
-            bids(&mut *conn, row.id).await?,
-            passed(&mut *conn, row.id).await?,
-        )
-    };
+    let bids = bids(&mut *conn, row.id).await?;
+    let passed_ids = passed(&mut *conn, row.id).await?;
     let high = bids.first().cloned();
     let open = row.open(now);
     let has_passed = passed_ids.contains(&me.id);
@@ -217,52 +169,29 @@ async fn view(
         && me.status != JAILED
         && me.out_reason.is_none()
         && !has_passed
-        && (!row.private() || is_invited)
         && high.as_ref().is_none_or(|h| h.player_id != me.id);
-    let min_bid =
-        (open && !sealed).then(|| high.as_ref().map_or(row.opening_price, |h| h.amount) + 1);
+    let min_bid = open.then(|| high.as_ref().map_or(row.opening_price, |h| h.amount) + 1);
     Ok(Auction {
         id: row.id,
         bbl: row.bbl,
         address: row.address.clone(),
         seller_player_id: row.seller_player_id,
-        visibility: row.visibility.clone(),
         status: row.status.clone(),
         opening_price: row.opening_price,
         started_at: row.started_at,
         ends_at: row.ends_at,
-        sealed,
-        bid_count: (!sealed).then_some(bids.len() as i64),
+        bid_count: bids.len() as i64,
         high_bid: high,
         min_bid,
-        invited_player_ids: if sealed { vec![] } else { invited_ids },
         passed_player_ids: passed_ids,
         bids,
         winner_player_id: row.winner_player_id,
         final_amount: row.final_amount,
         me: Me {
-            member,
-            invited: is_invited,
             passed: has_passed,
             can_bid,
             max_bid,
         },
-    })
-}
-
-/// Who sees a private auction's bids and passes: the seller + the invitees.
-async fn members(conn: &mut PgConnection, row: &Row) -> ApiResult<Vec<Uuid>> {
-    let mut ids = vec![row.seller_player_id];
-    ids.extend(invited(conn, row.id).await?);
-    Ok(ids)
-}
-
-/// The audience for a bid or a pass: everyone (public) or the members (private).
-async fn audience(conn: &mut PgConnection, row: &Row) -> ApiResult<Option<Vec<Uuid>>> {
-    Ok(if row.private() {
-        Some(members(conn, row).await?)
-    } else {
-        None
     })
 }
 
@@ -300,15 +229,6 @@ async fn lock_players(conn: &mut PgConnection, ids: &[Uuid]) -> ApiResult<()> {
         .fetch_all(conn)
         .await?;
     Ok(())
-}
-
-/// "Antonio", "Antonio and Paulie", "Antonio, Paulie and Silvio" (rules.ts callSitdown).
-fn list(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
 }
 
 // ---- the checks every action shares ----
@@ -352,103 +272,15 @@ async fn begin(
     Ok((tx, me))
 }
 
-/// The invitees, all players of this game other than the seller, still in, and not in jail.
-async fn check_invitees(
-    conn: &mut PgConnection,
-    game_id: Uuid,
-    seller: Uuid,
-    ids: &[Uuid],
-) -> ApiResult<Vec<Player>> {
-    let mut ids = ids.to_vec();
-    ids.sort();
-    ids.dedup();
-    let sql = concat!(
-        "SELECT ",
-        player_columns!(),
-        player_from!(),
-        "WHERE gp.game_id = $1 AND gp.id = ANY($2) ORDER BY gp.joined_at"
-    );
-    let players: Vec<Player> = sqlx::query_as(sql)
-        .bind(game_id)
-        .bind(&ids)
-        .fetch_all(conn)
-        .await?;
-    if players.len() != ids.len() || ids.contains(&seller) {
-        return Err(ApiError::conflict("Pick players in this game to invite."));
-    }
-    if let Some(out) = players.iter().find(|p| p.out_reason.is_some()) {
-        return Err(ApiError::conflict(format!(
-            "{} is out of the game.",
-            out.name
-        )));
-    }
-    let jailed: Vec<String> = players
-        .iter()
-        .filter(|p| p.status == JAILED)
-        .map(|p| p.name.clone())
-        .collect();
-    if !jailed.is_empty() {
-        let verb = if jailed.len() == 1 { "is" } else { "are" };
-        return Err(ApiError::conflict(format!(
-            "{} {verb} in jail and can't bid.",
-            jailed.join(", ")
-        )));
-    }
-    Ok(players)
-}
-
-/// Adds invitees (already-invited ones are skipped) and tells the seller and every invitee.
-/// Returns the names of the new ones.
-async fn add_invites(
-    conn: &mut PgConnection,
-    row: &Row,
-    invitees: &[Player],
-) -> ApiResult<Vec<String>> {
-    let mut new = Vec::new();
-    for p in invitees {
-        let inserted = sqlx::query(
-            "INSERT INTO auction_invite (auction_id, player_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        )
-        .bind(row.id)
-        .bind(p.id)
-        .execute(&mut *conn)
-        .await?
-        .rows_affected();
-        if inserted == 1 {
-            new.push(p);
-        }
-    }
-    if !new.is_empty() {
-        let audience = members(&mut *conn, row).await?;
-        let ids: Vec<Uuid> = new.iter().map(|p| p.id).collect();
-        emit_to(
-            conn,
-            row.game_id,
-            "auction",
-            json!({
-                "action": "invited", "auction_id": row.id, "bbl": row.bbl,
-                "seller_player_id": row.seller_player_id, "visibility": row.visibility,
-                "ends_at": row.ends_at, "player_ids": ids,
-            }),
-            Some(&audience),
-        )
-        .await?;
-    }
-    Ok(new.into_iter().map(|p| p.name.clone()).collect())
-}
-
 // ---- actions ----
 
-/// POST /games/:id/auctions: the caller puts a property they own up for auction.
-#[allow(clippy::too_many_arguments)]
+/// POST /games/:id/auctions: the caller puts a property they own up for (public) auction.
 pub async fn start(
     pool: &PgPool,
     parcels: &dyn ParcelApi,
     account: &Account,
     game_id: Uuid,
     bbl: i64,
-    visibility: Visibility,
-    invite_player_ids: &[Uuid],
     now: DateTime<Utc>,
 ) -> ApiResult<AuctionResult> {
     let me_id = precheck(pool, account, game_id, now).await?;
@@ -460,11 +292,10 @@ pub async fn start(
         .await?
         .ok_or_else(|| ApiError::not_found("That property doesn't exist."))?;
     rules::start_auction(&me, &property, &address).map_err(ApiError::conflict)?;
-    let invitees = check_invitees(&mut tx, game_id, me.id, invite_player_ids).await?;
 
     let sql = concat!(
         "INSERT INTO auction (game_id, bbl, address, seller_player_id, visibility, opening_price, started_at, ends_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ",
+         VALUES ($1, $2, $3, $4, 'public', $5, $6, $7) RETURNING ",
         auction_columns!()
     );
     let row: Row = sqlx::query_as(sql)
@@ -472,7 +303,6 @@ pub async fn start(
         .bind(bbl)
         .bind(&address)
         .bind(me.id)
-        .bind(visibility.as_str())
         .bind(property.worth)
         .bind(now)
         .bind(now + Duration::seconds(AUCTION_SECONDS))
@@ -483,11 +313,7 @@ pub async fn start(
         .bind(bbl)
         .execute(&mut *tx)
         .await?;
-    let kind = match visibility {
-        Visibility::Public => "a public",
-        Visibility::Private => "a private",
-    };
-    let text = format!("{} put {address} up for {kind} auction.", me.name);
+    let text = format!("{} put {address} up for auction.", me.name);
     post_news(&mut tx, game_id, "auction", &text, Some(me.id), Some(bbl)).await?;
     emit(
         &mut tx,
@@ -495,7 +321,7 @@ pub async fn start(
         "auction",
         json!({
             "action": "started", "auction_id": row.id, "bbl": bbl, "seller_player_id": me.id,
-            "visibility": row.visibility, "opening_price": row.opening_price, "ends_at": row.ends_at,
+            "opening_price": row.opening_price, "ends_at": row.ends_at,
         }),
     )
     .await?;
@@ -506,58 +332,18 @@ pub async fn start(
         json!({ "bbl": bbl, "owner_player_id": me.id, "on_auction": true }),
     )
     .await?;
-    add_invites(&mut tx, &row, &invitees).await?;
-
     let auction = view(&mut tx, &row, &me, now).await?;
     tx.commit().await?;
     Ok(AuctionResult {
-        message: format!("{address} is up for {} auction.", visibility.as_str()),
+        message: format!("{address} is up for auction."),
         auction,
     })
 }
 
-/// POST /games/:id/auctions/:aid/invites (seller only).
-pub async fn invite(
-    pool: &PgPool,
-    account: &Account,
-    game_id: Uuid,
-    auction_id: Uuid,
-    player_ids: &[Uuid],
-    now: DateTime<Utc>,
-) -> ApiResult<AuctionResult> {
-    if player_ids.is_empty() {
-        return Err(ApiError::bad_request("Pick at least one player to invite."));
-    }
-    let me_id = precheck(pool, account, game_id, now).await?;
-    let (mut tx, me) = begin(pool, game_id, me_id, now).await?;
-    let row = load(&mut tx, game_id, auction_id, true).await?;
-    if me.id != row.seller_player_id {
-        return Err(ApiError::conflict("Only the seller can invite players."));
-    }
-    if !row.open(now) {
-        return Err(row.closed_error());
-    }
-    if me.status == JAILED {
-        return Err(ApiError::conflict(JAIL_MESSAGE));
-    }
-    let invitees = check_invitees(&mut tx, game_id, me.id, player_ids).await?;
-    let new = add_invites(&mut tx, &row, &invitees).await?;
-    let message = match new.len() {
-        0 => "Already invited.".to_owned(),
-        1 => format!("Invite sent to {}.", new[0]),
-        _ => format!("Invites sent to {}.", list(&new)),
-    };
-    let auction = view(&mut tx, &row, &me, now).await?;
-    tx.commit().await?;
-    Ok(AuctionResult { message, auction })
-}
-
-/// The checks a bidder and a passer share: open, not the seller, not jailed, invited if private,
-/// not passed already.
+/// The checks a bidder and a passer share: open, not the seller, not jailed, not passed already.
 fn may_take_part(
     row: &Row,
     me: &Player,
-    is_invited: bool,
     has_passed: bool,
     now: DateTime<Utc>,
     own: &str,
@@ -571,11 +357,6 @@ fn may_take_part(
     }
     if me.status == JAILED {
         return Err(ApiError::conflict(JAIL_MESSAGE));
-    }
-    if row.private() && !is_invited {
-        return Err(ApiError::conflict(
-            "This auction is invite-only: you weren't invited.",
-        ));
     }
     if has_passed {
         return Err(ApiError::conflict(already_passed));
@@ -602,12 +383,10 @@ pub async fn bid(
     let row = load(&mut tx, game_id, auction_id, true).await?;
     lock_players(&mut tx, &[me_id]).await?;
     let me = load_player(&mut tx, me_id, false).await?;
-    let is_invited = invited(&mut tx, row.id).await?.contains(&me.id);
     let has_passed = passed(&mut tx, row.id).await?.contains(&me.id);
     may_take_part(
         &row,
         &me,
-        is_invited,
         has_passed,
         now,
         "You can't bid on your own auction.",
@@ -638,27 +417,23 @@ pub async fn bid(
     .bind(now)
     .fetch_one(&mut *tx)
     .await?;
-    let audience = audience(&mut tx, &row).await?;
-    emit_to(
+    emit(
         &mut tx,
         game_id,
         "bid",
         json!({ "auction_id": row.id, "bbl": row.bbl, "player_id": me.id, "amount": amount, "at": at }),
-        audience.as_deref(),
     )
     .await?;
-    if !row.private() {
-        let text = format!("{} bid {} on {}.", me.name, usd(amount), row.address);
-        post_news(
-            &mut tx,
-            game_id,
-            "auction",
-            &text,
-            Some(me.id),
-            Some(row.bbl),
-        )
-        .await?;
-    }
+    let text = format!("{} bid {} on {}.", me.name, usd(amount), row.address);
+    post_news(
+        &mut tx,
+        game_id,
+        "auction",
+        &text,
+        Some(me.id),
+        Some(row.bbl),
+    )
+    .await?;
     let auction = view(&mut tx, &row, &me, now).await?;
     tx.commit().await?;
     Ok(AuctionResult {
@@ -684,12 +459,10 @@ pub async fn pass(
     involved.extend(high.as_ref().map(|h| h.player_id));
     lock_players(&mut tx, &involved).await?;
     let me = load_player(&mut tx, me_id, false).await?;
-    let is_invited = invited(&mut tx, row.id).await?.contains(&me.id);
     let has_passed = passed(&mut tx, row.id).await?.contains(&me.id);
     may_take_part(
         &row,
         &me,
-        is_invited,
         has_passed,
         now,
         "You can't pass on your own auction.",
@@ -707,13 +480,11 @@ pub async fn pass(
         .bind(now)
         .execute(&mut *tx)
         .await?;
-    let audience = audience(&mut tx, &row).await?;
-    emit_to(
+    emit(
         &mut tx,
         game_id,
         "auction",
         json!({ "action": "passed", "auction_id": row.id, "bbl": row.bbl, "player_id": me.id }),
-        audience.as_deref(),
     )
     .await?;
 
@@ -722,13 +493,11 @@ pub async fn pass(
         "SELECT count(*) FROM game_player gp \
          WHERE gp.game_id = $1 AND gp.id <> $2 AND gp.status <> 'jailed' AND gp.out_reason IS NULL \
            AND gp.id IS DISTINCT FROM $3 \
-           AND ($4 = 'public' OR EXISTS (SELECT 1 FROM auction_invite WHERE auction_id = $5 AND player_id = gp.id)) \
-           AND NOT EXISTS (SELECT 1 FROM auction_pass WHERE auction_id = $5 AND player_id = gp.id)",
+           AND NOT EXISTS (SELECT 1 FROM auction_pass WHERE auction_id = $4 AND player_id = gp.id)",
     )
     .bind(game_id)
     .bind(row.seller_player_id)
     .bind(high.as_ref().map(|h| h.player_id))
-    .bind(&row.visibility)
     .bind(row.id)
     .fetch_one(&mut *tx)
     .await?;
@@ -744,7 +513,7 @@ pub async fn pass(
     Ok(AuctionResult { message, auction })
 }
 
-/// GET /games/:id/auctions/:aid (members see everything; works after the end, until teardown).
+/// GET /games/:id/auctions/:aid (works after the end, until teardown).
 pub async fn get(
     pool: &PgPool,
     account: &Account,
@@ -760,14 +529,13 @@ pub async fn get(
     view(&mut conn, &row, &me, now).await
 }
 
-/// The snapshot's `auctions` (every live one, as `me` may see it) and `my_auction_invites` (live
-/// ones `me` is invited to and hasn't passed on or bid in yet).
+/// The snapshot's `auctions`: every live one, as `me` sees it.
 pub async fn for_snapshot(
     conn: &mut PgConnection,
     game_id: Uuid,
     me: &Player,
     now: DateTime<Utc>,
-) -> ApiResult<(Vec<Auction>, Vec<Uuid>)> {
+) -> ApiResult<Vec<Auction>> {
     let sql = concat!(
         "SELECT ",
         auction_columns!(),
@@ -778,15 +546,10 @@ pub async fn for_snapshot(
         .fetch_all(&mut *conn)
         .await?;
     let mut auctions = Vec::new();
-    let mut invites = Vec::new();
     for row in &rows {
-        let a = view(&mut *conn, row, me, now).await?;
-        if a.me.invited && !a.me.passed && !a.bids.iter().any(|b| b.player_id == me.id) {
-            invites.push(a.id);
-        }
-        auctions.push(a);
+        auctions.push(view(&mut *conn, row, me, now).await?);
     }
-    Ok((auctions, invites))
+    Ok(auctions)
 }
 
 // ---- closing ----
@@ -963,7 +726,7 @@ pub async fn tick(pool: &PgPool, now: DateTime<Utc>) -> ApiResult<()> {
 
 // ---- a player goes out ----
 
-/// A player just went out (Flip, or over 10 minutes in debt): in the caller's transaction (which
+/// A player just went out (Flip, or in debt past the limit): in the caller's transaction (which
 /// holds the game FOR UPDATE and set `out_reason`), their live auctions are cancelled, their bids in
 /// other live auctions are void (the high bid falls back to the next valid one), and every property
 /// they own goes back on the market as a listing, upgrades and all (worth, vested, apy, health, burns).
@@ -1016,8 +779,7 @@ pub(crate) async fn release_out_player(
             continue;
         }
         let high = high_bid(&mut *tx, row.id).await?;
-        let audience = audience(&mut *tx, row).await?;
-        emit_to(
+        emit(
             tx,
             game_id,
             "auction",
@@ -1025,7 +787,6 @@ pub(crate) async fn release_out_player(
                 "action": "bids_voided", "auction_id": row.id, "bbl": row.bbl,
                 "player_id": player_id, "high_bid": high,
             }),
-            audience.as_deref(),
         )
         .await?;
     }

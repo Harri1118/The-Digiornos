@@ -39,6 +39,7 @@ pub struct NewGame {
 }
 
 pub async fn create_game(pool: &PgPool, host: &Account, new: NewGame) -> ApiResult<Game> {
+    crate::auth::refuse_retired_agent(pool, host).await?;
     let property_count = new.property_count.unwrap_or(10);
     let starting_balance = new.starting_balance.unwrap_or(100_000);
     let price_scale = new.price_scale.unwrap_or(100);
@@ -114,6 +115,7 @@ pub async fn join_game(
     account: &Account,
     game_id: Uuid,
 ) -> ApiResult<Joined> {
+    crate::auth::refuse_retired_agent(pool, account).await?;
     let mut tx = pool.begin().await?;
     // Locking the game serializes joins, so each one sees the others' starts.
     let game = lock_game(&mut tx, game_id).await?;
@@ -299,8 +301,7 @@ pub struct Snapshot {
     pub standings: Option<Vec<Standing>>, // once the game has ended
     #[serde(flatten)]
     pub social: crate::social::SocialSnapshot, // crews, my_invites, my_sitdowns, news
-    pub auctions: Vec<Auction>,    // live auctions, as the caller may see them
-    pub my_auction_invites: Vec<Uuid>, // live auctions the caller is invited to and hasn't answered
+    pub auctions: Vec<Auction>,    // live auctions (all public)
     pub penalties: PenaltyInfo,    // tax + upkeep: rates, next charge, the caller's bill
     /// The highest event id in the game when this was read: the WebSocket's first `after`.
     pub last_event_id: i64,
@@ -373,8 +374,7 @@ pub async fn snapshot(
         None
     };
     let me_player = load_player(&mut conn, me, false).await?;
-    let (auctions, my_auction_invites) =
-        auctions::for_snapshot(&mut conn, game_id, &me_player, now).await?;
+    let auctions = auctions::for_snapshot(&mut conn, game_id, &me_player, now).await?;
     let penalties = penalties::info(&mut conn, &game, &me_player).await?;
     let social = crate::social::snapshot(pool, game_id, me).await?;
     Ok(Snapshot {
@@ -387,7 +387,6 @@ pub async fn snapshot(
         properties,
         last_event_id,
         auctions,
-        my_auction_invites,
         penalties,
     })
 }

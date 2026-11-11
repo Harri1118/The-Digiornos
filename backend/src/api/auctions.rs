@@ -14,18 +14,25 @@ use uuid::Uuid;
 
 use super::AppState;
 use crate::auth::CurrentAccount;
-use crate::error::ApiResult;
-use crate::game::auctions::{self, Auction, AuctionResult, Visibility};
+use crate::error::{ApiError, ApiResult};
+use crate::game::auctions::{self, Auction, AuctionResult};
+
+/// Auctions are public only (the user's call, 2026-11-11). `visibility` is still read so an old
+/// client asking for a private one gets a clear 400 rather than a public auction it didn't want.
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Visibility {
+    Public,
+    Private,
+}
 
 #[derive(Deserialize)]
 pub struct StartBody {
     pub bbl: i64,
-    pub visibility: Visibility,
-    #[serde(default)]
-    pub invite_player_ids: Vec<Uuid>,
+    pub visibility: Option<Visibility>,
 }
 
-/// POST /games/{id}/auctions { bbl, visibility, invite_player_ids? }
+/// POST /games/{id}/auctions { bbl }
 pub async fn start(
     State(state): State<AppState>,
     current: CurrentAccount,
@@ -34,14 +41,17 @@ pub async fn start(
 ) -> ApiResult<(StatusCode, Json<AuctionResult>)> {
     let Path(id) = path?;
     let Json(body) = body?;
+    if body.visibility == Some(Visibility::Private) {
+        return Err(ApiError::bad_request(
+            "Auctions are public only: there are no private auctions.",
+        ));
+    }
     let result = auctions::start(
         &state.pool,
         state.parcels.as_ref(),
         &current.account,
         id,
         body.bbl,
-        body.visibility,
-        &body.invite_player_ids,
         Utc::now(),
     )
     .await?;
@@ -57,33 +67,6 @@ pub async fn get(
     let Path((id, aid)) = path?;
     Ok(Json(
         auctions::get(&state.pool, &current.account, id, aid, Utc::now()).await?,
-    ))
-}
-
-#[derive(Deserialize)]
-pub struct InviteBody {
-    pub player_ids: Vec<Uuid>,
-}
-
-/// POST /games/{id}/auctions/{aid}/invites { player_ids }
-pub async fn invite(
-    State(state): State<AppState>,
-    current: CurrentAccount,
-    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
-    body: Result<Json<InviteBody>, JsonRejection>,
-) -> ApiResult<Json<AuctionResult>> {
-    let Path((id, aid)) = path?;
-    let Json(body) = body?;
-    Ok(Json(
-        auctions::invite(
-            &state.pool,
-            &current.account,
-            id,
-            aid,
-            &body.player_ids,
-            Utc::now(),
-        )
-        .await?,
     ))
 }
 

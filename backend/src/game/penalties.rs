@@ -33,19 +33,20 @@ pub(crate) async fn pay(
     game_hour: Option<i32>,
     now: DateTime<Utc>,
 ) -> ApiResult<i64> {
-    let (balance, went_into_debt, name): (i64, bool, String) = sqlx::query_as(
+    let (balance, went_into_debt, name, duration): (i64, bool, String, Option<i32>) = sqlx::query_as(
         "WITH old AS (SELECT in_debt_since FROM game_player WHERE id = $1), \
          new AS ( \
             UPDATE game_player gp SET balance = gp.balance + $2, \
                 in_debt_since = CASE WHEN gp.balance + $2 < 0 THEN COALESCE(gp.in_debt_since, $3) END \
             WHERE gp.id = $1 RETURNING gp.balance, gp.account_id, gp.character) \
          SELECT new.balance, (SELECT in_debt_since FROM old) IS NULL AND new.balance < 0, \
-                COALESCE(pr.display_name, a.username) \
+                COALESCE(pr.display_name, a.username), (SELECT duration_minutes FROM game WHERE id = $4) \
          FROM new JOIN account a ON a.id = new.account_id LEFT JOIN profile pr ON pr.id = new.character",
     )
     .bind(player_id)
     .bind(amount)
     .bind(now)
+    .bind(game_id)
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query(
@@ -61,8 +62,9 @@ pub(crate) async fn pay(
     .await?;
     if went_into_debt {
         let text = format!(
-            "{name} is in debt ({}): out of the game in 10 minutes unless they get back above $0.",
-            usd(balance)
+            "{name} is in debt ({}): out of the game in {} unless they get back above $0.",
+            usd(balance),
+            rules::duration_text(rules::debt_limit(duration))
         );
         post_news(tx, game_id, "debt", &text, Some(player_id), None).await?;
     }
@@ -238,6 +240,7 @@ pub async fn info(conn: &mut PgConnection, game: &Game, me: &Player) -> ApiResul
         .fetch_one(&mut *conn)
         .await?;
     let next = done + 1;
+    let debt_limit = rules::debt_limit(game.duration_minutes);
     let bill = bills(conn, game.id)
         .await?
         .get(&me.id)
@@ -253,7 +256,7 @@ pub async fn info(conn: &mut PgConnection, game: &Game, me: &Player) -> ApiResul
         next_charge_at: charge_time(game, next).filter(|at| chargeable(game, *at)),
         my_next_tax: bill.tax,
         my_next_upkeep: bill.upkeep,
-        debt_limit_seconds: rules::DEBT_LIMIT.num_seconds(),
-        my_out_at: me.in_debt_since.map(|since| since + rules::DEBT_LIMIT),
+        debt_limit_seconds: debt_limit.num_seconds(),
+        my_out_at: me.in_debt_since.map(|since| since + debt_limit),
     })
 }

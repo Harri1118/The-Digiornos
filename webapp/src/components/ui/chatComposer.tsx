@@ -209,8 +209,8 @@ export default function ChatComposer({ onPost, value, onChange: setValue, channe
           return false;
         }
         // The auction window starts it (and posts it to the news).
-        ui.openAuction(command.property.id, command.visibility);
-        system("ok", { text: `Opening a ${command.visibility} auction for ${command.property.address}.` });
+        ui.openAuction(command.property.id, true);
+        system("ok", { text: `Opening an auction for ${command.property.address}.` });
         return true;
       }
       case "sitdown": {

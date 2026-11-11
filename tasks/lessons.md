@@ -10,3 +10,7 @@
 
 ## Shared checkout + migrations (2026-11-11)
 - In a shared checkout, anyone's `cargo test` / server run compiles and migrates whatever files are on disk, including another worker's uncommitted migrations. That froze unfinished migrations in the shared test DB (and an edited one then broke it with VersionMismatch). **Rule:** every worker builds in its own worktree (AgentGrid create_worktree) with its own test database; verify main in a clean export (`git archive origin/main`) against a fresh DB.
+
+## Two Rust toolchains on this machine (2026-11-11)
+- **What happened:** a terminal started with `bash -lc` picked Homebrew's `/opt/homebrew/bin/cargo` (rustc 1.91), which ignores `rust-toolchain.toml`, and the build failed: sqlx 0.9 needs 1.94+.
+- **Rule:** run backend builds with `~/.cargo/bin/cargo` (rustup, honours the pinned 1.96) or a shell whose PATH has `~/.cargo/bin` first. If you see "rustc 1.91.1 is not supported", it's the wrong cargo, not the code.

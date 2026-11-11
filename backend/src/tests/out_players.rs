@@ -1,11 +1,11 @@
-//! A player who goes out (Flip, or over 10 minutes in debt) loses their properties to the market,
+//! A player who goes out (Flip, or in debt past the limit) loses their properties to the market,
 //! upgrades intact; their auctions are cancelled and their bids elsewhere are void (economy.md §1b).
 
 use chrono::{DateTime, Duration, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::game::auctions::{self, Visibility};
+use crate::game::auctions;
 use crate::game::{self, Action, events, game_over};
 use crate::parcel_api::fake::FakeParcels;
 use crate::tests::{assert_ledger_matches, listings, lobby, player_id, test_pool};
@@ -67,19 +67,10 @@ async fn a_flip_puts_their_properties_back_on_the_market_and_voids_their_auction
     game::act(&pool, &fake, a, game_id, listing, Action::Buy, now)
         .await
         .unwrap();
-    let a_auction = auctions::start(
-        &pool,
-        &fake,
-        a,
-        game_id,
-        listing,
-        Visibility::Public,
-        &[],
-        now,
-    )
-    .await
-    .unwrap()
-    .auction;
+    let a_auction = auctions::start(&pool, &fake, a, game_id, listing, now)
+        .await
+        .unwrap()
+        .auction;
     auctions::bid(
         &pool,
         b,
@@ -93,19 +84,10 @@ async fn a_flip_puts_their_properties_back_on_the_market_and_voids_their_auction
 
     // B's auction: C bids, then A outbids C.
     let b_home = start_bbl(&pool, game_id, ids[1]).await;
-    let b_auction = auctions::start(
-        &pool,
-        &fake,
-        b,
-        game_id,
-        b_home,
-        Visibility::Public,
-        &[],
-        now,
-    )
-    .await
-    .unwrap()
-    .auction;
+    let b_auction = auctions::start(&pool, &fake, b, game_id, b_home, now)
+        .await
+        .unwrap()
+        .auction;
     let c_amount = b_auction.opening_price + 10;
     auctions::bid(&pool, c, game_id, b_auction.id, c_amount, now)
         .await
@@ -180,7 +162,7 @@ async fn a_flip_puts_their_properties_back_on_the_market_and_voids_their_auction
         b_view.high_bid.as_ref().map(|h| (h.player_id, h.amount)),
         Some((ids[2], c_amount))
     );
-    assert_eq!(b_view.bid_count, Some(1));
+    assert_eq!(b_view.bid_count, 1);
     assert_eq!(b_view.min_bid, Some(c_amount + 1));
     // …and it settles to C at the end.
     auctions::close_if_due(&pool, b_auction.id, b_auction.ends_at)
@@ -248,7 +230,7 @@ async fn going_out_on_debt_releases_the_properties_too() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    // In debt since well before (so 10 minutes have passed while the game still has time left).
+    // In debt since well before (so the debt limit has passed while the game still has time left).
     sqlx::query("UPDATE game_player SET in_debt_since = $2 WHERE id = $1")
         .bind(broke)
         .bind(started - Duration::minutes(6))

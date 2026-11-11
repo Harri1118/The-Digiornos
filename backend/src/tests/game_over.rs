@@ -304,7 +304,7 @@ async fn flip_puts_you_out_and_the_last_one_standing_wins() {
 }
 
 #[tokio::test]
-async fn ten_minutes_in_debt_puts_you_out() {
+async fn a_third_of_the_game_in_debt_puts_you_out() {
     let pool = test_pool().await;
     let fake = FakeParcels::new();
     let (game_id, accounts) = lobby(&pool, &fake, 3).await;
@@ -332,11 +332,13 @@ async fn ten_minutes_in_debt_puts_you_out() {
     assert!(sold.player.balance > 0);
     assert_eq!(sold.player.in_debt_since, None);
 
-    // B has been in debt for 9 minutes: still in. At 10, out.
+    // A 10-minute game: the limit is 3 min 20 s. B has been in debt for 3:19: still in. At 3:20, out.
+    let snap = game::snapshot(&pool, b, game_id, now).await.unwrap();
+    assert_eq!(snap.penalties.debt_limit_seconds, 200);
     sqlx::query("UPDATE game_player SET balance = -500, in_debt_since = $3 WHERE game_id = $1 AND account_id = $2")
         .bind(game_id)
         .bind(b.id)
-        .bind(now - Duration::minutes(9))
+        .bind(now - Duration::seconds(199))
         .execute(&pool)
         .await
         .unwrap();
@@ -344,7 +346,7 @@ async fn ten_minutes_in_debt_puts_you_out() {
     let snap = game::snapshot(&pool, b, game_id, now).await.unwrap();
     assert!(snap.players.iter().all(|p| p.out_reason.is_none()));
 
-    let later = now + Duration::minutes(1);
+    let later = now + Duration::seconds(1);
     assert!(
         !game_over::check_game(&pool, game_id, later).await.unwrap(),
         "A and C still standing"
@@ -363,7 +365,7 @@ async fn ten_minutes_in_debt_puts_you_out() {
             .await
             .unwrap();
     assert!(
-        news.ends_with("was in debt for 10 minutes and is out of the game."),
+        news.ends_with("was in debt for 3 minutes 20 seconds and is out of the game."),
         "{news}"
     );
 
@@ -372,6 +374,73 @@ async fn ten_minutes_in_debt_puts_you_out() {
     assert_eq!(flipped.game.ended_by.as_deref(), Some(LAST_STANDING));
     assert_eq!(placements(&pool, a).await[0].0, 1);
     assert_eq!(placements(&pool, b).await[0].4.as_deref(), Some("debt"));
+}
+
+#[tokio::test]
+async fn dev_games_keep_a_10_minute_debt_limit() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let accounts = [human(&pool).await, human(&pool).await, human(&pool).await];
+    let dev = NewGame {
+        dev: true,
+        ..NewGame::default()
+    };
+    let game_id = game::create_game(&pool, &accounts[0], dev)
+        .await
+        .unwrap()
+        .id;
+    for account in &accounts {
+        game::join_game(&pool, &fake, account, game_id)
+            .await
+            .unwrap();
+    }
+    game::start_game(&pool, &fake, &accounts[0], game_id)
+        .await
+        .unwrap();
+    let b = &accounts[1];
+    let now = Utc::now();
+    let snap = game::snapshot(&pool, b, game_id, now).await.unwrap();
+    assert_eq!(snap.penalties.debt_limit_seconds, 600);
+
+    sqlx::query("UPDATE game_player SET balance = -500, in_debt_since = $3 WHERE game_id = $1 AND account_id = $2")
+        .bind(game_id)
+        .bind(b.id)
+        .bind(now - Duration::seconds(599))
+        .execute(&pool)
+        .await
+        .unwrap();
+    game_over::check_game(&pool, game_id, now).await.unwrap();
+    let snap = game::snapshot(&pool, b, game_id, now).await.unwrap();
+    assert!(
+        snap.players.iter().all(|p| p.out_reason.is_none()),
+        "9:59 in debt: still in"
+    );
+    assert_eq!(
+        snap.penalties.my_out_at,
+        Some(now - Duration::seconds(599) + Duration::minutes(10))
+    );
+
+    let later = now + Duration::seconds(1);
+    game_over::check_game(&pool, game_id, later).await.unwrap();
+    let out: Option<String> = sqlx::query_scalar(
+        "SELECT out_reason FROM game_player WHERE game_id = $1 AND account_id = $2",
+    )
+    .bind(game_id)
+    .bind(b.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(out.as_deref(), Some("debt"));
+    let news: String =
+        sqlx::query_scalar("SELECT text FROM news_item WHERE game_id = $1 AND kind = 'out'")
+            .bind(game_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        news.ends_with("was in debt for 10 minutes and is out of the game."),
+        "{news}"
+    );
 }
 
 /// An agent's result goes on its profile (and its win); teardown deletes the game, every row in it

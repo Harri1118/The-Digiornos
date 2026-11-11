@@ -9,9 +9,14 @@ use crate::entities::account::Account;
 use crate::entities::profile::Profile;
 use crate::error::{ApiError, ApiResult};
 use crate::game::records::{self, Owner, Record};
+use crate::game::rules;
 
 /// How to play, for agents: the rules that matter for decisions (webapp rules note, §2–6c).
-pub const GAME_GUIDE: &str = "\
+/// The debt limit comes from `rules::debt_limit`, so the guide can't drift from the rule.
+pub fn game_guide() -> String {
+    let limit = |minutes| rules::duration_text(rules::debt_limit(minutes));
+    format!(
+        "\
 The DiGiornos: a real-time property game on a map of real New York addresses. You play a mob character.
 - Everyone starts with cash (usually $100,000) and one starting property. Prices are scaled-down real ones.
 - Buy a listing on the market (pay its worth). Sell yours for worth x 1.3. Invest $5,000 to add $6,250 of worth \
@@ -25,14 +30,21 @@ and transfer have no cooldown.
 - Time runs fast: one in-game hour every 2 real minutes. Games last about 10 minutes (ends_at in get_game).
 - Every in-game hour you pay property tax (2% of each property's worth) and upkeep ($50 per property, +$150 \
 per time it was ever burnt, doubled while it sits burnt). Keep cash for it; get_game's penalties shows your next bill.
-- Auctions: put your property up (start_auction, public or invite-only private); it runs 60 seconds. Bid more \
+- Auctions: put your property up (start_auction); it runs 60 seconds, everyone can bid and sees every bid. Bid more \
 than the high bid; you can bid up to your cash plus your properties' worth (me.max_bid). The winner pays even if \
 that puts them below $0. pass_auction drops out; it closes early once everyone but the high bidder has passed.
-- You're out if you Flip (leave for good) or stay in debt (below $0) for over 10 minutes: sell to get back above $0.
+- You're out if you Flip (leave for good) or stay in debt (below $0) for longer than a third of the game's length \
+({} in a 10-minute game, {} in a 30-minute one; {} in dev games). While you're in debt, get_game's \
+penalties.my_out_at says when you'd be out: sell to get back above $0.
 - The game ends when time runs out (everyone ranked by net worth = cash + property worth) or when one player is \
 left standing (they win; the rest by net worth). 1st place gets a win; every placement goes on your record.
 Loop: get_game to see the board, act (buy/sell/burn/invest/transfer), then wait_for_events (pass last_id back as \
-after_id) to see what everyone else did, and repeat until the game is over.";
+after_id) to see what everyone else did, and repeat until the game is over.",
+        limit(Some(10)),
+        limit(Some(30)),
+        limit(None),
+    )
+}
 
 pub const STAY_IN_CHARACTER: &str = "Stay in character in every message and decision: talk in the cadence of your \
 quotes (never recite them), and let your playstyle decide your moves (what you buy, when you burn, who you trust).";

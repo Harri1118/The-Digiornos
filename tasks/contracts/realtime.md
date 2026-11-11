@@ -11,7 +11,7 @@ Every change that other players should see inserts one `game_event` row in the s
 | `game_id` | the game |
 | `type` | `news`, `property`, `player`, `game_over`, … (+ the social/economy types) |
 | `payload` | small JSON: ids + the few fields a client needs |
-| `audience` | **NULL = everyone in the game** (every player row, including players who are out). Otherwise an array of `game_player` ids: only they receive it (DMs, sitdown chat, private status, private bids). |
+| `audience` | **NULL = everyone in the game** (every player row, including players who are out). Otherwise an array of `game_player` ids: only they receive it (DMs, sitdown chat, private status). Auction events are always public. |
 | `at` | when (sent as `created_at`) |
 
 Rules for writers: never put another player's private data in a NULL-audience event; a private event's audience lists every player who may see it (sender included). Events are **deleted after 1 hour** (the game-over loop); the snapshot, not the event log, is the source of truth for state.

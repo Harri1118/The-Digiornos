@@ -1,5 +1,5 @@
-//! Auctions (tasks/contracts/economy.md §1) against the test database: bidding rules, private
-//! auctions' audience, settlement (overdraw included), closing on time / when everyone passes /
+//! Auctions (tasks/contracts/economy.md §1) against the test database: bidding rules, public
+//! events, settlement (overdraw included), closing on time / when everyone passes /
 //! at the end of the game, and the REST routes.
 
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::api::{self, AppState};
 use crate::entities::account::Account;
-use crate::game::auctions::{self, Visibility};
+use crate::game::auctions;
 use crate::game::{self, Action, events, game_over};
 use crate::parcel_api::fake::FakeParcels;
 use crate::tests::{assert_ledger_matches, call, lobby, player_id, test_pool, token};
@@ -115,28 +115,15 @@ async fn a_public_auction_runs_on_the_clock_and_moves_the_property_and_the_money
     let address = fake.get(bbl).Address.clone();
     let now = Utc::now();
 
-    let started = auctions::start(
-        &pool,
-        &fake,
-        a,
-        game_id,
-        bbl,
-        Visibility::Public,
-        &[ids[2]],
-        now,
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        started.message,
-        format!("{address} is up for public auction.")
-    );
+    let started = auctions::start(&pool, &fake, a, game_id, bbl, now)
+        .await
+        .unwrap();
+    assert_eq!(started.message, format!("{address} is up for auction."));
     let auction = started.auction;
     assert_eq!(
         (auction.opening_price, auction.min_bid, auction.ends_at),
         (worth, Some(worth + 1), now + Duration::seconds(60))
     );
-    assert_eq!(auction.invited_player_ids, [ids[2]]);
     assert_eq!(owner(&pool, game_id, bbl).await, (Some(ids[0]), true));
     // on_auction locks the property, and one auction per property.
     let err = game::act(&pool, &fake, a, game_id, bbl, Action::Sell, now)
@@ -146,14 +133,14 @@ async fn a_public_auction_runs_on_the_clock_and_moves_the_property_and_the_money
         conflict(err),
         format!("{address} is up for auction until it closes.")
     );
-    let err = auctions::start(&pool, &fake, a, game_id, bbl, Visibility::Public, &[], now)
+    let err = auctions::start(&pool, &fake, a, game_id, bbl, now)
         .await
         .unwrap_err();
     assert_eq!(
         conflict(err),
         format!("{address} is up for auction until it closes.")
     );
-    let err = auctions::start(&pool, &fake, b, game_id, bbl, Visibility::Public, &[], now)
+    let err = auctions::start(&pool, &fake, b, game_id, bbl, now)
         .await
         .unwrap_err();
     assert_eq!(conflict(err), format!("You don't own {address}."));
@@ -206,7 +193,7 @@ async fn a_public_auction_runs_on_the_clock_and_moves_the_property_and_the_money
         .await
         .unwrap()
         .auction;
-    assert_eq!(top.bid_count, Some(2));
+    assert_eq!(top.bid_count, 2);
     assert_eq!(
         top.high_bid.as_ref().map(|h| (h.player_id, h.amount)),
         Some((ids[2], worth + 250))
@@ -222,7 +209,7 @@ async fn a_public_auction_runs_on_the_clock_and_moves_the_property_and_the_money
     assert!(
         lines
             .iter()
-            .any(|l| l.ends_with(&format!("put {address} up for a public auction.")))
+            .any(|l| l.ends_with(&format!("put {address} up for auction.")))
     );
     assert!(lines.iter().any(|l| l.contains(&format!(
         "bid {} on {address}.",
@@ -293,117 +280,60 @@ async fn a_public_auction_runs_on_the_clock_and_moves_the_property_and_the_money
 }
 
 #[tokio::test]
-async fn private_bids_are_never_seen_by_non_members() {
+async fn every_bid_and_pass_goes_to_the_whole_game() {
     let pool = test_pool().await;
     let fake = FakeParcels::new();
     let (game_id, accounts, ids) = running(&pool, &fake, 3).await;
-    let (seller, member, outsider) = (&accounts[0], &accounts[1], &accounts[2]);
+    let (seller, bidder, other) = (&accounts[0], &accounts[1], &accounts[2]);
     let (bbl, worth) = start_property(&pool, game_id, ids[0]).await;
     let now = Utc::now();
 
-    let id = auctions::start(
-        &pool,
-        &fake,
-        seller,
-        game_id,
-        bbl,
-        Visibility::Private,
-        &[ids[1]],
-        now,
+    let id = auctions::start(&pool, &fake, seller, game_id, bbl, now)
+        .await
+        .unwrap()
+        .auction
+        .id;
+    auctions::bid(&pool, bidder, game_id, id, worth + 777, now)
+        .await
+        .unwrap();
+    auctions::pass(&pool, other, game_id, id, now)
+        .await
+        .unwrap();
+
+    // No audience on any auction event: everyone in the game gets them.
+    let private: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_event WHERE game_id = $1 AND type IN ('auction', 'bid') AND audience IS NOT NULL",
     )
+    .bind(game_id)
+    .fetch_one(&pool)
     .await
-    .unwrap()
-    .auction
-    .id;
-    let snap = game::snapshot(&pool, member, game_id, now).await.unwrap();
-    assert_eq!(snap.my_auction_invites, [id]);
-
-    // Only invitees take part.
-    for err in [
-        auctions::bid(&pool, outsider, game_id, id, worth + 10, now)
-            .await
-            .unwrap_err(),
-        auctions::pass(&pool, outsider, game_id, id, now)
-            .await
-            .unwrap_err(),
-    ] {
-        assert_eq!(
-            conflict(err),
-            "This auction is invite-only: you weren't invited."
-        );
-    }
-    auctions::bid(&pool, member, game_id, id, worth + 777, now)
-        .await
-        .unwrap();
-    let snap = game::snapshot(&pool, member, game_id, now).await.unwrap();
-    assert!(snap.my_auction_invites.is_empty(), "answered by bidding");
-
-    // The outsider sees that it exists, never the bids, the invites or the passes.
-    let sealed = auctions::get(&pool, outsider, game_id, id, now)
-        .await
-        .unwrap();
-    assert!(sealed.sealed);
-    assert!(
-        sealed.high_bid.is_none() && sealed.bids.is_empty() && sealed.invited_player_ids.is_empty()
-    );
-    assert_eq!((sealed.bid_count, sealed.min_bid), (None, None));
-    let snap = game::snapshot(&pool, outsider, game_id, now).await.unwrap();
-    assert!(snap.auctions[0].sealed && snap.auctions[0].high_bid.is_none());
-    let theirs = seen(&pool, outsider, game_id).await;
-    assert!(
-        theirs
-            .iter()
-            .any(|(t, p)| t == "auction" && p["action"] == "started")
-    );
-    assert!(!theirs.iter().any(|(t, _)| t == "bid"));
-    assert!(
-        !theirs
-            .iter()
-            .any(|(t, p)| t == "auction" && p["action"] == "invited")
-    );
-    assert!(
-        !theirs
-            .iter()
-            .any(|(_, p)| p.to_string().contains(&(worth + 777).to_string()))
-    );
-    // Members see it all; the bid's audience is exactly the seller + the invitee.
-    for account in [seller, member] {
-        let mine = seen(&pool, account, game_id).await;
+    .unwrap();
+    assert_eq!(private, 0);
+    for account in [seller, bidder, other] {
+        let theirs = seen(&pool, account, game_id).await;
         assert!(
-            mine.iter()
+            theirs
+                .iter()
                 .any(|(t, p)| t == "bid" && p["amount"] == worth + 777)
         );
+        assert!(theirs.iter().any(|(t, p)| t == "auction"
+            && p["action"] == "passed"
+            && p["player_id"] == ids[2].to_string()));
         let view = auctions::get(&pool, account, game_id, id, now)
             .await
             .unwrap();
-        assert_eq!(view.high_bid.map(|h| h.amount), Some(worth + 777));
+        assert_eq!(
+            (view.high_bid.map(|h| h.amount), view.bid_count),
+            (Some(worth + 777), 1)
+        );
+        assert_eq!(view.passed_player_ids, [ids[2]]);
     }
-    let audience: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT unnest(audience) FROM game_event WHERE game_id = $1 AND type = 'bid' ORDER BY 1",
-    )
-    .bind(game_id)
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    let mut members = vec![ids[0], ids[1]];
-    members.sort();
-    assert_eq!(audience, members);
-    assert!(
-        !news(&pool, game_id)
-            .await
-            .iter()
-            .any(|l| l.contains(" bid ")),
-        "private bids stay out of the news"
-    );
-
-    // The result is public.
-    auctions::close_if_due(&pool, id, now + Duration::seconds(60))
-        .await
-        .unwrap();
-    let theirs = seen(&pool, outsider, game_id).await;
-    assert!(theirs.iter().any(|(t, p)| t == "auction"
-        && p["action"] == "closed"
-        && p["final_amount"] == worth + 777));
+    let lines = news(&pool, game_id).await;
+    assert!(lines.iter().any(|l| l.ends_with(" up for auction.")));
+    assert!(lines.iter().any(|l| l.contains(&format!(
+        " bid {} on ",
+        crate::game::rules::usd(worth + 777)
+    ))));
 }
 
 #[tokio::test]
@@ -416,20 +346,11 @@ async fn winning_an_auction_can_overdraw_and_starts_the_debt_clock() {
     let (_, buyer_worth) = start_property(&pool, game_id, ids[1]).await;
     set_balance(&pool, game_id, ids[1], 5_000).await;
     let now = Utc::now();
-    let id = auctions::start(
-        &pool,
-        &fake,
-        seller,
-        game_id,
-        bbl,
-        Visibility::Public,
-        &[],
-        now,
-    )
-    .await
-    .unwrap()
-    .auction
-    .id;
+    let id = auctions::start(&pool, &fake, seller, game_id, bbl, now)
+        .await
+        .unwrap()
+        .auction
+        .id;
 
     // The cap: cash + property worth (minus leading bids elsewhere).
     let power = 5_000 + buyer_worth;
@@ -472,15 +393,16 @@ async fn winning_an_auction_can_overdraw_and_starts_the_debt_clock() {
         .position(|l| l.contains("at auction for"))
         .unwrap();
     assert!(lines[won + 1].ends_with(&format!(
-        "is in debt ({}): out of the game in 10 minutes unless they get back above $0.",
+        "is in debt ({}): out of the game in 3 minutes 20 seconds unless they get back above $0.",
         crate::game::rules::usd(5_000 - amount)
     )));
     let snap = game::snapshot(&pool, buyer, game_id, at).await.unwrap();
-    assert_eq!(snap.penalties.my_out_at, Some(at + Duration::minutes(10)));
+    let limit = Duration::seconds(200); // a third of a 10-minute game
+    assert_eq!(snap.penalties.my_out_at, Some(at + limit));
 
-    // The existing rule fires: over 10 minutes in debt and they're out (the seller is left standing).
+    // The debt rule fires: past the limit in debt and they're out (the seller is left standing).
     assert!(
-        game_over::check_game(&pool, game_id, at + Duration::minutes(10))
+        game_over::check_game(&pool, game_id, at + limit)
             .await
             .unwrap()
     );
@@ -502,7 +424,7 @@ async fn an_auction_closes_when_everyone_has_passed() {
     let (bbl, worth) = start_property(&pool, game_id, ids[0]).await;
     let address = fake.get(bbl).Address.clone();
     let now = Utc::now();
-    let id = auctions::start(&pool, &fake, a, game_id, bbl, Visibility::Public, &[], now)
+    let id = auctions::start(&pool, &fake, a, game_id, bbl, now)
         .await
         .unwrap()
         .auction
@@ -543,7 +465,7 @@ async fn an_auction_closes_when_everyone_has_passed() {
     assert_eq!(owner(&pool, game_id, bbl).await, (Some(ids[1]), false));
 
     // Nobody bids: everyone passes, the seller keeps it and can run another one.
-    let again = auctions::start(&pool, &fake, b, game_id, bbl, Visibility::Public, &[], now)
+    let again = auctions::start(&pool, &fake, b, game_id, bbl, now)
         .await
         .unwrap()
         .auction
@@ -563,7 +485,7 @@ async fn an_auction_closes_when_everyone_has_passed() {
             .iter()
             .any(|l| l == &format!("The auction for {address} closed with no bids."))
     );
-    auctions::start(&pool, &fake, b, game_id, bbl, Visibility::Public, &[], now)
+    auctions::start(&pool, &fake, b, game_id, bbl, now)
         .await
         .unwrap();
     assert_ledger_matches(&pool, game_id).await;
@@ -582,32 +504,7 @@ async fn jail_blocks_bidding_and_the_end_of_the_game_settles_live_auctions() {
         .await
         .unwrap();
     let now = Utc::now();
-    let jailed_name = game::snapshot(&pool, c, game_id, now)
-        .await
-        .unwrap()
-        .players
-        .into_iter()
-        .find(|p| p.id == ids[2])
-        .unwrap()
-        .name
-        .clone();
-    let err = auctions::start(
-        &pool,
-        &fake,
-        a,
-        game_id,
-        bbl,
-        Visibility::Public,
-        &[ids[2]],
-        now,
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(
-        conflict(err),
-        format!("{jailed_name} is in jail and can't bid.")
-    );
-    let id = auctions::start(&pool, &fake, a, game_id, bbl, Visibility::Public, &[], now)
+    let id = auctions::start(&pool, &fake, a, game_id, bbl, now)
         .await
         .unwrap()
         .auction
@@ -616,26 +513,6 @@ async fn jail_blocks_bidding_and_the_end_of_the_game_settles_live_auctions() {
         .await
         .unwrap_err();
     assert_eq!(conflict(err), crate::game::rules::JAIL_MESSAGE);
-    let err = auctions::invite(&pool, b, game_id, id, &[ids[2]], now)
-        .await
-        .unwrap_err();
-    assert_eq!(conflict(err), "Only the seller can invite players.");
-    let err = auctions::invite(&pool, a, game_id, id, &[], now)
-        .await
-        .unwrap_err();
-    assert_eq!(err.status, StatusCode::BAD_REQUEST);
-    let invited = auctions::invite(&pool, a, game_id, id, &[ids[1]], now)
-        .await
-        .unwrap();
-    assert!(
-        invited.message.starts_with("Invite sent to "),
-        "{}",
-        invited.message
-    );
-    let again = auctions::invite(&pool, a, game_id, id, &[ids[1]], now)
-        .await
-        .unwrap();
-    assert_eq!(again.message, "Already invited.");
     auctions::bid(&pool, b, game_id, id, worth + 5, now)
         .await
         .unwrap();
@@ -664,10 +541,7 @@ async fn jail_blocks_bidding_and_the_end_of_the_game_settles_live_auctions() {
         auctions::pass(&pool, c, game_id, id, end)
             .await
             .unwrap_err(),
-        auctions::start(&pool, &fake, b, game_id, bbl, Visibility::Public, &[], end)
-            .await
-            .unwrap_err(),
-        auctions::invite(&pool, a, game_id, id, &[ids[1]], end)
+        auctions::start(&pool, &fake, b, game_id, bbl, end)
             .await
             .unwrap_err(),
     ] {
@@ -700,17 +574,34 @@ async fn auction_routes_over_rest() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // Public only: an old client asking for a private auction gets a clear 400, and nothing starts.
     let (status, body) = call(
         &app,
         Method::POST,
         &base,
         Some(&a),
-        Some(json!({ "bbl": bbl, "visibility": "public" })),
+        Some(json!({ "bbl": bbl, "visibility": "private", "invite_player_ids": [ids[1]] })),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("Auctions are public only: there are no private auctions.")
+        )
+    );
+    // "public" is still accepted; no visibility at all is the normal call.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &base,
+        Some(&a),
+        Some(json!({ "bbl": bbl })),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let id = body["auction"]["id"].as_str().unwrap().to_owned();
-    assert_eq!(body["auction"]["me"]["member"], true);
+    assert!(body["auction"].get("visibility").is_none());
 
     let (status, body) = call(
         &app,
@@ -736,7 +627,8 @@ async fn auction_routes_over_rest() {
             Some("You're already the high bidder.")
         )
     );
-    let (status, body) = call(
+    // The invite route is gone.
+    let (status, _) = call(
         &app,
         Method::POST,
         &format!("{base}/{id}/invites"),
@@ -744,7 +636,7 @@ async fn auction_routes_over_rest() {
         Some(json!({ "player_ids": [ids[1]] })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, body) = call(&app, Method::GET, &format!("{base}/{id}"), Some(&a), None).await;
     assert_eq!(
         (status, body["high_bid"]["amount"].as_i64()),

@@ -194,26 +194,6 @@ pub async fn emit(
     Ok(())
 }
 
-/// A realtime event for only these players (`audience`; None = everyone in the game).
-pub async fn emit_to(
-    tx: &mut PgConnection,
-    game_id: Uuid,
-    kind: &str,
-    payload: Value,
-    audience: Option<&[Uuid]>,
-) -> ApiResult<()> {
-    sqlx::query(
-        "INSERT INTO game_event (game_id, type, payload, audience) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(game_id)
-    .bind(kind)
-    .bind(payload)
-    .bind(audience)
-    .execute(tx)
-    .await?;
-    Ok(())
-}
-
 pub fn parcel_api_down(err: String) -> ApiError {
     eprintln!("parcel API error: {err}");
     ApiError::new(

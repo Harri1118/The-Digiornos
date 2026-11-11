@@ -1,13 +1,12 @@
 import { createContext, useContext } from "react";
 import type { Player } from "@/entities/player/player";
-import type { Visibility } from "@/game/rules";
 import type { ActionResult } from "./gameContext";
 
 // Opening the floating windows App manages, for components deep in the tree (e.g. chat commands).
 export type UiActions = {
     openChat: (playerName: string) => void;
     // Opens the auction window for a property; with `autoStart`, starts it at once (the /bid command).
-    openAuction: (propertyId: number, autoStart?: Visibility) => void;
+    openAuction: (propertyId: number, autoStart?: boolean) => void;
     openTransfer: (propertyId: number) => void;
     // Calls a sitdown with these players and opens its group chat (refused e.g. in jail). Online the
     // server calls it (the invitees accept or decline) and its window opens from the snapshot.

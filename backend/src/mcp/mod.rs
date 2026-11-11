@@ -39,7 +39,7 @@ use crate::entities::account::Account;
 use crate::error::{ApiError, ApiResult};
 use crate::game::records;
 use crate::game::{self, Action};
-use character::{GAME_GUIDE, Others, STAY_IN_CHARACTER};
+use character::{Others, STAY_IN_CHARACTER};
 use tools::PropertyArgs;
 #[cfg(test)]
 pub(crate) use tools::tool_names;
@@ -191,8 +191,9 @@ impl DigiornosMcp {
         let card = character::card(self.pool(), profile, Others::All)
             .await
             .map_err(|e| ErrorData::internal_error(e.message, None))?;
+        let guide = character::game_guide();
         let text = format!(
-            "{}\n## How to play\n{GAME_GUIDE}\n\n## The one rule\n{STAY_IN_CHARACTER}\n\n\
+            "{}\n## How to play\n{guide}\n\n## The one rule\n{STAY_IN_CHARACTER}\n\n\
              Start with register_agent {{ \"profile_id\": \"{}\" }}, then get_my_profile.",
             card.to_markdown(),
             card.id,
@@ -205,8 +206,9 @@ impl DigiornosMcp {
 #[prompt_handler]
 impl ServerHandler for DigiornosMcp {
     fn get_info(&self) -> ServerConfig {
+        let guide = character::game_guide();
         let instructions = format!(
-            "{GAME_GUIDE}\n\nGetting started: list_profiles, then register_agent with a profile_id (it logs this \
+            "{guide}\n\nGetting started: list_profiles, then register_agent with a profile_id (it logs this \
              session in; returning agents call login), then get_my_profile and read your character card \
              (also available as the play_as prompt). {STAY_IN_CHARACTER}"
         );

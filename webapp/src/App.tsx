@@ -30,7 +30,6 @@ import type { Property } from "./entities/property/property";
 import { useGame, type ActionResult } from "./context/gameContext";
 import { UiActionsContext, type UiActions } from "./context/uiActions";
 import { playerPicture } from "./data/pictures";
-import type { Visibility } from "./game/rules";
 import type { Player } from "./entities/player/player";
 
 const NO_SITDOWNS: Sitdown[] = [];
@@ -63,7 +62,7 @@ export function App() {
   // One auction window per property, like chats: kept mounted (hidden) when closed so its bids survive.
   // Windows keep the property's id, not a copy, so they always show its current entry from the context.
   // `autoStart`: the /bid command opens the window with the auction already started.
-  const [auctions, setAuctions] = useState<{ propertyId: number; open: boolean; slot: number; z: number; autoStart?: Visibility }[]>([]);
+  const [auctions, setAuctions] = useState<{ propertyId: number; open: boolean; slot: number; z: number; autoStart?: boolean }[]>([]);
 
   // Chats, sitdown group chats and auctions share the docked starting spots: take the first one no open window uses.
   const firstFreeSlot = () => {
@@ -160,7 +159,7 @@ export function App() {
     setSitdowns((prev) => prev.map((s) => (s.id === id ? { ...s, z } : s)));
   };
 
-  const openAuction = (propertyId: number, autoStart?: Visibility) => {
+  const openAuction = (propertyId: number, autoStart?: boolean) => {
     const z = ++zCounter.current;
     const slot = firstFreeSlot();
     setAuctions((prev) =>
@@ -358,7 +357,7 @@ function categoryLabel(a: SampleAddress) {
           </button>
           {leftOpen && 
             <div className="sidebar-content">
-              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} onSelectProperty={setSelectedId} onOpenAuction={(id) => openAuction(id)} />
+              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} onSelectProperty={setSelectedId} />
             </div>}
         </aside>
         <div className="map-wrapper">

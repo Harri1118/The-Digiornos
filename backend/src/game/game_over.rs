@@ -1,5 +1,5 @@
 //! How a game ends (integration plan, ERD decision 9): players go out by Flipping or by staying in
-//! debt for over 10 minutes; the game ends when time runs out or one player is left standing; the
+//! debt for longer than `rules::debt_limit` (a third of the game's length); the game ends when time runs out or one player is left standing; the
 //! standings become PLACEMENT rows and the winner's win; after a grace period the game is torn down.
 //! Every function takes `now`, so tests move the clock instead of sleeping.
 
@@ -13,11 +13,9 @@ use crate::entities::account::Account;
 use crate::entities::game::player::Player;
 use crate::entities::game::{ENDED, Game, IN_PROGRESS, LOBBY};
 use crate::error::{ApiError, ApiResult};
-use crate::game::rules::usd;
+use crate::game::rules::{self, usd};
 use crate::game::{emit, find_game, load_player, lock_game, member_id, post_news};
 
-/// In debt (balance < $0) for longer than this, in a row, and you're out.
-pub const DEBT_LIMIT: Duration = Duration::minutes(10);
 /// How often the background loop looks for games to end or tear down.
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(5);
 pub const TIME_LIMIT: &str = "time_limit";
@@ -157,6 +155,7 @@ pub async fn check_game(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> Api
     if game.status != IN_PROGRESS {
         return Ok(false);
     }
+    let limit = rules::debt_limit(game.duration_minutes);
     let broke: Vec<(Uuid, String)> = sqlx::query_as(
         "WITH out AS ( \
             UPDATE game_player SET out_reason = 'debt', status = 'defeated' \
@@ -165,11 +164,14 @@ pub async fn check_game(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> Api
          FROM out JOIN account a ON a.id = out.account_id LEFT JOIN profile pr ON pr.id = out.character",
     )
     .bind(game_id)
-    .bind(now - DEBT_LIMIT)
+    .bind(now - limit)
     .fetch_all(&mut *tx)
     .await?;
     for (player_id, name) in &broke {
-        let text = format!("{name} was in debt for 10 minutes and is out of the game.");
+        let text = format!(
+            "{name} was in debt for {} and is out of the game.",
+            rules::duration_text(limit)
+        );
         post_news(&mut tx, game_id, "out", &text, Some(*player_id), None).await?;
         crate::game::auctions::release_out_player(&mut tx, game_id, *player_id, name, now).await?;
         emit(
@@ -366,16 +368,29 @@ async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<(
         eprintln!("penalty tick: {}", err.message);
     }
     crate::game::events::prune(pool, now).await?;
-    let due: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM game g WHERE status = 'in_progress' AND ( \
-            started_at + make_interval(mins => duration_minutes) <= $1 \
-            OR EXISTS (SELECT 1 FROM game_player WHERE game_id = g.id AND out_reason IS NULL AND in_debt_since <= $2))",
+    // Running games whose time is up, or with someone in debt past the limit (it depends on the game's length).
+    #[derive(sqlx::FromRow)]
+    struct Running {
+        id: Uuid,
+        duration_minutes: Option<i32>,
+        time_up: bool,
+        in_debt_since: Option<DateTime<Utc>>, // the earliest, among players still in
+    }
+    let running: Vec<Running> = sqlx::query_as(
+        "SELECT id, duration_minutes, \
+                COALESCE(started_at + make_interval(mins => duration_minutes) <= $1, false) AS time_up, \
+                (SELECT min(in_debt_since) FROM game_player WHERE game_id = g.id AND out_reason IS NULL) AS in_debt_since \
+         FROM game g WHERE status = 'in_progress'",
     )
     .bind(now)
-    .bind(now - DEBT_LIMIT)
     .fetch_all(pool)
     .await?;
-    for game_id in due {
+    let due = running.into_iter().filter(|g| {
+        g.time_up
+            || g.in_debt_since
+                .is_some_and(|since| since <= now - rules::debt_limit(g.duration_minutes))
+    });
+    for Running { id: game_id, .. } in due {
         match check_game(pool, game_id, now).await {
             Ok(true) => println!("game over: game {game_id}"),
             Ok(false) => {}

@@ -256,7 +256,7 @@ export default function ProfileWindow({ token, profile, all, slot, z, onFront, o
           {error && <p className="invite-hint is-warning" role="alert">{error}</p>}
           {confirmRetire && (
             <p className="invite-hint is-warning" role="alert">
-              Retire {title}? New agents can't pick this character; records stay, and agents already playing it keep playing.
+              Retire {title}? Its agent accounts are locked out: they can't log in or join or create games, and no new agent can pick it. A game one is already playing finishes normally, and records stay. Restore lets them back in.
             </p>
           )}
 

@@ -1,18 +1,17 @@
 import { useState } from "react";
-import { Gavel, MessageCircle, Users, CalendarCheck } from "lucide-react";
+import { MessageCircle, Users, CalendarCheck } from "lucide-react";
 import { useGame } from "@/context/gameContext";
 import { useOnline, type OnlineResult } from "@/online/onlineContext";
 import { compareNames } from "@/lib/names";
 
 type Props = {
   onOpenChat: (playerName: string) => void;
-  onOpenAuction: (propertyId: number) => void;
 };
 
 // Online: everything waiting for my answer, in one place at the top of the left panel: DM requests
-// (with their pitch), sitdown invites, crew invites (a merge says so), and auction invites. Each
-// answer shows the server's message or error.
-export default function Requests({ onOpenChat, onOpenAuction }: Props) {
+// (with their pitch), sitdown invites and crew invites (a merge says so). Each answer shows the
+// server's message or error.
+export default function Requests({ onOpenChat }: Props) {
   const game = useGame();
   const online = useOnline()!;
   const [feedback, setFeedback] = useState<{ id: string; ok: boolean; text: string } | null>(null);
@@ -30,8 +29,7 @@ export default function Requests({ onOpenChat, onOpenAuction }: Props) {
     if (r.ok) after?.();
   };
   const { dms, sitdowns, crews } = online.invites;
-  const auctionInvites = online.myAuctionInvites.map((id) => online.auctions.find((a) => a.id === id)).filter((a) => !!a);
-  const count = dms.length + sitdowns.length + crews.length + auctionInvites.length;
+  const count = dms.length + sitdowns.length + crews.length;
   if (count === 0 && !feedback) return null;
 
   const fb = (id: string) => feedback?.id === id && <p className={`request-feedback ${feedback.ok ? "is-ok" : "is-error"}`} role="status">{feedback.text}</p>;
@@ -97,21 +95,6 @@ export default function Requests({ onOpenChat, onOpenAuction }: Props) {
                 </button>
               </div>
               {fb(i.id)}
-            </div>
-          </li>
-        ))}
-        {auctionInvites.map((a) => (
-          <li key={a.id} className="request">
-            <Gavel size={15} className="request-icon" aria-hidden="true" />
-            <div className="request-body">
-              <p className="request-text">
-                <strong>{nameOf(a.seller_player_id)}</strong> invites you to bid on {a.address} ({a.visibility}).
-              </p>
-              <div className="request-actions">
-                <button type="button" className="crew-btn" onClick={() => onOpenAuction(a.bbl)}>
-                  Open auction
-                </button>
-              </div>
             </div>
           </li>
         ))}

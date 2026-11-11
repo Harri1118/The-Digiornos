@@ -13,11 +13,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::character::{self, GAME_GUIDE, STAY_IN_CHARACTER};
+use super::character::{self, STAY_IN_CHARACTER};
 use super::{DigiornosMcp, random_hex, reply, with_reminder};
 use crate::auth::{self, NewAccount};
 use crate::error::ApiError;
-use crate::game::auctions::{self, Visibility};
+use crate::game::auctions;
 use crate::game::events;
 use crate::game::game_over;
 use crate::game::records;
@@ -116,12 +116,6 @@ pub struct StartAuctionArgs {
     pub game_id: Uuid,
     /// Your property's BBL.
     pub bbl: i64,
-    /// "public": anyone may bid, every bid is public. "private": only the players you invite may bid,
-    /// and only you and they see the bids.
-    pub visibility: Visibility,
-    /// Players to invite right away (players[].id in get_game). Optional.
-    #[serde(default)]
-    pub invite_player_ids: Vec<Uuid>,
     #[schemars(description = SESSION_TOKEN_DOC)]
     pub session_token: Option<String>,
 }
@@ -131,16 +125,6 @@ pub struct AuctionArgs {
     pub game_id: Uuid,
     /// The auction's id (auctions[].id in get_game, or auction_id in the events).
     pub auction_id: Uuid,
-    #[schemars(description = SESSION_TOKEN_DOC)]
-    pub session_token: Option<String>,
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct InviteToAuctionArgs {
-    pub game_id: Uuid,
-    pub auction_id: Uuid,
-    /// The players to invite (players[].id in get_game).
-    pub player_ids: Vec<Uuid>,
     #[schemars(description = SESSION_TOKEN_DOC)]
     pub session_token: Option<String>,
 }
@@ -389,7 +373,8 @@ impl DigiornosMcp {
                 let card = character::my_card(self.pool(), &account).await?;
                 let mut value = with_reminder(card, None)?;
                 value["account"] = serde_json::to_value(&account).unwrap_or_default();
-                value["how_to_play"] = Value::String(format!("{GAME_GUIDE}\n{STAY_IN_CHARACTER}"));
+                value["how_to_play"] =
+                    Value::String(format!("{}\n{STAY_IN_CHARACTER}", character::game_guide()));
                 Ok(value)
             }
             .await,
@@ -635,8 +620,8 @@ impl DigiornosMcp {
 
     #[tool(
         description = "Put your property up for a 60-second auction (not while in jail). Bidding opens at its \
-                          worth; the top bidder pays you and gets it, even if that puts them in debt. Private = \
-                          invite-only."
+                          worth; everyone in the game can bid and sees every bid. The top bidder pays you and \
+                          gets it, even if that puts them in debt."
     )]
     async fn start_auction(
         &self,
@@ -652,31 +637,6 @@ impl DigiornosMcp {
                     &account,
                     a.game_id,
                     a.bbl,
-                    a.visibility,
-                    &a.invite_player_ids,
-                    Utc::now(),
-                )
-                .await
-            }
-            .await,
-        )
-    }
-
-    #[tool(description = "Invite players to bid in your auction (seller only).")]
-    async fn invite_to_auction(
-        &self,
-        Parameters(a): Parameters<InviteToAuctionArgs>,
-        Extension(parts): Extension<Parts>,
-    ) -> Result<CallToolResult, ErrorData> {
-        reply(
-            async {
-                let account = self.account(&parts, a.session_token.as_deref()).await?;
-                auctions::invite(
-                    self.pool(),
-                    &account,
-                    a.game_id,
-                    a.auction_id,
-                    &a.player_ids,
                     Utc::now(),
                 )
                 .await
@@ -731,8 +691,7 @@ impl DigiornosMcp {
     }
 
     #[tool(
-        description = "One auction: bids, high bid, min_bid, who's invited and who passed, and whether you can \
-                          bid (me). A private auction you're not invited to shows sealed."
+        description = "One auction: bids, high bid, min_bid, who passed, and whether you can bid (me)."
     )]
     async fn get_auction(
         &self,

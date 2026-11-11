@@ -43,7 +43,6 @@ export type GameState = {
 // standing, or (online) they were in debt too long. Dev games only end by flipping.
 export type GameOver = { reason: "time" | "flipped" | "last_standing" | "debt"; at: number };
 
-export type Visibility = "public" | "private";
 // A number in [0, 1), like Math.random. Tests pass their own to make the odds predictable.
 export type Rng = () => number;
 export type Result = { ok: true; state: GameState; message: string } | { ok: false; error: string };
@@ -186,20 +185,20 @@ export function transfer(s: GameState, id: number, toId: string): Result {
 }
 
 // Putting your property up for auction (the auction window runs the bidding and calls settleAuction).
-export function startAuction(s: GameState, id: number, visibility: Visibility): Result {
+export function startAuction(s: GameState, id: number): Result {
     const p = ownedByMeNotAuctioned(s, id);
     if (typeof p === "string") return fail(p);
     const seller = me(s);
     if (isJailed(seller)) return fail(JAIL_MESSAGE);
-    const next = addNews(setProperty(s, id, { on_auction: true }), "auction", `${seller.name} put ${p.address} up for ${visibility === "private" ? "a private" : "a public"} auction.`);
-    return { ok: true, state: next, message: `${p.address} is up for ${visibility} auction.` };
+    const next = addNews(setProperty(s, id, { on_auction: true }), "auction", `${seller.name} put ${p.address} up for auction.`);
+    return { ok: true, state: next, message: `${p.address} is up for auction.` };
 }
 
-// A rival's bid. Only public auctions show bids in the news; private bids stay sealed.
-export function recordBid(s: GameState, id: number, bidderId: string, amount: number, visibility: Visibility): GameState {
+// A rival's bid: every bid goes in the news (auctions are public only).
+export function recordBid(s: GameState, id: number, bidderId: string, amount: number): GameState {
     const p = propertyById(s, id);
     const bidder = playerById(s, bidderId);
-    if (!p || !bidder || visibility === "private") return s;
+    if (!p || !bidder) return s;
     return addNews(s, "auction", `${bidder.name} bid ${usd(amount)} on ${p.address}.`);
 }
 

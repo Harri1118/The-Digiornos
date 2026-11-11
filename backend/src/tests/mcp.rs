@@ -554,7 +554,6 @@ fn every_player_route_has_an_mcp_tool() {
             // economy (tasks/contracts/economy.md)
             ("post", "/games/{id}/auctions") => &["start_auction"],
             ("get", "/games/{id}/auctions/{aid}") => &["get_auction"],
-            ("post", "/games/{id}/auctions/{aid}/invites") => &["invite_to_auction"],
             ("post", "/games/{id}/auctions/{aid}/bids") => &["bid"],
             ("post", "/games/{id}/auctions/{aid}/pass") => &["pass_auction"],
             // social (tasks/contracts/social.md)

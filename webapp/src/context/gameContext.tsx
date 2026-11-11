@@ -4,7 +4,7 @@ import type { Player } from "@/entities/player/player";
 import type { NewsItem } from "@/data/sampleNews";
 import { loadClock, loadSettings, loadSetup, newGameState, startClockNow, type GameClock } from "@/game/setup";
 import * as rules from "@/game/rules";
-import type { Crew, GameOver, GameState, Standing, Visibility } from "@/game/rules";
+import type { Crew, GameOver, GameState, Standing } from "@/game/rules";
 
 // What every action returns, so callers can show it: a success message or why it was refused.
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
@@ -64,8 +64,8 @@ export type GameContextValue = {
         burn: (id: number) => Promise<ActionResult>;
         invest: (id: number) => Promise<ActionResult>;
         transfer: (id: number, toId: string) => Promise<ActionResult>;
-        startAuction: (id: number, visibility: Visibility) => ActionResult;
-        recordBid: (id: number, bidderId: string, amount: number, visibility: Visibility) => void;
+        startAuction: (id: number) => ActionResult;
+        recordBid: (id: number, bidderId: string, amount: number) => void;
         settleAuction: (id: number, winnerId: string | null, amount: number) => ActionResult;
         // crewOnly: "Call a crew sitdown" (every member must be in your crew).
         callSitdown: (memberIds: string[], crewOnly?: boolean) => Promise<ActionResult>;
@@ -131,9 +131,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
             burn: async (id) => apply((s) => rules.burn(s, id, Math.random)),
             invest: async (id) => apply((s) => rules.invest(s, id)),
             transfer: async (id, toId) => apply((s) => rules.transfer(s, id, toId)),
-            startAuction: (id, visibility) => apply((s) => rules.startAuction(s, id, visibility)),
-            recordBid: (id, bidderId, amount, visibility) =>
-                apply((s) => ({ ok: true, state: rules.recordBid(s, id, bidderId, amount, visibility), message: "" })),
+            startAuction: (id) => apply((s) => rules.startAuction(s, id)),
+            recordBid: (id, bidderId, amount) =>
+                apply((s) => ({ ok: true, state: rules.recordBid(s, id, bidderId, amount), message: "" })),
             settleAuction: (id, winnerId, amount) => apply((s) => rules.settleAuction(s, id, winnerId, amount)),
             callSitdown: async (memberIds) => apply((s) => rules.callSitdown(s, memberIds)),
             createCrew: async (name) => apply((s) => rules.createCrew(s, name, crypto.randomUUID())),

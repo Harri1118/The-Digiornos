@@ -4316,23 +4316,7 @@ a.site-btn {
   outline-offset: 2px;
 }
 
-/* Auction window, seller side: Invite button, public/private pill, countdown, invite list, start controls */
-.auction-invite-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.auction-visibility {
-  margin-left: 8px;
-  padding: 1px 7px;
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--auction-text);
-  border: 1px solid var(--auction-border);
-  border-radius: 999px;
-}
-
+/* Auction window, seller side: countdown, start controls */
 .auction-timer {
   margin-right: 10px;
   font-size: 0.85rem;
@@ -4340,52 +4324,9 @@ a.site-btn {
   color: var(--text);
 }
 
-.auction-invite {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 220px;
-  padding: 10px;
-  overflow-y: auto;
-  border-bottom: 1px solid var(--border);
-}
-
 .auction-controls {
   flex-wrap: wrap;
   align-items: center;
-}
-
-.auction-choice {
-  display: flex;
-  flex: 1;
-  gap: 4px;
-  padding: 3px;
-  background: var(--bg-sidebar);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-}
-
-.auction-choice-btn {
-  flex: 1;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.auction-choice-btn.is-active {
-  color: var(--auction-text);
-  background: var(--auction-bg);
-}
-
-.auction-choice-btn:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 
 .auction-note,

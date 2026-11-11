@@ -2,7 +2,7 @@ import { HEALTH, type Property } from "@/entities/property/property";
 import { byName } from "@/lib/names";
 import { nicknamesOf } from "./nicknames";
 import type { Player } from "@/entities/player/player";
-import { foreclosureChance, GAME_OVER_MESSAGE, isJailed, JAIL_MESSAGE, type Visibility } from "./rules";
+import { foreclosureChance, GAME_OVER_MESSAGE, isJailed, JAIL_MESSAGE } from "./rules";
 
 // Chat commands ("/transfer 215 First St, Cambridge, MA 2142 to Tony Soprano"), as pure functions:
 // `suggest` builds the autocomplete list for what's typed so far, `parseCommand` reads a finished
@@ -22,7 +22,7 @@ export type CommandContext = {
 
 export type Command =
     | { name: "transfer"; property: Property; to: Player }
-    | { name: "bid"; property: Property; visibility: Visibility }
+    | { name: "bid"; property: Property }
     | { name: "dm"; player: Player }
     | { name: "sitdown"; players: Player[] }
     | { name: "status"; target: StatusTarget; all: boolean }
@@ -42,7 +42,7 @@ export type Suggestion = {
 
 export const COMMANDS = [
     { name: "transfer", usage: "/transfer <address> to <player>", description: "Give one of your properties to another player" },
-    { name: "bid", usage: "/bid <address> public|private", description: "Put one of your properties up for auction" },
+    { name: "bid", usage: "/bid <address>", description: "Put one of your properties up for auction" },
     { name: "dm", usage: "/dm <player>", description: "Open a direct chat with a player" },
     { name: "sitdown", usage: "/sitdown <player>, <player>, …", description: "Call a sitdown with two or more players" },
     { name: "status", usage: "/status [all] <property|player>", description: "Stats card (add all to share it with the chat)" },
@@ -127,7 +127,8 @@ export function parseCommand(input: string, ctx: CommandContext): Parsed {
 
         case "buy":
         case "sell":
-        case "burn": {
+        case "burn":
+        case "bid": {
             if (!rest) return { ok: false, error: usage(name) };
             const property = matchWhole(rest, allProperties);
             return property ? { ok: true, command: { name, property } } : noProperty(rest);
@@ -150,15 +151,6 @@ export function parseCommand(input: string, ctx: CommandContext): Parsed {
             }
             const player = matchWhole(to[1]!, players(ctx.others));
             return player ? { ok: true, command: { name, property: m.value, to: player } } : noPlayer(to[1]!);
-        }
-
-        case "bid": {
-            if (!rest) return { ok: false, error: usage(name) };
-            const m = matchLongest(rest, allProperties);
-            if (!m) return noProperty(rest.replace(/\s+(public|private)$/i, ""));
-            const visibility = m.rest.trim().toLowerCase();
-            if (visibility !== "public" && visibility !== "private") return { ok: false, error: `Say public or private: ${usage(name).slice(7)}` };
-            return { ok: true, command: { name, property: m.value, visibility } };
         }
 
         case "sitdown": {
@@ -264,6 +256,7 @@ export function suggest(input: string, ctx: CommandContext): Suggestion[] {
             return list(head, rest, "property", properties(onMarket(ctx)), "");
         case "sell":
         case "burn":
+        case "bid":
             return list(head, rest, "property", properties(mine(ctx)), "");
         case "dm":
             return list(head, rest, "player", players(ctx.others), "");
@@ -276,16 +269,6 @@ export function suggest(input: string, ctx: CommandContext): Suggestion[] {
                 return list(input.slice(0, input.length - query.length), query, "player", players(ctx.others), "");
             }
             return list(head, rest, "property", properties(mine(ctx)), " to ");
-        }
-
-        case "bid": {
-            const m = matchLongest(rest, properties(mine(ctx)));
-            if (m && /^\s/.test(m.rest)) {
-                const query = m.rest.trimStart();
-                const options = (["public", "private"] as const).map((v) => ({ name: v, value: v }));
-                return list(input.slice(0, input.length - query.length), query, "option", options, "");
-            }
-            return list(head, rest, "property", properties(mine(ctx)), " ");
         }
 
         case "sitdown": {

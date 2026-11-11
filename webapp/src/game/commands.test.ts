@@ -77,11 +77,12 @@ describe("parseCommand", () => {
         expect(parsed("/sell 3 Gladstone St, East Boston, MA 2128-2612")).toEqual({ name: "sell", property: GLAD });
     });
 
-    test("bid: public / private", () => {
-        expect(parsed("/bid 12 Main St private")).toEqual({ name: "bid", property: BURNT, visibility: "private" });
-        expect(parsed("/bid 215 First St, Cambridge, MA 2142 PUBLIC")).toEqual({ name: "bid", property: FIRST, visibility: "public" });
-        expect(error("/bid 12 Main St")).toContain("Say public or private");
-        expect(error("/bid 99 Nowhere Rd public")).toBe('No property matches "99 Nowhere Rd".');
+    test("bid: just the property (auctions are public only)", () => {
+        expect(parsed("/bid 12 Main St")).toEqual({ name: "bid", property: BURNT });
+        expect(parsed("/bid 215 First St, Cambridge, MA 2142")).toEqual({ name: "bid", property: FIRST });
+        expect(error("/bid 12 Main St private")).toBe('No property matches "12 Main St private".');
+        expect(error("/bid 99 Nowhere Rd")).toBe('No property matches "99 Nowhere Rd".');
+        expect(error("/bid")).toBe("Usage: /bid <address>");
     });
 
     test("dm", () => {
@@ -116,7 +117,7 @@ describe("parseCommand", () => {
 describe("suggest", () => {
     test("commands after /, prefix first; every command is listed", () => {
         expect(labels("/").length).toBe(9);
-        expect(labels("/b")[0]).toBe("/bid <address> public|private");
+        expect(labels("/b")[0]).toBe("/bid <address>");
         expect(labels("/b")).toContain("/burn <address>");
         // "sitdown" contains "t" but doesn't start with it: after the prefix matches
         expect(labels("/t")[0]).toStartWith("/transfer");
@@ -143,10 +144,9 @@ describe("suggest", () => {
         expect(values("/transfer 215 First St, Cambridge, MA 2142 TO sil")).toEqual(["/transfer 215 First St, Cambridge, MA 2142 TO Silvio Dante"]);
     });
 
-    test("bid: property then public / private", () => {
-        expect(values("/bid 12 m")).toEqual(["/bid 12 Main St "]);
-        expect(values("/bid 12 Main St ")).toEqual(["/bid 12 Main St public", "/bid 12 Main St private"]);
-        expect(values("/bid 12 Main St pr")).toEqual(["/bid 12 Main St private"]);
+    test("bid: my properties, and nothing after the address", () => {
+        expect(values("/bid 12 m")).toEqual(["/bid 12 Main St"]);
+        expect(values("/bid 12 Main St ")).toEqual([]);
     });
 
     test("sitdown: offered again after each ', ', minus picked and jailed players", () => {
@@ -169,7 +169,7 @@ describe("suggest", () => {
     test("a complete final argument closes the list, so Enter sends", () => {
         expect(values("/dm Tony Soprano")).toEqual([]);
         expect(values("/buy 1424 W Olympic Blvd, 90015")).toEqual([]);
-        expect(values("/bid 12 Main St public")).toEqual([]);
+        expect(values("/bid 12 Main St")).toEqual([]);
         expect(values("/status Tony Soprano")).toEqual([]);
         expect(values("/status Tony Soprano all")).toEqual([]);
         expect(values("/sitdown Tony Soprano, Silvio Dante")).toEqual([]);

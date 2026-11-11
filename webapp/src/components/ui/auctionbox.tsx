@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
-import { Gavel, Maximize2, Minus, UserPlus, X } from "lucide-react";
+import { Gavel, Maximize2, Minus, X } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
 import type { Property } from "@/entities/property/property";
 import { useGame } from "@/context/gameContext";
-import { isJailed, type Visibility } from "@/game/rules";
-import { byName } from "@/lib/names";
+import { isJailed } from "@/game/rules";
 
 type Entry = {
   id: string;
@@ -15,14 +14,13 @@ type Entry = {
 
 type AuctionBoxProps = {
   property: Property;
-  // Start at once with this visibility (the /bid command) instead of waiting for Start.
-  autoStart?: Visibility;
+  // Start at once (the /bid command) instead of waiting for Start.
+  autoStart?: boolean;
   onClose: () => void;
 };
 
 const AUCTION_SECONDS = 60;
 const BID_CHANCE_PER_SECOND = 0.35; // how often a rival bids, on average
-const INVITED_WEIGHT = 3;           // invited players are this many times likelier to bid
 
 const formatUSD = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -32,8 +30,8 @@ const entry = (text: string, mine = false): Entry => ({ id: crypto.randomUUID(),
 type Top = { bidderId: string; amount: number } | null;
 
 // Auction for one property: a floating, draggable window like ChatBox.
-// - Your property (seller): pick public or private, Start, and the other players bid against each other
-//   for AUCTION_SECONDS; the top bid then buys it (game/rules.ts settleAuction). Invite brings players in.
+// - Your property (seller): Start, and the other players bid against each other for AUCTION_SECONDS
+//   (every bid is public); the top bid then buys it (game/rules.ts settleAuction).
 // - Someone else's (bidder): a bid box, Bid and Pass. Only reachable once other players can run auctions.
 export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxProps) {
   const game = useGame();
@@ -48,7 +46,7 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
   const [entries, setEntries] = useState<Entry[]>(() => [
     entry(
       role === "seller"
-        ? `Choose public or private, then start the ${AUCTION_SECONDS}-second auction. Bidding opens at ${formatUSD(property.worth)}.`
+        ? `Start a ${AUCTION_SECONDS}-second auction: everyone in the game can bid. Bidding opens at ${formatUSD(property.worth)}.`
         : `Bidding opens at ${formatUSD(property.worth)}.`,
     ),
   ]);
@@ -62,28 +60,23 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
 
   // ---- seller ----
   const [phase, setPhase] = useState<"setup" | "live" | "closed">("setup");
-  const [visibility, setVisibility] = useState<Visibility>(autoStart ?? "public");
   const [secondsLeft, setSecondsLeft] = useState(AUCTION_SECONDS);
   const [top, setTop] = useState<Top>(null);
   const [error, setError] = useState<string | null>(null);
-  const [invited, setInvited] = useState<Set<string>>(new Set()); // player ids
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   // The running auction, for the timer: top bid, each rival's secret top price, and when it ends.
-  const live = useRef({ top: null as Top, maxes: new Map<string, number>(), endsAt: 0, opening: 0, visibility: "public" as Visibility, invited: new Set<string>() });
+  const live = useRef({ top: null as Top, maxes: new Map<string, number>(), endsAt: 0, opening: 0 });
 
-  const start = (vis: Visibility) => {
-    const result = gameRef.current.actions.startAuction(property.id, vis);
+  const start = () => {
+    const result = gameRef.current.actions.startAuction(property.id);
     if (!result.ok) return setError(result.error);
     setError(null);
     // Each rival quietly decides what it's worth to them: 95%–145% of its worth.
     const maxes = new Map(gameRef.current.others.map((p) => [p.id, Math.round(property.worth * (0.95 + Math.random() * 0.5))]));
-    live.current = { ...live.current, top: null, maxes, endsAt: Date.now() + AUCTION_SECONDS * 1000, opening: property.worth, visibility: vis };
-    setVisibility(vis);
+    live.current = { top: null, maxes, endsAt: Date.now() + AUCTION_SECONDS * 1000, opening: property.worth };
     setTop(null);
     setSecondsLeft(AUCTION_SECONDS);
     setPhase("live");
-    log(`${vis === "private" ? "Private auction (sealed bids: only you see them)" : "Public auction"} started. Opening price ${formatUSD(property.worth)}.`, true);
+    log(`Auction started. Opening price ${formatUSD(property.worth)}.`, true);
   };
 
   // /bid starts the auction as soon as the window opens. The ref stops StrictMode's second effect run starting it twice.
@@ -91,7 +84,7 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
   useEffect(() => {
     if (!autoStart || autoStarted.current || role !== "seller" || phase !== "setup") return;
     autoStarted.current = true;
-    start(autoStart);
+    start();
   });
 
   // A rival who values it above the next bid, can afford it, and isn't in jail outbids the leader.
@@ -102,12 +95,10 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
       (p) => p.id !== a.top?.bidderId && !isJailed(p) && p.balance >= next && (a.maxes.get(p.id) ?? 0) >= next,
     );
     if (pool.length === 0) return;
-    const weights = pool.map((p) => (a.invited.has(p.id) ? INVITED_WEIGHT : 1));
-    let roll = Math.random() * weights.reduce((x, y) => x + y, 0);
-    const bidder = pool.find((_, i) => (roll -= weights[i]!) < 0) ?? pool.at(-1)!;
+    const bidder = pool[Math.floor(Math.random() * pool.length)]!;
     a.top = { bidderId: bidder.id, amount: next };
     setTop(a.top);
-    gameRef.current.actions.recordBid(property.id, bidder.id, next, a.visibility);
+    gameRef.current.actions.recordBid(property.id, bidder.id, next);
     log(`${bidder.name} bid ${formatUSD(next)}`);
   };
 
@@ -133,16 +124,6 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
     }, 1000);
     return () => clearInterval(timer);
   }, [phase]);
-
-  const sendInvites = () => {
-    const names = [...picked].map((id) => game.getPlayer(id)?.name).filter(Boolean);
-    const next = new Set([...invited, ...picked]);
-    setInvited(next);
-    live.current.invited = next;
-    log(`Invite sent to ${names.join(", ")}.`, true);
-    setPicked(new Set());
-    setInviteOpen(false);
-  };
 
   // ---- bidder ----
   const [highBid, setHighBid] = useState(property.worth);
@@ -182,17 +163,6 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
           <Gavel size={14} aria-hidden="true" /> {property.address}
         </span>
         <span className="window-controls">
-          {role === "seller" && phase !== "closed" && (
-            <button
-              type="button"
-              className="salute-btn auction-invite-btn"
-              onClick={() => setInviteOpen((o) => !o)}
-              aria-expanded={inviteOpen}
-              title="Invite players to bid"
-            >
-              <UserPlus size={14} aria-hidden="true" /> Invite
-            </button>
-          )}
           <button
             type="button"
             className="icon-btn"
@@ -214,7 +184,6 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
             <div className="auction-status">
               <span>
                 {phase === "setup" ? "Opening price" : phase === "live" ? (top ? `Top bid · ${topName}` : "No bids yet") : "Closed"}
-                {phase !== "setup" && <span className="auction-visibility">{visibility === "private" ? "Private" : "Public"}</span>}
               </span>
               <span className="auction-status-value">
                 {phase === "live" && <span className="auction-timer" aria-label={`${secondsLeft} seconds left`}>{clock(secondsLeft)}</span>}
@@ -225,42 +194,6 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
             <div className="auction-status">
               <span>Current bid</span>
               <span className="auction-status-value">{formatUSD(highBid)}</span>
-            </div>
-          )}
-
-          {inviteOpen && (
-            <div className="auction-invite">
-              <ul className="invite-list">
-                {byName(game.others).map((p) => {
-                  const jailed = isJailed(p);
-                  const already = invited.has(p.id);
-                  return (
-                    <li key={p.id}>
-                      <label className={`invite-row ${jailed ? "is-jailed" : ""}`} title={jailed ? "In jail: can't bid" : undefined}>
-                        <input
-                          type="checkbox"
-                          className="invite-checkbox"
-                          checked={already || picked.has(p.id)}
-                          disabled={jailed || already}
-                          onChange={() =>
-                            setPicked((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(p.id)) next.delete(p.id);
-                              else next.add(p.id);
-                              return next;
-                            })
-                          }
-                        />
-                        <span className="invite-name">{p.name}</span>
-                        <span className="invite-meta">{jailed ? "In jail" : already ? "Invited" : formatUSD(p.balance)}</span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-              <button type="button" className="chatbox-send" disabled={picked.size === 0} onClick={sendInvites}>
-                Send invite{picked.size > 1 ? `s (${picked.size})` : ""}
-              </button>
             </div>
           )}
 
@@ -275,26 +208,9 @@ export default function AuctionBox({ property, autoStart, onClose }: AuctionBoxP
           {role === "seller" ? (
             <div className="chatbox-input-area auction-controls">
               {phase === "setup" && (
-                <>
-                  <div className="auction-choice" role="radiogroup" aria-label="Who sees the bids">
-                    {(["public", "private"] as const).map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        role="radio"
-                        aria-checked={visibility === v}
-                        className={`auction-choice-btn ${visibility === v ? "is-active" : ""}`}
-                        onClick={() => setVisibility(v)}
-                        title={v === "public" ? "Everyone sees every bid" : "Sealed bids: bidders only see their own"}
-                      >
-                        {v === "public" ? "Public" : "Private"}
-                      </button>
-                    ))}
-                  </div>
-                  <button type="button" className="chatbox-send" onClick={() => start(visibility)}>
-                    Start
-                  </button>
-                </>
+                <button type="button" className="chatbox-send" onClick={start}>
+                  Start
+                </button>
               )}
               {phase === "live" && <p className="auction-note">You're the seller. Bids close in {clock(secondsLeft)}.</p>}
               {phase === "closed" && (

@@ -307,7 +307,6 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       invites: snapshot.my_invites ?? { crews: [], sitdowns: [], dms: [] },
       mySitdowns: snapshot.my_sitdowns ?? [],
       auctions: snapshot.auctions ?? [],
-      myAuctionInvites: snapshot.my_auction_invites ?? [],
       penalties: snapshot.penalties ?? null,
       dm: {
         request: (pid, pitch) => plain(call((t) => api.requestDm(t, g, pid, pitch), thread)),
@@ -335,8 +334,7 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       setOpen: (channel, open) => dispatch({ type: "open", channel, open }),
       answerCrewInvite: (iid, answer) => plain(call((t) => api.answerCrewInvite(t, g, iid, answer), () => void refreshRef.current())),
       auction: {
-        start: (bbl, visibility, invites) => auctionCall((t) => api.startAuction(t, g, bbl, visibility, invites)),
-        invite: (aid, ids) => auctionCall((t) => api.inviteToAuction(t, g, aid, ids)),
+        start: (bbl) => auctionCall((t) => api.startAuction(t, g, bbl)),
         bid: (aid, amount) => auctionCall((t) => api.bid(t, g, aid, amount)),
         pass: (aid) => auctionCall((t) => api.pass(t, g, aid)),
         get: async (aid) => {

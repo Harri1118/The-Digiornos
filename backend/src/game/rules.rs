@@ -2,6 +2,7 @@
 //! Pure functions: each takes the acting player and the property and returns their next state
 //! (plus the money moved and the news), or the reason it's refused. The caller does the I/O.
 
+use chrono::Duration;
 use uuid::Uuid;
 
 use crate::entities::game::player::{JAILED, Player};
@@ -34,8 +35,29 @@ pub const UPKEEP_PER_BURN: i64 = 150;
 pub const DISREPAIR_UPKEEP_MULTIPLIER: i64 = 2;
 /// A game can't start with fewer players than this (agents count).
 pub const MIN_PLAYERS_TO_START: i64 = 2;
-/// In debt for longer than this, in a row, and you're out (the game-over loop applies it).
-pub use super::game_over::DEBT_LIMIT;
+/// Dev games (no time limit): in debt for longer than this, in a row, and you're out.
+pub const DEV_DEBT_LIMIT: Duration = Duration::minutes(10);
+
+/// In debt (balance < $0) for longer than this, in a row, and you're out: a third of the game's
+/// length (10 min → 3 min 20 s, 15 → 5 min, 20 → 6 min 40 s, 30 → 10 min), so debt can bite in
+/// every game. Dev games have no length and get `DEV_DEBT_LIMIT`. The one place the limit comes from.
+pub fn debt_limit(duration_minutes: Option<i32>) -> Duration {
+    match duration_minutes {
+        Some(minutes) => Duration::seconds(i64::from(minutes) * 60 / 3),
+        None => DEV_DEBT_LIMIT,
+    }
+}
+
+/// A limit as players read it: "10 minutes", "3 minutes 20 seconds".
+pub fn duration_text(d: Duration) -> String {
+    let unit = |n: i64, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    let (minutes, seconds) = (d.num_seconds() / 60, d.num_seconds() % 60);
+    match (minutes, seconds) {
+        (0, s) => unit(s, "second"),
+        (m, 0) => unit(m, "minute"),
+        (m, s) => format!("{} {}", unit(m, "minute"), unit(s, "second")),
+    }
+}
 
 /// One hour of property tax on this property.
 pub fn property_tax(p: &Property) -> i64 {
@@ -379,6 +401,19 @@ mod tests {
     use chrono::Utc;
 
     const ADDRESS: &str = "1 Test St";
+
+    #[test]
+    fn debt_limit_is_a_third_of_the_game() {
+        let secs = |m| debt_limit(m).num_seconds();
+        assert_eq!(secs(Some(10)), 200); // 3 min 20 s
+        assert_eq!(secs(Some(15)), 300);
+        assert_eq!(secs(Some(20)), 400); // 6 min 40 s
+        assert_eq!(secs(Some(30)), 600);
+        assert_eq!(secs(None), 600, "dev games keep 10 minutes");
+        assert_eq!(duration_text(debt_limit(Some(10))), "3 minutes 20 seconds");
+        assert_eq!(duration_text(debt_limit(Some(30))), "10 minutes");
+        assert_eq!(duration_text(Duration::seconds(61)), "1 minute 1 second");
+    }
 
     fn player(name: &str) -> Player {
         Player {
