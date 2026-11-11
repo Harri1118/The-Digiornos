@@ -569,3 +569,47 @@ async fn rest_game_flow_with_per_player_cooldown() {
     .unwrap();
     assert_eq!(events, 7, "market + buy, buy, burn, invest, sell, transfer");
 }
+
+#[tokio::test]
+async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
+    let pool = test_pool().await;
+    let host = human(&pool).await;
+    let normal = games::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+    assert_eq!(normal.duration_minutes, Some(10));
+    let longer = games::create_game(
+        &pool,
+        &host,
+        NewGame {
+            duration_minutes: Some(30),
+            ..NewGame::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(longer.duration_minutes, Some(30));
+    // dev wins over any duration: no time limit
+    let dev = games::create_game(
+        &pool,
+        &host,
+        NewGame {
+            duration_minutes: Some(30),
+            dev: true,
+            ..NewGame::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(dev.duration_minutes, None);
+    let bad = games::create_game(
+        &pool,
+        &host,
+        NewGame {
+            duration_minutes: Some(0),
+            ..NewGame::default()
+        },
+    )
+    .await;
+    assert!(bad.is_err());
+}

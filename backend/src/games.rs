@@ -32,6 +32,9 @@ pub struct NewGame {
     pub price_scale: Option<i32>,
     pub duration_minutes: Option<i32>,
     pub seconds_per_game_hour: Option<i32>,
+    /// Dev game: no time limit (`duration_minutes` stored as NULL), for testing.
+    #[serde(default)]
+    pub dev: bool,
 }
 
 pub async fn create_game(pool: &PgPool, host: &Account, new: NewGame) -> ApiResult<Game> {
@@ -39,14 +42,16 @@ pub async fn create_game(pool: &PgPool, host: &Account, new: NewGame) -> ApiResu
     let starting_balance = new.starting_balance.unwrap_or(100_000);
     let price_scale = new.price_scale.unwrap_or(100);
     // 10-minute games for now (the user's call); longer ones later, by passing duration_minutes.
-    let duration_minutes = new.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES);
+    // A dev game has no time limit (NULL), whatever duration_minutes says.
+    let duration_minutes =
+        (!new.dev).then(|| new.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES));
     let seconds_per_game_hour = new.seconds_per_game_hour.unwrap_or(120);
     if property_count < 0 {
         return Err(ApiError::bad_request("property_count can't be negative"));
     }
     if starting_balance <= 0
         || price_scale <= 0
-        || duration_minutes <= 0
+        || duration_minutes.is_some_and(|m| m <= 0)
         || seconds_per_game_hour <= 0
     {
         return Err(ApiError::bad_request(
