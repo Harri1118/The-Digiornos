@@ -572,7 +572,7 @@ async fn records_add_up() {
         .iter()
         .map(|p| p["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids.len(), 21);
+    assert_eq!(ids.len(), 22);
     for id in [
         "vito-spatafore",
         "ralph-cifaretto",
@@ -587,6 +587,7 @@ async fn records_add_up() {
         "adriana-la-cerva",
         "artie-bucco",
         "livia-soprano",
+        "carmela-soprano",
     ] {
         assert!(ids.contains(&id), "{id}");
     }

@@ -217,7 +217,7 @@ async fn agents_need_a_real_profile() {
 }
 
 #[tokio::test]
-async fn profile_seed_has_the_21_characters() {
+async fn profile_seed_has_the_22_characters() {
     let pool = test_pool().await;
     let rows: Vec<(String, String, String, String, String)> =
         sqlx::query_as("SELECT id, avatar, persona, voice, playstyle FROM profile ORDER BY id")
@@ -232,6 +232,7 @@ async fn profile_seed_has_the_21_characters() {
             "annalisa-zucca",
             "artie-bucco",
             "bobby-baccalieri",
+            "carmela-soprano",
             "carmine-lupertazzi-sr",
             "christopher-moltisanti",
             "feech-la-manna",
