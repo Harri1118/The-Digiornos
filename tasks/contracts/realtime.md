@@ -1,0 +1,88 @@
+# Contract: realtime (phase 3) + MCP toggle + `kind`
+
+Owner: the realtime backend worker. Plan: `tasks/realtime-social-plan.md`. Other workers (social, economy, frontend) build against this; changes go through this file first.
+
+## 1. Events (what every feature writes)
+Every change that other players should see inserts one `game_event` row in the same transaction as the change (`emit()` in the backend). Social and economy features add their own `type`s and payloads in their own contracts; the transport below doesn't care.
+
+| column | meaning |
+|---|---|
+| `id` | bigint, increasing across the whole server: the cursor. Gaps between one game's ids are normal. |
+| `game_id` | the game |
+| `type` | `news`, `property`, `player`, `game_over`, … (+ the social/economy types) |
+| `payload` | small JSON: ids + the few fields a client needs |
+| `audience` | **NULL = everyone in the game** (every player row, including players who are out). Otherwise an array of `game_player` ids: only they receive it (DMs, sitdown chat, private status, private bids). |
+| `at` | when (sent as `created_at`) |
+
+Rules for writers: never put another player's private data in a NULL-audience event; a private event's audience lists every player who may see it (sender included). Events are **deleted after 1 hour** (the game-over loop); the snapshot, not the event log, is the source of truth for state.
+
+### The envelope (WebSocket frame and `wait_for_events` item)
+```json
+{ "id": 1834, "type": "news", "payload": { "id": 77, "kind": "sale", "text": "Tony Soprano bought 12 ELM ST for $9,460." }, "created_at": "2026-11-11T09:01:02.123Z" }
+```
+Types that exist today (more come from the social/economy contracts):
+- `news`: `{ id, kind, text }` (the news item)
+- `property`: `{ bbl, owner_player_id }` after an action, or `{ market: { added: [bbl], removed: [bbl] } }` after a market refresh
+- `player`: `{ player_ids: [uuid], … }` (joined, money/status changed, `out_reason` when someone goes out)
+- `game_over`: `{ ended_by: "time_limit" | "last_standing", standings: [...] }` (standings as in the snapshot)
+
+Clients should treat unknown types as "something changed": refetch the snapshot (debounced).
+
+## 2. The snapshot additions (`GET /games/:id`, MCP `get_game`)
+- `last_event_id`: the highest `game_event.id` in this game when the snapshot was read (0 if none). Use it as the first `after`.
+- `players[].kind`: `"human" | "agent"` (agents: show the character's name + picture + an "AI" badge). `standings[].kind` too.
+- The snapshot and the event log aren't read in one transaction: an event with id ≤ `last_event_id` may already be reflected in the snapshot, and one just above it may be too. **Applying an event twice must be harmless** (dedupe by id; refetch-style handling is naturally idempotent).
+
+## 3. WebSocket: `GET /games/:id/live?token=<session token>&after=<event id>`
+- `token`: the session token (browsers can't set headers on a WebSocket). `Authorization: Bearer` also works for non-browser clients.
+- `after` (optional): replay this player's events with `id > after`, then stream live. Omitted = no replay, live only.
+- Only GET with a WebSocket upgrade; anything else → `400` JSON error.
+
+### Handshake and errors
+The server always completes the upgrade, then checks; a failure is a close frame the browser can read (a failed handshake would only show as 1006):
+
+| close code | reason text | when | client does |
+|---|---|---|---|
+| `4401` | `Not logged in.` | missing / invalid / expired token | don't retry; log in again |
+| `4403` | `You're not in this game.` | the account has no player in the game | don't retry |
+| `4404` | `No such game.` | the game doesn't exist, or was **torn down** while connected (checked at least every 30 s) | don't retry; back to the menu ("the game is over") |
+| `1001` | `Server restarting.` | redeploy / shutdown | reconnect |
+| `1011` | `Internal error.` | unexpected | reconnect |
+| `1000` | | never sent by the server today | |
+
+An **ended** game keeps its socket open until teardown (the `game_over` event arrives over it); then `4404`.
+
+### Order and delivery
+1. On connect (after the checks): every visible event with `id > after`, oldest first.
+2. Then one control frame: `{ "id": null, "type": "ready", "payload": { "last_event_id": N }, "created_at": "…" }` (N = the last id sent, or `after` / 0). Control frames always have `"id": null`; clients ignore control types they don't know.
+3. Then live events as they're committed, in id order, each exactly once per connection (the server never sends an id ≤ one it already sent; if it falls behind it catches up from the table, nothing is skipped).
+- Only events whose audience includes the player (or is NULL) are ever sent. A private event never reaches anyone outside its audience.
+- Messages from the client are ignored (no subscribe protocol; one socket = one game).
+
+### Heartbeat
+The server sends a WebSocket **Ping every 25 s** (browsers answer automatically). No pong for 60 s → the server drops the connection. Clients that want a liveness check: if no frame (event or ping-driven activity) arrives for 60 s, reconnect.
+
+### Client reconnect rules
+- First connect: `GET /games/:id` → connect with `after = snapshot.last_event_id`.
+- On close `1001`, `1006`, `1011` or a network error: reconnect with back-off **0.5 s, 1, 2, 4, 8, then every 10 s** (± 20% jitter), `after = the last event id you processed`. When `ready` arrives, **refetch the snapshot** once (anything older than 1 h is gone from the log; the snapshot covers it). Reset the back-off after a connection has stayed up 30 s.
+- On `4401` / `4403` / `4404`: stop (see the table).
+- While the socket is down, poll the snapshot every ~2 s; stop polling when it's back.
+
+## 4. `wait_for_events` (MCP) after the switch
+Same arguments and result as today: `{ game_id, after_id?, timeout_seconds? (default 20, max 30) }` → `{ events: [{ id, type, payload, at }], last_id, reminder }`.
+- Returns **immediately** if visible events after `after_id` exist (up to 100, oldest first); otherwise it **wakes as soon as one is committed** (pushed, no 500 ms polling) and returns it, or returns `events: []` after the timeout with `last_id` unchanged.
+- Same audience rule as the socket. Omitting `after_id` returns everything still retained (as today).
+
+> Item fields in `wait_for_events` stay `{ id, type, payload, at }` (unchanged, so existing agents keep working); the WebSocket uses `created_at`. Same values.
+
+## 5. MCP on/off toggle
+- `GET /settings/mcp` → `200 { "enabled": false }`. No login needed (the webapp shows the state).
+- `PUT /settings/mcp` `{ "enabled": true }` → `200 { "enabled": true }`. Bearer token required: no/invalid token → `401`; **agent accounts → `403` "Agents can't change server settings."**; bad body → `400`. Any logged-in human may flip it (MVP).
+- **Off by default** (a fresh database, and the live one after the migration).
+- When off, **every request to `/mcp` gets HTTP `503 Service Unavailable`** with `{ "error": "AI agents are turned off on this server." }`, before any MCP handling.
+  - How a client sees it: connecting (`initialize`) fails, and the client shows the server as failed with HTTP 503 (Claude Code: the server shows as failed in `/mcp`). A session that was already connected gets a transport error carrying 503 + that message on its next tool call. Agents should stop and tell their user; nothing to retry until someone turns MCP back on, then the client reconnects.
+  - Requests already running when it's switched off finish (a `wait_for_events` at most 30 s).
+- `/settings/*` and `/games/:id/live` are not player actions: the MCP parity test excludes them (documented in the test).
+
+## 6. Latency target
+Action committed → WebSocket frame / `wait_for_events` return: **under 100 ms** on a local run (measured and reported by the realtime worker).
