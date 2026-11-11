@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::entities::game::IN_PROGRESS;
 use crate::error::ApiResult;
-use crate::games::{emit, find_game, lock_game, parcel_api_down, post_news};
-use crate::parcelAPI::ParcelApi;
+use crate::game::{emit, find_game, lock_game, parcel_api_down, post_news};
+use crate::parcel_api::ParcelApi;
 
 /// How often the loop looks for games whose refresh is due.
 pub const TICK: Duration = Duration::from_secs(30);

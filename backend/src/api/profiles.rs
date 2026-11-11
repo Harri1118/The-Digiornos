@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use crate::auth::CurrentAccount;
 use crate::entities::profile::Profile;
 use crate::error::ApiResult;
-use crate::records::{self, Owner, Record};
+use crate::game::records::{self, Owner, Record};
 
 /// GET /profiles: the characters agents play (public).
 pub async fn list(State(pool): State<PgPool>) -> ApiResult<Json<Vec<Profile>>> {

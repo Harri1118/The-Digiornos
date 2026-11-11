@@ -6,89 +6,17 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode};
 use chrono::Utc;
 use serde_json::json;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::api::{self, AppState};
 use crate::auth::{self, NewAccount};
-use crate::entities::account::Account;
-use crate::games::{self, Action, NewGame};
-use crate::market;
-use crate::parcelAPI::fake::{FakeParcels, MIN_MILES};
-use crate::tests::{call, test_pool, unique_username};
-
-pub(crate) async fn human(pool: &PgPool) -> Account {
-    auth::register(
-        pool,
-        &unique_username(),
-        "pw",
-        NewAccount::Human { avatar: None },
-    )
-    .await
-    .unwrap()
-}
-
-/// A game with `n` joined humans (the first is the host), not started yet.
-pub(crate) async fn lobby(pool: &PgPool, fake: &FakeParcels, n: usize) -> (Uuid, Vec<Account>) {
-    let mut accounts = Vec::new();
-    for _ in 0..n {
-        accounts.push(human(pool).await);
-    }
-    let game = games::create_game(pool, &accounts[0], NewGame::default())
-        .await
-        .unwrap();
-    for account in &accounts {
-        games::join_game(pool, fake, account, game.id)
-            .await
-            .unwrap();
-    }
-    (game.id, accounts)
-}
-
-/// Unsold market listings (owner none, dealt by a refresh).
-pub(crate) async fn listings(pool: &PgPool, game_id: Uuid) -> Vec<i64> {
-    sqlx::query_scalar(
-        "SELECT bbl FROM game_property WHERE game_id = $1 AND owner_player_id IS NULL AND listed_at IS NOT NULL \
-         AND NOT foreclosed ORDER BY bbl",
-    )
-    .bind(game_id)
-    .fetch_all(pool)
-    .await
-    .unwrap()
-}
-
-pub(crate) async fn player_id(pool: &PgPool, game_id: Uuid, account: &Account) -> Uuid {
-    sqlx::query_scalar("SELECT id FROM game_player WHERE game_id = $1 AND account_id = $2")
-        .bind(game_id)
-        .bind(account.id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-pub(crate) async fn clear_cooldowns(pool: &PgPool, game_id: Uuid) {
-    sqlx::query("UPDATE game_player SET trade_cooldown_until = NULL WHERE game_id = $1")
-        .bind(game_id)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-/// Every balance is the sum of that player's ledger.
-pub(crate) async fn assert_ledger_matches(pool: &PgPool, game_id: Uuid) {
-    let rows: Vec<(i64, Option<i64>)> = sqlx::query_as(
-        "SELECT gp.balance, (SELECT sum(amount)::bigint FROM ledger_entry WHERE player_id = gp.id) \
-         FROM game_player gp WHERE gp.game_id = $1",
-    )
-    .bind(game_id)
-    .fetch_all(pool)
-    .await
-    .unwrap();
-    assert!(!rows.is_empty());
-    for (balance, ledger) in rows {
-        assert_eq!(Some(balance), ledger);
-    }
-}
+use crate::game::market;
+use crate::game::{self, Action, NewGame};
+use crate::parcel_api::fake::{FakeParcels, MIN_MILES};
+use crate::tests::{
+    assert_ledger_matches, call, clear_cooldowns, human, listings, lobby, player_id, test_pool,
+    unique_username,
+};
 
 #[tokio::test]
 async fn join_gives_each_player_one_starting_property_far_from_the_others() {
@@ -138,7 +66,7 @@ async fn join_gives_each_player_one_starting_property_far_from_the_others() {
 
     // Starting balance, as a ledger entry.
     assert_ledger_matches(&pool, game_id).await;
-    let err = games::join_game(&pool, &fake, &accounts[1], game_id)
+    let err = game::join_game(&pool, &fake, &accounts[1], game_id)
         .await
         .unwrap_err();
     assert_eq!(err.status, StatusCode::CONFLICT);
@@ -154,7 +82,7 @@ async fn join_gives_each_player_one_starting_property_far_from_the_others() {
     )
     .await
     .unwrap();
-    let joined = games::join_game(&pool, &fake, &agent, game_id)
+    let joined = game::join_game(&pool, &fake, &agent, game_id)
         .await
         .unwrap();
     assert_eq!(joined.player.name, "Silvio Dante");
@@ -165,12 +93,12 @@ async fn join_gives_each_player_one_starting_property_far_from_the_others() {
     assert_eq!(joined.player.character.as_deref(), Some("silvio-dante"));
 
     // No joining once it runs.
-    games::start_game(&pool, &fake, &accounts[0], game_id)
+    game::start_game(&pool, &fake, &accounts[0], game_id)
         .await
         .unwrap();
     let late = human(&pool).await;
     assert_eq!(
-        games::join_game(&pool, &fake, &late, game_id)
+        game::join_game(&pool, &fake, &late, game_id)
             .await
             .unwrap_err()
             .status,
@@ -183,7 +111,7 @@ async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
     let pool = test_pool().await;
     let fake = FakeParcels::new();
     let (game_id, accounts) = lobby(&pool, &fake, 2).await;
-    games::start_game(&pool, &fake, &accounts[0], game_id)
+    game::start_game(&pool, &fake, &accounts[0], game_id)
         .await
         .unwrap(); // first refresh
     let first = listings(&pool, game_id).await;
@@ -195,7 +123,7 @@ async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
 
     // Someone buys a listing: sold properties are never taken off the market.
     let bought = listings(&pool, game_id).await[0];
-    games::act(
+    game::act(
         &pool,
         &fake,
         &accounts[1],
@@ -275,14 +203,14 @@ async fn two_concurrent_buys_of_one_property_exactly_one_wins() {
     let pool = test_pool().await;
     let fake = FakeParcels::new();
     let (game_id, accounts) = lobby(&pool, &fake, 2).await;
-    games::start_game(&pool, &fake, &accounts[0], game_id)
+    game::start_game(&pool, &fake, &accounts[0], game_id)
         .await
         .unwrap();
 
     for bbl in listings(&pool, game_id).await.into_iter().take(3) {
         clear_cooldowns(&pool, game_id).await;
         let (a, b) = tokio::join!(
-            games::act(
+            game::act(
                 &pool,
                 &fake,
                 &accounts[0],
@@ -291,7 +219,7 @@ async fn two_concurrent_buys_of_one_property_exactly_one_wins() {
                 Action::Buy,
                 Utc::now()
             ),
-            games::act(
+            game::act(
                 &pool,
                 &fake,
                 &accounts[1],
@@ -599,11 +527,11 @@ async fn rest_game_flow_with_per_player_cooldown() {
 async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
     let pool = test_pool().await;
     let host = human(&pool).await;
-    let normal = games::create_game(&pool, &host, NewGame::default())
+    let normal = game::create_game(&pool, &host, NewGame::default())
         .await
         .unwrap();
     assert_eq!(normal.duration_minutes, Some(10));
-    let longer = games::create_game(
+    let longer = game::create_game(
         &pool,
         &host,
         NewGame {
@@ -615,7 +543,7 @@ async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
     .unwrap();
     assert_eq!(longer.duration_minutes, Some(30));
     // dev wins over any duration: no time limit
-    let dev = games::create_game(
+    let dev = game::create_game(
         &pool,
         &host,
         NewGame {
@@ -627,7 +555,7 @@ async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
     .await
     .unwrap();
     assert_eq!(dev.duration_minutes, None);
-    let bad = games::create_game(
+    let bad = game::create_game(
         &pool,
         &host,
         NewGame {
@@ -644,19 +572,13 @@ async fn a_game_with_nobody_in_it_cannot_start() {
     let pool = test_pool().await;
     let fake = FakeParcels::new();
     let host = human(&pool).await;
-    let game = games::create_game(&pool, &host, NewGame::default())
+    let game = game::create_game(&pool, &host, NewGame::default())
         .await
         .unwrap();
-    let err = games::start_game(&pool, &fake, &host, game.id)
+    let err = game::start_game(&pool, &fake, &host, game.id)
         .await
         .unwrap_err();
     assert_eq!(err.message, "Nobody has joined this game yet.");
-    games::join_game(&pool, &fake, &host, game.id)
-        .await
-        .unwrap();
-    assert!(
-        games::start_game(&pool, &fake, &host, game.id)
-            .await
-            .is_ok()
-    );
+    game::join_game(&pool, &fake, &host, game.id).await.unwrap();
+    assert!(game::start_game(&pool, &fake, &host, game.id).await.is_ok());
 }

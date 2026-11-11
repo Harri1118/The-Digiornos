@@ -14,8 +14,8 @@ use super::AppState;
 use crate::auth::CurrentAccount;
 use crate::entities::game::Game;
 use crate::error::{ApiError, ApiResult};
-use crate::game_over::{self, FlipResult};
-use crate::games::{self, Action, ActionResult, GameSummary, Joined, NewGame, Snapshot};
+use crate::game::game_over::{self, FlipResult};
+use crate::game::{self, Action, ActionResult, GameSummary, Joined, NewGame, Snapshot};
 
 /// POST /games → a lobby hosted by the caller (who still joins like everyone else).
 pub async fn create(
@@ -24,7 +24,7 @@ pub async fn create(
     body: Result<Json<NewGame>, JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<Game>)> {
     let Json(new) = body?;
-    let game = games::create_game(&state.pool, &current.account, new).await?;
+    let game = game::create_game(&state.pool, &current.account, new).await?;
     Ok((StatusCode::CREATED, Json(game)))
 }
 
@@ -33,9 +33,7 @@ pub async fn list(
     State(state): State<AppState>,
     current: CurrentAccount,
 ) -> ApiResult<Json<Vec<GameSummary>>> {
-    Ok(Json(
-        games::list_games(&state.pool, &current.account).await?,
-    ))
+    Ok(Json(game::list_games(&state.pool, &current.account).await?))
 }
 
 /// GET /games/{id}: the snapshot (members only).
@@ -46,7 +44,7 @@ pub async fn snapshot(
 ) -> ApiResult<Json<Snapshot>> {
     let Path(id) = path?;
     Ok(Json(
-        games::snapshot(&state.pool, &current.account, id, Utc::now()).await?,
+        game::snapshot(&state.pool, &current.account, id, Utc::now()).await?,
     ))
 }
 
@@ -57,8 +55,7 @@ pub async fn join(
     path: Result<Path<Uuid>, PathRejection>,
 ) -> ApiResult<(StatusCode, Json<Joined>)> {
     let Path(id) = path?;
-    let joined =
-        games::join_game(&state.pool, state.parcels.as_ref(), &current.account, id).await?;
+    let joined = game::join_game(&state.pool, state.parcels.as_ref(), &current.account, id).await?;
     Ok((StatusCode::CREATED, Json(joined)))
 }
 
@@ -70,7 +67,7 @@ pub async fn start(
 ) -> ApiResult<Json<Game>> {
     let Path(id) = path?;
     Ok(Json(
-        games::start_game(&state.pool, state.parcels.as_ref(), &current.account, id).await?,
+        game::start_game(&state.pool, state.parcels.as_ref(), &current.account, id).await?,
     ))
 }
 
@@ -89,7 +86,7 @@ pub async fn property_action(
         _ => return Err(ApiError::not_found("not found")),
     };
     Ok(Json(
-        games::act(
+        game::act(
             &state.pool,
             state.parcels.as_ref(),
             &current.account,
@@ -118,7 +115,7 @@ pub async fn transfer(
     let Json(TransferBody { to_player_id }) = body?;
     let action = Action::Transfer { to_player_id };
     Ok(Json(
-        games::act(
+        game::act(
             &state.pool,
             state.parcels.as_ref(),
             &current.account,

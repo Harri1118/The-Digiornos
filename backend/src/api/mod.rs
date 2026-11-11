@@ -1,9 +1,6 @@
-pub mod api;
+pub mod accounts;
 pub mod games;
-pub mod player;
 pub mod profiles;
-
-pub use api::*;
 
 use std::sync::Arc;
 
@@ -17,7 +14,7 @@ use sqlx::PgPool;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::error::ApiError;
-use crate::parcelAPI::ParcelApi;
+use crate::parcel_api::ParcelApi;
 
 /// What handlers share: the database and the parcel API client (a fake in tests).
 #[derive(Clone)]
@@ -33,13 +30,17 @@ impl FromRef<AppState> for PgPool {
     }
 }
 
+pub async fn root_handler() -> &'static str {
+    "System up"
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(root_handler))
-        .route("/auth/register", post(player::register::register))
-        .route("/auth/login", post(player::login::login))
-        .route("/auth/logout", post(player::login::logout))
-        .route("/me", get(player::id::me))
+        .route("/auth/register", post(accounts::register))
+        .route("/auth/login", post(accounts::login))
+        .route("/auth/logout", post(accounts::logout))
+        .route("/me", get(accounts::me))
         .route("/me/record", get(profiles::my_record))
         .route("/profiles", get(profiles::list))
         .route("/profiles/{id}", get(profiles::get))
@@ -56,7 +57,7 @@ pub fn router(state: AppState) -> Router {
             "/games/{id}/properties/{bbl}/{action}",
             post(games::property_action),
         )
-        // MCP for AI agents (src/mcp.rs): the same actions as the routes above, as tools
+        // MCP for AI agents (src/mcp/): the same actions as the routes above, as tools
         .nest_service("/mcp", crate::mcp::service(state.clone()))
         // unknown routes get the same JSON error shape as everything else
         .fallback(|| async { ApiError::not_found("not found") })

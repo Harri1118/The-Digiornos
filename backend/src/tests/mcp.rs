@@ -16,10 +16,10 @@ use tower::ServiceExt;
 
 use crate::api::{self, AppState};
 use crate::auth;
-use crate::games::{self, NewGame};
-use crate::parcelAPI::fake::FakeParcels;
+use crate::game::{self, NewGame};
+use crate::parcel_api::fake::FakeParcels;
+use crate::tests::{human, listings};
 use crate::tests::{test_pool, unique_username};
-use crate::tests_games::{human, listings};
 
 /// One MCP client session over the router.
 struct Client {
@@ -170,18 +170,16 @@ async fn an_agent_plays_a_game_through_mcp() {
 
     // A human hosts; the agent joins over MCP and plays as Tony.
     let host = human(&pool).await;
-    let game = games::create_game(&pool, &host, NewGame::default())
+    let game = game::create_game(&pool, &host, NewGame::default())
         .await
         .unwrap();
-    games::join_game(&pool, &fake, &host, game.id)
-        .await
-        .unwrap();
+    game::join_game(&pool, &fake, &host, game.id).await.unwrap();
     let joined = agent
         .call("join_game", json!({ "game_id": game.id }))
         .await
         .unwrap();
     assert_eq!(joined["player"]["name"], "Tony Soprano");
-    games::start_game(&pool, &fake, &host, game.id)
+    game::start_game(&pool, &fake, &host, game.id)
         .await
         .unwrap();
 
@@ -316,7 +314,7 @@ async fn a_bearer_header_logs_the_client_in() {
     let app = app(&pool);
     let host = human(&pool).await;
     let (token, _) = auth::login(&pool, &host.username, "pw").await.unwrap();
-    let game = games::create_game(&pool, &host, NewGame::default())
+    let game = game::create_game(&pool, &host, NewGame::default())
         .await
         .unwrap();
 
@@ -361,7 +359,7 @@ async fn the_card_lists_relationships_for_characters_in_the_game_only() {
     assert_eq!(before["relationships"], json!([]), "not in a game yet");
 
     let host = human(&pool).await;
-    let game = games::create_game(&pool, &host, NewGame::default())
+    let game = game::create_game(&pool, &host, NewGame::default())
         .await
         .unwrap();
     let silvio = auth::register(
@@ -375,7 +373,7 @@ async fn the_card_lists_relationships_for_characters_in_the_game_only() {
     .await
     .unwrap();
     for account in [&host, &silvio] {
-        games::join_game(&pool, &fake, account, game.id)
+        game::join_game(&pool, &fake, account, game.id)
             .await
             .unwrap();
     }
@@ -465,7 +463,7 @@ fn every_player_route_has_an_mcp_tool() {
             _ => return None,
         })
     };
-    let source = include_str!("api/mod.rs");
+    let source = include_str!("../api/mod.rs");
     let router = &source[source.find("pub fn router").expect("the router fn")..];
     let tools = crate::mcp::tool_names();
     let mut routes = 0;
@@ -479,7 +477,7 @@ fn every_player_route_has_an_mcp_tool() {
             routes += 1;
             let expected = tools_for(method, path).unwrap_or_else(|| {
                 panic!(
-                    "{} {path} has no MCP tool: add one in src/mcp.rs and map it here",
+                    "{} {path} has no MCP tool: add one in src/mcp/ and map it here",
                     method.to_uppercase()
                 )
             });

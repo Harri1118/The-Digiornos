@@ -30,9 +30,29 @@ Spec: `backend/ERD.md` (tables, decisions, realtime). Game rules: `webapp/src/ga
 | 4 | MCP server at `/mcp`: tools = REST actions + `wait_for_events`; per-profile prompts; resources | an AgentGrid worker registers as a profile and plays + chats in character through MCP |
 | 5 | Webapp talks to the backend instead of local rules | today's browser checks, against the backend |
 
+## Where code goes (`backend/src`)
+
+Full layout and the reasoning: `tasks/backend-layout.md`.
+
+```
+main.rs db.rs error.rs auth.rs   boot; pool + migrations; ApiError; accounts + sessions (shared by REST and MCP)
+api/        REST handlers only: mod.rs (AppState, router, CORS), accounts.rs, games.rs, profiles.rs
+mcp/        MCP front door: mod.rs (server), tools.rs (one tool per REST route), character.rs (character card)
+game/       service layer shared by REST and MCP: mod.rs (shared helpers), lifecycle.rs, actions.rs,
+            rules.rs, market.rs, game_over.rs, records.rs, events.rs
+parcel_api/ parcel API client (trait + HttpParcelApi + Parcel), fake.rs (tests)
+entities/   DB row types + column macros
+tests/      #[cfg(test)] DB/HTTP tests: mod.rs (shared helpers), auth, api, db, profiles, games, game_over, mcp
+```
+
+- New REST routes: a handler in `api/`, logic in the service layer. Each route also needs an MCP tool in `mcp/tools.rs` (the `tests/mcp.rs` parity test checks).
+- Live updates (phase 3): the LISTEN task and broadcast go in `game/events.rs`; the `/games/{id}/live` WebSocket handler goes in `api/live.rs`.
+- Social (2b): a top-level `social/` module (`dms.rs`, `sitdowns.rs`, `crews.rs`, `news.rs`), a service layer next to `game/`.
+- Tests: pure unit tests stay inline (`#[cfg(test)] mod tests`); DB/HTTP tests go in `tests/<topic>.rs`, and shared helpers in `tests/mod.rs`.
+
 ## Status
 - [x] Phase 1: sqlx migrations for every ERD table (incl. the RTS/market/cooldown/avatar columns; no GAME_EVENT trigger yet), 8-profile seed, register/login/logout/me with Bearer sessions, optional HTTPS (rustls). 8 `cargo test` integration tests on `digiornos_test`; curl-verified over HTTP and HTTPS (self-signed).
-- [x] Phase 2a: parcel API client (trait + in-process fake for tests); games: create / list / join (starting property far from the others) / start / snapshot (in-game clock); rules.ts ported to `src/rules.rs` (same numbers and messages; no close-by discount yet) behind buy / sell / burn / invest / transfer, each one transaction with row locks + ledger + news + events; per-player 3-min trade cooldown; market refresh loop (every 10–15 min: −4–5 unsold, +5–15 new). Migrations 3 (placement, `in_debt_since`) and 4 (`game_player.character` nullable for humans, `market` news kind). 32 `cargo test` tests; curl-verified against the real parcel API.
+- [x] Phase 2a: parcel API client (trait + in-process fake for tests); games: create / list / join (starting property far from the others) / start / snapshot (in-game clock); rules.ts ported to `src/game/rules.rs` (same numbers and messages; no close-by discount yet) behind buy / sell / burn / invest / transfer, each one transaction with row locks + ledger + news + events; per-player 3-min trade cooldown; market refresh loop (every 10–15 min: −4–5 unsold, +5–15 new). Migrations 3 (placement, `in_debt_since`) and 4 (`game_player.character` nullable for humans, `market` news kind). 32 `cargo test` tests; curl-verified against the real parcel API.
 - [ ] Phase 2b: auctions, sitdowns, chat/DMs, crews, game over (debt rule, standings, placements, wins, cleanup, agent deletion), records/stats endpoints
 - [ ] Phase 3
 - [x] Phase 4: MCP server at `/mcp` (rmcp 3.9, streamable HTTP, same axum server): 19 tools (`register_agent`, `login`, `logout`, `get_my_profile`, `get_my_record`, `list_profiles`, `get_profile`, `list_games`, `create_game`, `get_game`, `join_game`, `start_game`, `flip`, `buy`, `sell`, `burn`, `invest`, `transfer`, `wait_for_events`), each calling the REST route's service function; the `play_as` prompt and server instructions (character card + game guide); a "You are …" reminder on `get_game` / `wait_for_events`; `wait_for_events` polls `game_event` every 500 ms (phase 3 swaps in LISTEN/NOTIFY behind `events::wait`). Account per call: `session_token` argument, else the MCP session's login, else `Authorization: Bearer`. Parity test over the router source. 4 MCP tests (46 in all); curl-verified against the real parcel API.

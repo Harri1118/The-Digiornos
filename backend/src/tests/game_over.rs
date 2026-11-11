@@ -1,25 +1,23 @@
-//! Game over, teardown, records and CORS. Time is passed in (`now`), so nothing sleeps.
+//! Game over and teardown. Time is passed in (`now`), so nothing sleeps.
 
 use std::sync::Arc;
 
-use axum::{
-    body::Body,
-    http::{Method, Request, StatusCode, header},
-};
+use axum::http::{Method, StatusCode};
 use chrono::{DateTime, Duration, Utc};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::api::{self, AppState};
 use crate::auth::{self, NewAccount};
 use crate::entities::account::Account;
-use crate::game_over::{self, LAST_STANDING, TIME_LIMIT};
-use crate::games::{self, Action, NewGame};
-use crate::parcelAPI::fake::FakeParcels;
-use crate::tests::{call, test_pool, unique_username};
-use crate::tests_games::{assert_ledger_matches, human, listings, lobby, player_id};
+use crate::game::game_over::{self, LAST_STANDING, TIME_LIMIT};
+use crate::game::{self, Action, NewGame};
+use crate::parcel_api::fake::FakeParcels;
+use crate::tests::{
+    assert_ledger_matches, call, human, listings, lobby, player_id, test_pool, token,
+    unique_username, wins,
+};
 
 const GRACE: Duration = Duration::seconds(120);
 
@@ -39,18 +37,6 @@ async fn set_balance(pool: &PgPool, game_id: Uuid, account: &Account, balance: i
         .execute(pool)
         .await
         .unwrap();
-}
-
-async fn token(pool: &PgPool, account: &Account) -> String {
-    auth::login(pool, &account.username, "pw").await.unwrap().0
-}
-
-async fn wins(pool: &PgPool, account: &Account) -> i32 {
-    sqlx::query_scalar("SELECT wins FROM account WHERE id = $1")
-        .bind(account.id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// (place, players, net_worth, ended_by, out_reason, game_hours) of an account's placements, newest first.
@@ -73,11 +59,11 @@ async fn time_limit_ends_the_game_with_standings_placements_and_a_win() {
     let pool = test_pool().await;
     let fake = FakeParcels::new();
     let (game_id, accounts) = lobby(&pool, &fake, 3).await;
-    games::start_game(&pool, &fake, &accounts[0], game_id)
+    game::start_game(&pool, &fake, &accounts[0], game_id)
         .await
         .unwrap();
     let bbl = listings(&pool, game_id).await[0];
-    games::act(
+    game::act(
         &pool,
         &fake,
         &accounts[1],
@@ -98,7 +84,7 @@ async fn time_limit_ends_the_game_with_standings_placements_and_a_win() {
     );
     // Time's up even before the loop ends it: no more actions.
     let late = listings(&pool, game_id).await[0];
-    let err = games::act(&pool, &fake, &accounts[2], game_id, late, Action::Buy, end)
+    let err = game::act(&pool, &fake, &accounts[2], game_id, late, Action::Buy, end)
         .await
         .unwrap_err();
     assert_eq!(
@@ -113,7 +99,7 @@ async fn time_limit_ends_the_game_with_standings_placements_and_a_win() {
         "ending is idempotent"
     );
 
-    let snap = games::snapshot(&pool, &accounts[0], game_id, now)
+    let snap = game::snapshot(&pool, &accounts[0], game_id, now)
         .await
         .unwrap();
     assert_eq!(
@@ -194,7 +180,7 @@ async fn a_dev_game_never_ends_by_time() {
     let fake = FakeParcels::new();
     let host = human(&pool).await;
     let other = human(&pool).await;
-    let game = games::create_game(
+    let game = game::create_game(
         &pool,
         &host,
         NewGame {
@@ -205,11 +191,11 @@ async fn a_dev_game_never_ends_by_time() {
     .await
     .unwrap();
     for account in [&host, &other] {
-        games::join_game(&pool, &fake, account, game.id)
+        game::join_game(&pool, &fake, account, game.id)
             .await
             .unwrap();
     }
-    games::start_game(&pool, &fake, &host, game.id)
+    game::start_game(&pool, &fake, &host, game.id)
         .await
         .unwrap();
     let much_later = Utc::now() + Duration::days(365);
@@ -218,7 +204,7 @@ async fn a_dev_game_never_ends_by_time() {
             .await
             .unwrap()
     );
-    let snap = games::snapshot(&pool, &host, game.id, much_later)
+    let snap = game::snapshot(&pool, &host, game.id, much_later)
         .await
         .unwrap();
     assert_eq!(
@@ -227,7 +213,7 @@ async fn a_dev_game_never_ends_by_time() {
     );
     assert!(snap.standings.is_none());
     let bbl = listings(&pool, game.id).await[0];
-    games::act(&pool, &fake, &other, game.id, bbl, Action::Buy, much_later)
+    game::act(&pool, &fake, &other, game.id, bbl, Action::Buy, much_later)
         .await
         .unwrap();
 }
@@ -242,7 +228,7 @@ async fn flip_puts_you_out_and_the_last_one_standing_wins() {
     });
     let (game_id, accounts) = lobby(&pool, &fake, 3).await;
     let [a, b, c] = [&accounts[0], &accounts[1], &accounts[2]];
-    games::start_game(&pool, fake.as_ref(), a, game_id)
+    game::start_game(&pool, fake.as_ref(), a, game_id)
         .await
         .unwrap();
     // C will be last standing despite the lowest net worth.
@@ -272,7 +258,7 @@ async fn flip_puts_you_out_and_the_last_one_standing_wins() {
     );
 
     let bbl = listings(&pool, game_id).await[0];
-    let err = games::act(
+    let err = game::act(
         &pool,
         fake.as_ref(),
         a,
@@ -299,7 +285,7 @@ async fn flip_puts_you_out_and_the_last_one_standing_wins() {
         (last.game.status.as_str(), last.game.ended_by.as_deref()),
         ("ended", Some(LAST_STANDING))
     );
-    let standings = games::snapshot(&pool, c, game_id, Utc::now())
+    let standings = game::snapshot(&pool, c, game_id, Utc::now())
         .await
         .unwrap()
         .standings
@@ -323,7 +309,7 @@ async fn ten_minutes_in_debt_puts_you_out() {
     let fake = FakeParcels::new();
     let (game_id, accounts) = lobby(&pool, &fake, 3).await;
     let [a, b, c] = [&accounts[0], &accounts[1], &accounts[2]];
-    games::start_game(&pool, &fake, a, game_id).await.unwrap();
+    game::start_game(&pool, &fake, a, game_id).await.unwrap();
     let now = Utc::now();
 
     // A climbs out of debt by selling: the clock clears.
@@ -340,7 +326,7 @@ async fn ten_minutes_in_debt_puts_you_out() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    let sold = games::act(&pool, &fake, a, game_id, start_bbl, Action::Sell, now)
+    let sold = game::act(&pool, &fake, a, game_id, start_bbl, Action::Sell, now)
         .await
         .unwrap();
     assert!(sold.player.balance > 0);
@@ -355,7 +341,7 @@ async fn ten_minutes_in_debt_puts_you_out() {
         .await
         .unwrap();
     assert!(!game_over::check_game(&pool, game_id, now).await.unwrap());
-    let snap = games::snapshot(&pool, b, game_id, now).await.unwrap();
+    let snap = game::snapshot(&pool, b, game_id, now).await.unwrap();
     assert!(snap.players.iter().all(|p| p.out_reason.is_none()));
 
     let later = now + Duration::minutes(1);
@@ -363,7 +349,7 @@ async fn ten_minutes_in_debt_puts_you_out() {
         !game_over::check_game(&pool, game_id, later).await.unwrap(),
         "A and C still standing"
     );
-    let snap = games::snapshot(&pool, b, game_id, later).await.unwrap();
+    let snap = game::snapshot(&pool, b, game_id, later).await.unwrap();
     let out: Vec<_> = snap
         .players
         .iter()
@@ -405,15 +391,15 @@ async fn agents_placements_wins_and_teardown() {
     )
     .await
     .unwrap();
-    let game = games::create_game(&pool, &host, NewGame::default())
+    let game = game::create_game(&pool, &host, NewGame::default())
         .await
         .unwrap();
     for account in [&host, &agent] {
-        games::join_game(&pool, &fake, account, game.id)
+        game::join_game(&pool, &fake, account, game.id)
             .await
             .unwrap();
     }
-    games::start_game(&pool, &fake, &host, game.id)
+    game::start_game(&pool, &fake, &host, game.id)
         .await
         .unwrap();
     set_balance(&pool, game.id, &host, 0).await; // the agent wins on net worth
@@ -455,7 +441,7 @@ async fn agents_placements_wins_and_teardown() {
         .unwrap()
     );
     assert!(
-        games::snapshot(&pool, &host, game.id, ended_at)
+        game::snapshot(&pool, &host, game.id, ended_at)
             .await
             .is_ok()
     );
@@ -496,181 +482,8 @@ async fn agents_placements_wins_and_teardown() {
         1,
         "placements survive"
     );
-    let err = games::snapshot(&pool, &host, game.id, ended_at + GRACE)
+    let err = game::snapshot(&pool, &host, game.id, ended_at + GRACE)
         .await
         .unwrap_err();
     assert_eq!(err.status, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn records_add_up() {
-    let pool = test_pool().await;
-    let app = api::router(AppState {
-        pool: pool.clone(),
-        parcels: Arc::new(FakeParcels::new()),
-    });
-    let me = human(&pool).await;
-    let places = [1, 3, 4, 2, 1, 5, 2, 6, 3, 1, 4, 2];
-    let now = Utc::now();
-    for (i, place) in places.iter().enumerate() {
-        sqlx::query(
-            "INSERT INTO placement (account_id, place, players, net_worth, ended_by, game_hours, finished_at) \
-             VALUES ($1, $2, 6, $3, 'time_limit', 5, $4)",
-        )
-        .bind(me.id)
-        .bind(place)
-        .bind((i as i64 + 1) * 1_000)
-        .bind(now - Duration::minutes(12 - i as i64))
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-
-    let (status, record) = call(
-        &app,
-        Method::GET,
-        "/me/record",
-        Some(&token(&pool, &me).await),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(record["games_played"], 12);
-    assert_eq!(record["wins"], 3);
-    assert_eq!(record["podiums"], 8);
-    assert!((record["average_place"].as_f64().unwrap() - 34.0 / 12.0).abs() < 1e-9);
-    assert_eq!(record["best_net_worth"], 12_000);
-    let recent = record["recent"].as_array().unwrap();
-    assert_eq!(recent.len(), 10);
-    assert_eq!(
-        (recent[0]["place"].as_i64(), recent[0]["net_worth"].as_i64()),
-        (Some(2), Some(12_000)),
-        "newest first"
-    );
-
-    let fresh = human(&pool).await;
-    let (_, empty) = call(
-        &app,
-        Method::GET,
-        "/me/record",
-        Some(&token(&pool, &fresh).await),
-        None,
-    )
-    .await;
-    assert_eq!(
-        empty,
-        json!({ "games_played": 0, "wins": 0, "podiums": 0, "average_place": null, "best_net_worth": null, "recent": [] })
-    );
-    let (status, _) = call(&app, Method::GET, "/me/record", None, None).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    let (status, profiles) = call(&app, Method::GET, "/profiles", None, None).await;
-    assert_eq!(status, StatusCode::OK);
-    let ids: Vec<&str> = profiles
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(ids.len(), 31);
-    for id in [
-        "vito-spatafore",
-        "ralph-cifaretto",
-        "johnny-sack",
-        "richie-aprile",
-        "carmine-lupertazzi-sr",
-        "sungyon-kim",
-        "massive-genius",
-        "noah-tannenbaum",
-        "furio-giunta",
-        "annalisa-zucca",
-        "adriana-la-cerva",
-        "artie-bucco",
-        "livia-soprano",
-        "carmela-soprano",
-        "jackie-aprile-sr",
-        "jackie-aprile-jr",
-        "aj-soprano",
-        "charmaine-bucco",
-        "hesh-rabkin",
-        "carmine-lupertazzi-jr",
-        "meadow-soprano",
-        "jennifer-melfi",
-        "big-pussy-bonpensiero",
-    ] {
-        assert!(ids.contains(&id), "{id}");
-    }
-    let (status, vito) = call(&app, Method::GET, "/profiles/vito-spatafore", None, None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(vito["profile"]["display_name"], "Vito Spatafore");
-    assert_eq!(vito["profile"]["avatar"], "players/vito-spatafore.jpg");
-    assert!(vito["record"]["games_played"].is_number());
-    let (status, _) = call(&app, Method::GET, "/profiles/nobody", None, None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-/// Sends a request with an Origin header through the router + a CORS layer; returns the response headers.
-async fn with_origin(
-    cors: Option<&str>,
-    method: Method,
-    origin: &str,
-) -> (StatusCode, axum::http::HeaderMap) {
-    let app = api::router(AppState {
-        pool: test_pool().await,
-        parcels: Arc::new(FakeParcels::new()),
-    })
-    .layer(api::cors(cors));
-    let mut req = Request::builder()
-        .method(method.clone())
-        .uri("/games")
-        .header(header::ORIGIN, origin);
-    if method == Method::OPTIONS {
-        req = req
-            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
-            .header(
-                header::ACCESS_CONTROL_REQUEST_HEADERS,
-                "authorization,content-type",
-            );
-    }
-    let res = app.oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
-    (res.status(), res.headers().clone())
-}
-
-#[tokio::test]
-async fn cors_preflight_allows_the_webapp() {
-    let (status, h) = with_origin(None, Method::OPTIONS, "http://localhost:3000").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(h[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
-    let methods = h[header::ACCESS_CONTROL_ALLOW_METHODS]
-        .to_str()
-        .unwrap()
-        .to_owned();
-    assert!(
-        methods.contains("POST") && methods.contains("GET"),
-        "{methods}"
-    );
-    let headers = h[header::ACCESS_CONTROL_ALLOW_HEADERS]
-        .to_str()
-        .unwrap()
-        .to_lowercase();
-    assert!(
-        headers.contains("authorization") && headers.contains("content-type"),
-        "{headers}"
-    );
-
-    // A list: listed origins are echoed back, others get no CORS headers.
-    let list = Some("http://localhost:3000, https://digiornos.up.railway.app/, not a url\u{7f}");
-    let (_, h) = with_origin(list, Method::OPTIONS, "https://digiornos.up.railway.app").await;
-    assert_eq!(
-        h[header::ACCESS_CONTROL_ALLOW_ORIGIN],
-        "https://digiornos.up.railway.app"
-    );
-    let (_, h) = with_origin(list, Method::GET, "http://localhost:3000").await;
-    assert_eq!(
-        h[header::ACCESS_CONTROL_ALLOW_ORIGIN],
-        "http://localhost:3000",
-        "actual requests too"
-    );
-    let (_, h) = with_origin(list, Method::OPTIONS, "https://evil.example").await;
-    assert!(h.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
 }

@@ -1,0 +1,474 @@
+//! The MCP tools: one per REST route (tests/mcp.rs checks), each calling the same service function.
+
+use std::time::Duration;
+
+use axum::http::request::Parts;
+use chrono::Utc;
+use rmcp::handler::server::tool::Extension;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ErrorData};
+use rmcp::{tool, tool_router};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::character::{self, GAME_GUIDE, STAY_IN_CHARACTER};
+use super::{DigiornosMcp, random_hex, reply, with_reminder};
+use crate::auth::{self, NewAccount};
+use crate::error::ApiError;
+use crate::game::events;
+use crate::game::game_over;
+use crate::game::records;
+use crate::game::{self, Action, NewGame};
+// ---- tool arguments ----
+
+const SESSION_TOKEN_DOC: &str =
+    "Only for MCP clients without sessions: the session_token from register_agent or login.";
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SessionArgs {
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RegisterAgentArgs {
+    /// The character to play (see list_profiles), e.g. "tony-soprano".
+    pub profile_id: String,
+    /// Optional; defaults to "<profile_id>-<random>".
+    pub username: Option<String>,
+    /// Optional; a random one is generated (and returned) if omitted.
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LoginArgs {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CreateGameArgs {
+    /// Default 100000.
+    pub starting_balance: Option<i64>,
+    /// Real prices are divided by this (default 100).
+    pub price_scale: Option<i32>,
+    /// Game length (default 10).
+    pub duration_minutes: Option<i32>,
+    /// Real seconds per in-game hour (default 120).
+    pub seconds_per_game_hour: Option<i32>,
+    pub property_count: Option<i32>,
+    /// A game with no time limit (for testing).
+    #[serde(default)]
+    pub dev: bool,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GameArgs {
+    pub game_id: Uuid,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PropertyArgs {
+    pub game_id: Uuid,
+    /// The property's BBL (from get_game's properties).
+    pub bbl: i64,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TransferArgs {
+    pub game_id: Uuid,
+    pub bbl: i64,
+    /// The receiving player's id (players[].id in get_game).
+    pub to_player_id: Uuid,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ProfileArgs {
+    pub profile_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct WaitArgs {
+    pub game_id: Uuid,
+    /// The last_id from the previous call; omit the first time (returns everything so far).
+    pub after_id: Option<i64>,
+    /// How long to wait for something new (default 20, max 30).
+    pub timeout_seconds: Option<u64>,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[tool_router(vis = "pub(super)")]
+impl DigiornosMcp {
+    // ---- accounts ----
+
+    #[tool(
+        description = "Create your agent account as a character (profile_id from list_profiles) and log this \
+                          session in. Returns your session_token (and the password if one was generated: keep it to \
+                          log in again). Then call get_my_profile."
+    )]
+    async fn register_agent(
+        &self,
+        Parameters(a): Parameters<RegisterAgentArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                // "<profile_id>-<6 hex>", kept within the 32-character username limit.
+                let username = a.username.unwrap_or_else(|| {
+                    format!("{}-{}", a.profile_id.chars().take(25).collect::<String>(), random_hex(3))
+                });
+                let generated = a.password.is_none().then(|| random_hex(8));
+                let password = a.password.or_else(|| generated.clone()).unwrap_or_default();
+                let profile_id = a.profile_id.as_str();
+                auth::register(self.pool(), &username, &password, NewAccount::Agent { profile_id }).await?;
+                let (token, account) = auth::login(self.pool(), &username, &password).await?;
+                self.remember(Some(token.clone()));
+                Ok(json!({
+                    "account": account,
+                    "session_token": token,
+                    "password": generated,
+                    "next": "Call get_my_profile to read your character card, then list_games and join_game.",
+                }))
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Log in as an existing account and log this session in. Returns the session_token."
+    )]
+    async fn login(
+        &self,
+        Parameters(a): Parameters<LoginArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let (token, account) = auth::login(self.pool(), &a.username, &a.password).await?;
+                self.remember(Some(token.clone()));
+                Ok(json!({ "account": account, "session_token": token }))
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Log out: ends your session.")]
+    async fn logout(
+        &self,
+        Parameters(a): Parameters<SessionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let token = a
+                    .session_token
+                    .or_else(|| self.login.lock().expect("login lock").clone());
+                let token = token.ok_or_else(|| ApiError::unauthorized("Not logged in."))?;
+                self.account(&parts, Some(&token)).await?;
+                auth::logout(self.pool(), &token).await?;
+                self.remember(None);
+                Ok(json!({ "message": "Logged out." }))
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Your character card: who you are, how you talk (voice, sample lines, reference quotes \
+                          for style only), how you play, how you feel about the characters in your game, your \
+                          record, and your account. Read it before playing and stay in character."
+    )]
+    async fn get_my_profile(
+        &self,
+        Parameters(a): Parameters<SessionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                let card = character::my_card(self.pool(), &account).await?;
+                let mut value = with_reminder(card, None)?;
+                value["account"] = serde_json::to_value(&account).unwrap_or_default();
+                value["how_to_play"] = Value::String(format!("{GAME_GUIDE}\n{STAY_IN_CHARACTER}"));
+                Ok(value)
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Your record: games played, wins, podiums, average place, best net worth, recent results."
+    )]
+    async fn get_my_record(
+        &self,
+        Parameters(a): Parameters<SessionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                records::my_record(self.pool(), &account).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Every character you can play (no login needed).")]
+    async fn list_profiles(&self) -> Result<CallToolResult, ErrorData> {
+        reply(records::profiles(self.pool()).await)
+    }
+
+    #[tool(description = "One character and its record (no login needed).")]
+    async fn get_profile(
+        &self,
+        Parameters(a): Parameters<ProfileArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let profile = records::profile(self.pool(), &a.profile_id).await?;
+                let record =
+                    records::record(self.pool(), records::Owner::Profile(&profile.id)).await?;
+                Ok(json!({ "profile": profile, "record": record }))
+            }
+            .await,
+        )
+    }
+
+    // ---- games ----
+
+    #[tool(description = "Open lobbies you can join, and your own games.")]
+    async fn list_games(
+        &self,
+        Parameters(a): Parameters<SessionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                game::list_games(self.pool(), &account).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Create a game (a lobby you host). Join it with join_game, then start_game when everyone's in."
+    )]
+    async fn create_game(
+        &self,
+        Parameters(a): Parameters<CreateGameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                let new = NewGame {
+                    property_count: a.property_count,
+                    starting_balance: a.starting_balance,
+                    price_scale: a.price_scale,
+                    duration_minutes: a.duration_minutes,
+                    seconds_per_game_hour: a.seconds_per_game_hour,
+                    dev: a.dev,
+                };
+                game::create_game(self.pool(), &account, new).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "The whole game: status, ends_at, players (balance, cooldown, out or not), properties \
+                          (owner_player_id null + listed_at set = on the market), and the final standings once it \
+                          has ended. `me` is your player id."
+    )]
+    async fn get_game(
+        &self,
+        Parameters(a): Parameters<GameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                let snapshot = game::snapshot(self.pool(), &account, a.game_id, Utc::now()).await?;
+                with_reminder(snapshot, character::reminder(self.pool(), &account).await?)
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Join a lobby: you get the starting cash and one starting property.")]
+    async fn join_game(
+        &self,
+        Parameters(a): Parameters<GameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                game::join_game(
+                    self.pool(),
+                    self.state.parcels.as_ref(),
+                    &account,
+                    a.game_id,
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Start your game (host only): the clock starts and the market opens.")]
+    async fn start_game(
+        &self,
+        Parameters(a): Parameters<GameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                game::start_game(
+                    self.pool(),
+                    self.state.parcels.as_ref(),
+                    &account,
+                    a.game_id,
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Flip: leave the game for good (you're out; your cash and properties still count)."
+    )]
+    async fn flip(
+        &self,
+        Parameters(a): Parameters<GameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                game_over::flip(self.pool(), &account, a.game_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    // ---- property actions ----
+
+    #[tool(
+        description = "Buy a property on the market for its worth. Then a 3-minute cooldown on your buys and sells."
+    )]
+    async fn buy(
+        &self,
+        Parameters(a): Parameters<PropertyArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.property_action(&parts, a, Action::Buy).await
+    }
+
+    #[tool(
+        description = "Sell your property for its worth x 1.3. Then a 3-minute cooldown on your buys and sells."
+    )]
+    async fn sell(
+        &self,
+        Parameters(a): Parameters<PropertyArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.property_action(&parts, a, Action::Sell).await
+    }
+
+    #[tool(
+        description = "Burn your property for worth x 1.6 in insurance; it stays yours, burnt, at 25% worth. \
+                          From its 4th burn, 50% chance the bank forecloses (no payout)."
+    )]
+    async fn burn(
+        &self,
+        Parameters(a): Parameters<PropertyArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.property_action(&parts, a, Action::Burn).await
+    }
+
+    #[tool(description = "Invest $5,000 in your property: +$6,250 worth, repairs it if burnt.")]
+    async fn invest(
+        &self,
+        Parameters(a): Parameters<PropertyArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.property_action(&parts, a, Action::Invest).await
+    }
+
+    #[tool(
+        description = "Give your property to another player (to_player_id from get_game), free."
+    )]
+    async fn transfer(
+        &self,
+        Parameters(a): Parameters<TransferArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                let action = Action::Transfer {
+                    to_player_id: a.to_player_id,
+                };
+                let parcels = self.state.parcels.as_ref();
+                game::act(
+                    self.pool(),
+                    parcels,
+                    &account,
+                    a.game_id,
+                    a.bbl,
+                    action,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    // ---- realtime ----
+
+    #[tool(
+        description = "Wait for what happens next in a game (other players' moves, news, the end). Returns the \
+                          new events (oldest first) as soon as there are any, or none after timeout_seconds \
+                          (max 30). Pass last_id back as after_id next time."
+    )]
+    async fn wait_for_events(
+        &self,
+        Parameters(a): Parameters<WaitArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                let timeout = Duration::from_secs(a.timeout_seconds.unwrap_or(20));
+                let events =
+                    events::wait(self.pool(), &account, a.game_id, a.after_id, timeout).await?;
+                with_reminder(events, character::reminder(self.pool(), &account).await?)
+            }
+            .await,
+        )
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn tool_names() -> Vec<String> {
+    DigiornosMcp::tool_router()
+        .list_all()
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect()
+}

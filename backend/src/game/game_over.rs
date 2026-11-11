@@ -13,8 +13,8 @@ use crate::entities::account::Account;
 use crate::entities::game::player::Player;
 use crate::entities::game::{ENDED, Game, IN_PROGRESS, LOBBY};
 use crate::error::{ApiError, ApiResult};
-use crate::games::{emit, find_game, load_player, lock_game, member_id, post_news};
-use crate::rules::usd;
+use crate::game::rules::usd;
+use crate::game::{emit, find_game, load_player, lock_game, member_id, post_news};
 
 /// In debt (balance < $0) for longer than this, in a row, and you're out.
 pub const DEBT_LIMIT: Duration = Duration::minutes(10);

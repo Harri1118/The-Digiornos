@@ -4,27 +4,14 @@ use axum_server::tls_rustls::RustlsConfig;
 
 mod api;
 mod auth;
-mod character;
 mod db;
 mod entities;
 mod error;
-mod events;
-mod game_over;
-mod games;
-mod market;
+mod game;
 mod mcp;
-#[allow(non_snake_case)] // the folder's name; the module is the parcel API client
-mod parcelAPI;
-mod records;
-mod rules;
+mod parcel_api;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_game_over;
-#[cfg(test)]
-mod tests_games;
-#[cfg(test)]
-mod tests_mcp;
 
 #[tokio::main]
 async fn main() {
@@ -36,10 +23,10 @@ async fn main() {
         .await
         .expect("failed to connect to or migrate the database");
     let parcel_url = env::var("PARCEL_URL").unwrap_or_else(|_| "http://localhost:4000".into());
-    let parcels: Arc<dyn parcelAPI::ParcelApi> =
-        Arc::new(parcelAPI::HttpParcelApi::new(&parcel_url));
-    tokio::spawn(market::run(pool.clone(), parcels.clone()));
-    tokio::spawn(game_over::run(pool.clone(), game_over_grace()));
+    let parcels: Arc<dyn parcel_api::ParcelApi> =
+        Arc::new(parcel_api::HttpParcelApi::new(&parcel_url));
+    tokio::spawn(game::market::run(pool.clone(), parcels.clone()));
+    tokio::spawn(game::game_over::run(pool.clone(), game_over_grace()));
     let app = api::router(api::AppState { pool, parcels })
         .layer(api::cors(env::var("CORS_ORIGINS").ok().as_deref()));
 

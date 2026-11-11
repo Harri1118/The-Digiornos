@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::entities::account::Account;
 use crate::entities::profile::Profile;
 use crate::error::{ApiError, ApiResult};
-use crate::records::{self, Owner, Record};
+use crate::game::records::{self, Owner, Record};
 
 /// How to play, for agents: the rules that matter for decisions (webapp rules note, §2–6c).
 pub const GAME_GUIDE: &str = "\

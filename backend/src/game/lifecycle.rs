@@ -1,0 +1,291 @@
+//! Games: create, list, join, start, and the snapshot.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{
+    emit, find_game, ledger, load_player, load_property, lock_game, member_id, parcel_api_down,
+};
+use crate::entities::account::Account;
+use crate::entities::game::player::{Player, player_columns, player_from};
+use crate::entities::game::property::{Property, property_columns};
+use crate::entities::game::{ENDED, Game, LOBBY, game_columns};
+use crate::error::{ApiError, ApiResult};
+use crate::game::game_over::{self, Standing};
+use crate::game::market;
+use crate::parcel_api::{Parcel, ParcelApi};
+
+// ---- create / list / join / start ----
+
+/// Default game length when `POST /games` doesn't say: 10 minutes for now.
+pub const DEFAULT_DURATION_MINUTES: i32 = 10;
+
+#[derive(Debug, Default, Deserialize)]
+pub struct NewGame {
+    pub property_count: Option<i32>,
+    pub starting_balance: Option<i64>,
+    pub price_scale: Option<i32>,
+    pub duration_minutes: Option<i32>,
+    pub seconds_per_game_hour: Option<i32>,
+    /// Dev game: no time limit (`duration_minutes` stored as NULL), for testing.
+    #[serde(default)]
+    pub dev: bool,
+}
+
+pub async fn create_game(pool: &PgPool, host: &Account, new: NewGame) -> ApiResult<Game> {
+    let property_count = new.property_count.unwrap_or(10);
+    let starting_balance = new.starting_balance.unwrap_or(100_000);
+    let price_scale = new.price_scale.unwrap_or(100);
+    // 10-minute games for now (the user's call); longer ones later, by passing duration_minutes.
+    // A dev game has no time limit (NULL), whatever duration_minutes says.
+    let duration_minutes =
+        (!new.dev).then(|| new.duration_minutes.unwrap_or(DEFAULT_DURATION_MINUTES));
+    let seconds_per_game_hour = new.seconds_per_game_hour.unwrap_or(120);
+    if property_count < 0 {
+        return Err(ApiError::bad_request("property_count can't be negative"));
+    }
+    if starting_balance <= 0
+        || price_scale <= 0
+        || duration_minutes.is_some_and(|m| m <= 0)
+        || seconds_per_game_hour <= 0
+    {
+        return Err(ApiError::bad_request(
+            "starting_balance, price_scale, duration_minutes and seconds_per_game_hour must be positive",
+        ));
+    }
+    let sql = concat!(
+        "INSERT INTO game (host_account_id, property_count, starting_balance, price_scale, duration_minutes, \
+         seconds_per_game_hour) VALUES ($1, $2, $3, $4, $5, $6) RETURNING ",
+        game_columns!()
+    );
+    Ok(sqlx::query_as(sql)
+        .bind(host.id)
+        .bind(property_count)
+        .bind(starting_balance)
+        .bind(price_scale)
+        .bind(duration_minutes)
+        .bind(seconds_per_game_hour)
+        .fetch_one(pool)
+        .await?)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct GameSummary {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub game: Game,
+    pub players: i64,
+    pub joined: bool, // the caller plays in it
+}
+
+/// Open lobbies (to join) and the caller's own games, newest first.
+pub async fn list_games(pool: &PgPool, account: &Account) -> ApiResult<Vec<GameSummary>> {
+    let sql = concat!(
+        "SELECT ",
+        game_columns!(),
+        ", (SELECT count(*) FROM game_player WHERE game_id = game.id) AS players, \
+         EXISTS (SELECT 1 FROM game_player WHERE game_id = game.id AND account_id = $1) AS joined \
+         FROM game WHERE status = 'lobby' \
+            OR EXISTS (SELECT 1 FROM game_player WHERE game_id = game.id AND account_id = $1) \
+         ORDER BY created_at DESC"
+    );
+    Ok(sqlx::query_as(sql).bind(account.id).fetch_all(pool).await?)
+}
+
+#[derive(Debug, Serialize)]
+pub struct Joined {
+    pub player: Player,
+    pub property: Property,
+    pub parcel: Parcel, // the starting property's address and position
+}
+
+/// Joins a lobby: the starting balance (a `start` ledger entry) and one starting property, the
+/// cheapest real house far from the other players' starts. Humans and agents (phase 4) alike;
+/// an agent plays as its profile's character.
+pub async fn join_game(
+    pool: &PgPool,
+    parcels: &dyn ParcelApi,
+    account: &Account,
+    game_id: Uuid,
+) -> ApiResult<Joined> {
+    let mut tx = pool.begin().await?;
+    // Locking the game serializes joins, so each one sees the others' starts.
+    let game = lock_game(&mut tx, game_id).await?;
+    if game.status != LOBBY {
+        return Err(ApiError::conflict("This game has already started."));
+    }
+    let already: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_player WHERE game_id = $1 AND account_id = $2)",
+    )
+    .bind(game_id)
+    .bind(account.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if already {
+        return Err(ApiError::conflict("You're already in this game."));
+    }
+
+    let in_game: Vec<(i64, bool)> =
+        sqlx::query_as("SELECT bbl, listed_at IS NULL FROM game_property WHERE game_id = $1")
+            .bind(game_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    let exclude: Vec<i64> = in_game.iter().map(|(bbl, _)| *bbl).collect();
+    let starts: Vec<i64> = in_game
+        .iter()
+        .filter(|(_, start)| *start)
+        .map(|(bbl, _)| *bbl)
+        .collect();
+    let parcel = parcels
+        .starting_property(&exclude, &starts)
+        .await
+        .map_err(parcel_api_down)?
+        .ok_or_else(|| {
+            ApiError::new(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "No starting property left.",
+            )
+        })?;
+
+    let player_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO game_player (game_id, account_id, character, balance) VALUES ($1, $2, $3, $4) RETURNING id",
+    )
+    .bind(game_id)
+    .bind(account.id)
+    .bind(&account.profile_id) // agents play their profile; humans have none
+    .bind(game.starting_balance)
+    .fetch_one(&mut *tx)
+    .await?;
+    ledger(
+        &mut tx,
+        game_id,
+        player_id,
+        game.starting_balance,
+        "start",
+        None,
+    )
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_property (game_id, bbl, owner_player_id, worth) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(game_id)
+    .bind(parcel.BBL)
+    .bind(player_id)
+    .bind(parcel.worth(game.price_scale))
+    .execute(&mut *tx)
+    .await?;
+    emit(
+        &mut tx,
+        game_id,
+        "player",
+        json!({ "player_id": player_id, "joined": true, "bbl": parcel.BBL }),
+    )
+    .await?;
+
+    let player = load_player(&mut tx, player_id, false).await?;
+    let property = load_property(&mut tx, game_id, parcel.BBL, false)
+        .await?
+        .expect("just inserted");
+    tx.commit().await?;
+    Ok(Joined {
+        player,
+        property,
+        parcel,
+    })
+}
+
+/// Host only: lobby → in_progress, the clock starts, and the first market refresh runs right away
+/// so there's something to buy (if it fails, the market loop retries on its next tick).
+pub async fn start_game(
+    pool: &PgPool,
+    parcels: &dyn ParcelApi,
+    account: &Account,
+    game_id: Uuid,
+) -> ApiResult<Game> {
+    let mut tx = pool.begin().await?;
+    let game = lock_game(&mut tx, game_id).await?;
+    if game.host_account_id != account.id {
+        return Err(ApiError::new(
+            axum::http::StatusCode::FORBIDDEN,
+            "Only the host can start the game.",
+        ));
+    }
+    if game.status != LOBBY {
+        return Err(ApiError::conflict("This game has already started."));
+    }
+    // A game with nobody in it would just run out its clock (the host joins like everyone else).
+    let players: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM game_player WHERE game_id = $1")
+        .bind(game_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if players == 0 {
+        return Err(ApiError::conflict("Nobody has joined this game yet."));
+    }
+    sqlx::query(
+        "UPDATE game SET status = 'in_progress', started_at = now(), next_market_refresh_at = now() WHERE id = $1",
+    )
+    .bind(game_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    if let Err(err) = market::refresh_game(pool, parcels, game_id).await {
+        eprintln!(
+            "first market refresh for game {game_id} failed (the loop will retry): {}",
+            err.message
+        );
+    }
+    find_game(pool, game_id).await
+}
+
+// ---- snapshot ----
+
+#[derive(Debug, Serialize)]
+pub struct Snapshot {
+    pub game: Game,
+    pub game_hours: Option<f64>, // in-game hours elapsed (None before the start)
+    pub me: Uuid,                // the caller's player id
+    pub players: Vec<Player>,
+    pub properties: Vec<Property>, // owned, on the market, and foreclosed; parcel details by bbl from the parcel API
+    pub standings: Option<Vec<Standing>>, // once the game has ended
+}
+
+/// Everything a member needs to draw the game.
+pub async fn snapshot(
+    pool: &PgPool,
+    account: &Account,
+    game_id: Uuid,
+    now: DateTime<Utc>,
+) -> ApiResult<Snapshot> {
+    let game = find_game(pool, game_id).await?;
+    let me = member_id(pool, game_id, account).await?;
+    let sql = concat!(
+        "SELECT ",
+        player_columns!(),
+        player_from!(),
+        "WHERE gp.game_id = $1 ORDER BY gp.joined_at"
+    );
+    let players = sqlx::query_as(sql).bind(game_id).fetch_all(pool).await?;
+    let sql = concat!(
+        "SELECT ",
+        property_columns!(),
+        " FROM game_property WHERE game_id = $1 ORDER BY bbl"
+    );
+    let properties = sqlx::query_as(sql).bind(game_id).fetch_all(pool).await?;
+    let standings = if game.status == ENDED {
+        Some(game_over::standings(&mut *pool.acquire().await?, &game).await?)
+    } else {
+        None
+    };
+    Ok(Snapshot {
+        standings,
+        game_hours: game.game_hours(now),
+        game,
+        me,
+        players,
+        properties,
+    })
+}

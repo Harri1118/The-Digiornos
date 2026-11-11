@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::entities::account::Account;
 use crate::error::ApiResult;
-use crate::games::{find_game, member_id};
+use crate::game::{find_game, member_id};
 
 pub const POLL: Duration = Duration::from_millis(500);
 /// The longest a caller may wait (keeps HTTP requests and agent turns bounded).

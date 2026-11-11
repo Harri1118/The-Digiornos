@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use super::{ParcelApi, ParcelResult};
-use crate::entities::parcel::property::Parcel;
+use crate::parcel_api::Parcel;
 
 pub const FIRST_BBL: i64 = 9_000_000_000;
 const SIDE: i64 = 30;
