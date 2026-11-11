@@ -1,6 +1,8 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
   "deploy": {
-    "startCommand": "bun run start"
+    "startCommand": "bun run start",
+    "healthcheckPath": "/health",
+    "healthcheckTimeout": 900
   }
 }
