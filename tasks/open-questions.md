@@ -1,4 +1,20 @@
-# Open design questions for the user (collected while the work runs; asked all at once at the end)
+# Design questions: answered by the user (2026-11-11)
+
+**Answers:**
+1. Penalty rates: keep (2% tax/hour; upkeep $50 + $150 per burn, ×2 while burnt).
+2. Debt limit: **scale it with game length** → one third of the game's length (10 min → 3 min 20 s, 30 min → 10 min); dev games (no limit) keep 10 min.
+3. Bid cap: keep.
+4. Out players' net worth = cash only: OK.
+5. **Auctions are public only for now:** no private auctions or private bids.
+6. Auction length 60 s: OK.
+7. Sitdown ends when its caller Salutes, when everyone else has left or declined, or when the caller goes out: as built.
+8. Capo leaves → the crew dissolves: as built.
+9. **"Destroyed" picture:** a more destroyed look for the existing burnt picture (house-burnt.svg).
+10. Uploaded picture replaces the bundled one: fine for now.
+11. **Retiring a character also locks out its existing agent accounts** (no login, no joining; a game already running finishes).
+
+---
+Original questions:
 
 ## Economy (economy worker's proposals, built as defaults; every constant is in one place)
 1. **Penalty rates:** property tax 2% of each property's worth per in-game hour; upkeep $50 per property per hour + $150 per past burn, doubled while burnt. That's 4 charges in a 10-min game and 14 in a 30-min one. With $100k, a careful player never goes negative; an all-in player is in debt by minute 6.
