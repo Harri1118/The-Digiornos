@@ -1,4 +1,4 @@
-use std::{env, net::SocketAddr, sync::Arc};
+use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 
 use axum_server::tls_rustls::RustlsConfig;
 
@@ -44,7 +44,14 @@ async fn main() {
                 .await
                 .expect("failed to load the TLS certificate/key");
             println!("Server running on https://{addr}");
+            let handle = axum_server::Handle::new();
+            let on_signal = handle.clone();
+            tokio::spawn(async move {
+                shutdown_signal().await;
+                on_signal.graceful_shutdown(Some(Duration::from_secs(10)));
+            });
             axum_server::bind_rustls(addr, tls)
+                .handle(handle)
                 .serve(app.into_make_service())
                 .await
                 .unwrap();
@@ -52,7 +59,31 @@ async fn main() {
         _ => {
             println!("Server running on http://{addr}");
             let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-            axum::serve(listener, app).await.unwrap();
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await
+                .unwrap();
         }
     }
+    println!("Server stopped");
+}
+
+// Resolves on Ctrl-C or SIGTERM. In a container the server is PID 1, which ignores SIGTERM unless it
+// handles it, so without this a redeploy's old copy keeps running until the platform force-kills it.
+async fn shutdown_signal() {
+    let ctrl_c = async { tokio::signal::ctrl_c().await.expect("failed to listen for Ctrl-C") };
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to listen for SIGTERM")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
+    println!("Shutting down: finishing in-flight requests");
 }
