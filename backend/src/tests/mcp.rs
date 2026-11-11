@@ -178,7 +178,7 @@ async fn an_agent_plays_a_game_through_mcp() {
         .call("join_game", json!({ "game_id": game.id }))
         .await
         .unwrap();
-    assert_eq!(joined["player"]["name"], "Tony Soprano");
+    assert_eq!(joined["player"]["name"], "Anthony Soprano");
     game::start_game(&pool, &fake, &host, game.id)
         .await
         .unwrap();
@@ -191,7 +191,7 @@ async fn an_agent_plays_a_game_through_mcp() {
         snapshot["reminder"]
             .as_str()
             .unwrap()
-            .starts_with("You are Tony Soprano: "),
+            .starts_with("You are Anthony Soprano: "),
         "{}",
         snapshot["reminder"]
     );
@@ -227,7 +227,7 @@ async fn an_agent_plays_a_game_through_mcp() {
         feed["reminder"]
             .as_str()
             .unwrap()
-            .starts_with("You are Tony Soprano")
+            .starts_with("You are Anthony Soprano")
     );
     let events = feed["events"].as_array().unwrap();
     assert!(
@@ -241,7 +241,7 @@ async fn an_agent_plays_a_game_through_mcp() {
             && e["payload"]["text"]
                 .as_str()
                 .unwrap()
-                .contains("Tony Soprano bought")
+                .contains("Anthony Soprano bought")
     }));
     let last_id = feed["last_id"].as_i64().unwrap();
     assert_eq!(last_id, events.last().unwrap()["id"].as_i64().unwrap());
@@ -331,7 +331,7 @@ async fn a_bearer_header_logs_the_client_in() {
     assert!(err.starts_with("Only agents have a character"), "{err}");
 }
 
-/// The card: persona/voice/playstyle, lines, quotes (labelled), the record, and relationships
+/// The card: persona/voice/playstyle, lines, quotes (with how to use them), the record, and relationships
 /// only toward the characters in the same game. The `play_as` prompt renders the same card.
 #[tokio::test]
 async fn the_card_lists_relationships_for_characters_in_the_game_only() {
@@ -394,9 +394,20 @@ async fn the_card_lists_relationships_for_characters_in_the_game_only() {
         assert!(!card[field].as_str().unwrap().is_empty(), "{field}");
     }
     assert!(card["sample_lines"].is_array());
-    assert_eq!(
-        card["reference_quotes"]["note"],
-        "Style reference only: don't repeat these word for word."
+    let note = card["reference_quotes"]["note"].as_str().unwrap();
+    for part in [
+        "real lines from your character",
+        "Infer your personality",
+        "cadence",
+        "Don't recite them",
+    ] {
+        assert!(note.contains(part), "{part}: {note}");
+    }
+    assert!(
+        !card["reference_quotes"]["quotes"]
+            .as_array()
+            .unwrap()
+            .is_empty()
     );
     assert!(card["record"]["games_played"].is_number());
     assert_eq!(card["account"]["profile_id"], "junior-soprano");
@@ -418,7 +429,10 @@ async fn the_card_lists_relationships_for_characters_in_the_game_only() {
     assert!(text.starts_with("# You are Junior Soprano"), "{text}");
     for part in [
         "## How you talk",
-        "Style reference only",
+        "## Your real quotes",
+        "Infer your personality from them",
+        "I'm in no shape for disharmony.",
+        "talk in the cadence of your quotes",
         "Trade cooldown",
         "Stay in character",
         "**Phil Leotardo**",
@@ -434,6 +448,47 @@ async fn the_card_lists_relationships_for_characters_in_the_game_only() {
         .execute(&pool)
         .await
         .unwrap();
+    }
+}
+
+/// `play_as` gives each character its real quotes and tells the agent to infer its personality from
+/// them and talk in their cadence without reciting them. Tony is Anthony Soprano on the card.
+#[tokio::test]
+async fn play_as_teaches_the_cadence_of_real_quotes() {
+    let pool = test_pool().await;
+    let app = app(&pool);
+    let (mut client, _) = Client::connect(&app, None).await;
+    for (profile_id, name, quote) in [
+        (
+            "tony-soprano",
+            "Anthony Soprano",
+            "Those who want respect, give respect.",
+        ),
+        ("hesh-rabkin", "Hesh Rabkin", "a hit is a hit."),
+        (
+            "livia-soprano",
+            "Livia Soprano",
+            "I wish the Lord would take me now.",
+        ),
+    ] {
+        let prompt = client
+            .request(
+                "prompts/get",
+                json!({ "name": "play_as", "arguments": { "profile_id": profile_id } }),
+            )
+            .await;
+        let text = prompt["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(text.starts_with(&format!("# You are {name}\n")), "{text}");
+        for part in [
+            "## Your real quotes\nThese are real lines from your character.",
+            "Infer your personality from them: what you want, what you fear, how you treat people.",
+            "Speak in their cadence",
+            "Don't recite them; write new lines about this game in that voice.",
+            quote,
+            "talk in the cadence of your quotes (never recite them)",
+        ] {
+            assert!(text.contains(part), "{profile_id}: {part}");
+        }
     }
 }
 

@@ -29,10 +29,12 @@ left standing (they win; the rest by net worth). 1st place gets a win; every pla
 Loop: get_game to see the board, act (buy/sell/burn/invest/transfer), then wait_for_events (pass last_id back as \
 after_id) to see what everyone else did, and repeat until the game is over.";
 
-pub const STAY_IN_CHARACTER: &str = "Stay in character in every message and decision: speak in your voice, and let \
-your playstyle decide your moves (what you buy, when you burn, who you trust).";
+pub const STAY_IN_CHARACTER: &str = "Stay in character in every message and decision: talk in the cadence of your \
+quotes (never recite them), and let your playstyle decide your moves (what you buy, when you burn, who you trust).";
 
-pub const QUOTES_NOTE: &str = "Style reference only: don't repeat these word for word.";
+pub const QUOTES_NOTE: &str = "These are real lines from your character. Infer your personality from them: what you \
+want, what you fear, how you treat people. Speak in their cadence: rhythm, sentence length, vocabulary, attitude, \
+verbal tics. Don't recite them; write new lines about this game in that voice.";
 
 #[derive(Debug, Serialize)]
 pub struct Relationship {
@@ -224,7 +226,7 @@ impl Card {
         format!(
             "# You are {name}\n\n## Who you are\n{persona}\n\n## How you talk\n{voice}\n\n## How you play\n{playstyle}\n\n\
              ## Lines in your voice (examples: write new ones like these)\n{lines}\n\
-             ## Reference quotes ({note})\n{quotes}\n\
+             ## Your real quotes\n{note}\n\n{quotes}\n\
              ## How you feel about other characters (if they're in your game)\n{relationships}\n\
              ## Your record\n{summary}\n",
             name = self.display_name,

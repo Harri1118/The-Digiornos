@@ -11,7 +11,7 @@ use crate::parcel_api::fake::FakeParcels;
 use crate::tests::{call, human, test_pool, token};
 
 #[tokio::test]
-async fn profile_seed_has_the_31_characters() {
+async fn profile_seed_has_the_33_characters() {
     let pool = test_pool().await;
     let rows: Vec<(String, String, String, String, String)> =
         sqlx::query_as("SELECT id, avatar, persona, voice, playstyle FROM profile ORDER BY id")
@@ -45,12 +45,14 @@ async fn profile_seed_has_the_31_characters() {
             "massive-genius",
             "meadow-soprano",
             "noah-tannenbaum",
+            "patsy-parisi",
             "paulie-walnuts",
             "phil-leotardo",
             "ralph-cifaretto",
             "richie-aprile",
             "silvio-dante",
             "sungyon-kim",
+            "tony-blundetto",
             "tony-soprano",
             "vito-spatafore"
         ]
@@ -64,7 +66,7 @@ async fn profile_seed_has_the_31_characters() {
     }
 }
 
-/// Every character has enough to stay in voice: sample lines, a few reference quotes at most, and
+/// Every character has enough to stay in voice: sample lines, up to 10 reference quotes, and
 /// relationships (more for the main cast). Nobody has a relationship with themselves.
 #[tokio::test]
 async fn every_profile_has_character_details() {
@@ -83,7 +85,7 @@ async fn every_profile_has_character_details() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(rows.len(), 31);
+    assert_eq!(rows.len(), 33);
     for (id, sample_lines, reference_quotes, relationships) in &rows {
         assert!(
             sample_lines.len() >= 5,
@@ -91,7 +93,7 @@ async fn every_profile_has_character_details() {
             sample_lines.len()
         );
         assert!(
-            reference_quotes.len() <= 3,
+            reference_quotes.len() <= 10,
             "{id}: {} reference quotes",
             reference_quotes.len()
         );
@@ -177,7 +179,7 @@ async fn records_add_up() {
         .iter()
         .map(|p| p["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids.len(), 31);
+    assert_eq!(ids.len(), 33);
     for id in [
         "vito-spatafore",
         "ralph-cifaretto",
@@ -202,9 +204,19 @@ async fn records_add_up() {
         "meadow-soprano",
         "jennifer-melfi",
         "big-pussy-bonpensiero",
+        "tony-blundetto",
+        "patsy-parisi",
     ] {
         assert!(ids.contains(&id), "{id}");
     }
+    // Tony Soprano is listed (and sorted) under his full name; the id stays tony-soprano.
+    let tony = profiles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "tony-soprano")
+        .unwrap();
+    assert_eq!(tony["display_name"], "Anthony Soprano");
     let (status, vito) = call(&app, Method::GET, "/profiles/vito-spatafore", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(vito["profile"]["display_name"], "Vito Spatafore");

@@ -183,9 +183,9 @@ impl DigiornosMcp {
     }
 
     #[tool(
-        description = "Your character card: who you are, how you talk (voice, sample lines, reference quotes \
-                          for style only), how you play, how you feel about the characters in your game, your \
-                          record, and your account. Read it before playing and stay in character."
+        description = "Your character card: who you are, how you talk (voice, sample lines, and real quotes to \
+                          learn your personality and cadence from), how you play, how you feel about the characters \
+                          in your game, your record, and your account. Read it before playing and stay in character."
     )]
     async fn get_my_profile(
         &self,
