@@ -31,7 +31,7 @@ impl FakeParcels {
                 ZipCode: Some(11201),
                 Latitude: Some(40.5 + (i / SIDE) as f64 * 0.02),
                 Longitude: Some(-74.2 + (i % SIDE) as f64 * 0.02),
-                curmkttot: Some(1_000_000.0 + i as f64 * 1_000.0),
+                curmkttot: Some((1_000_000 + i * 1_000).into()),
                 curtaxclass: Some("1".into()),
                 // The real API sends more fields than `Parcel` types (and the lot's outline).
                 rest: serde_json::json!({ "AssessTot": i * 100, "points": [[1.0, 2.0], [3.0, 4.0]], "parts": [0] })

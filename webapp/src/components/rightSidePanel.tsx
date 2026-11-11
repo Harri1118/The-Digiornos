@@ -133,6 +133,10 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                                 <dd className="panel-detail-value">{property.burns}{risk > 0 && !property.foreclosed ? ` · ${Math.round(risk * 100)}% foreclosure risk` : ""}</dd>
                             </div>
                             <div className="panel-detail-row">
+                                <dt>Property type</dt>
+                                <dd>{orDash(property.details?.PropertyType ?? null, String)}</dd>
+                            </div>
+                            <div className="panel-detail-row">
                                 <dt>Borough</dt>
                                 <dd>{orDash((property.details?.Borough ?? null), (b) => BOROUGHS[b] ?? b)}</dd>
                             </div>

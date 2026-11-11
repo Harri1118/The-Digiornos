@@ -21,7 +21,7 @@ pub struct Parcel {
     pub ZipCode: Option<i64>,
     pub Latitude: Option<f64>,
     pub Longitude: Option<f64>,
-    pub curmkttot: Option<f64>, // market value: the real price
+    pub curmkttot: Option<serde_json::Number>, // market value: the real price (a Number, so it's sent back as it came: 537000, not 537000.0)
     pub curtaxclass: Option<String>,
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
@@ -33,7 +33,8 @@ pub const EVENT_PARCEL_MAX_BYTES: usize = 4096;
 impl Parcel {
     /// What the property is worth in this game: the real price scaled down, at least $1.
     pub fn worth(&self, price_scale: i32) -> i64 {
-        ((self.curmkttot.unwrap_or(0.0) / f64::from(price_scale)).round() as i64).max(1)
+        let price = self.curmkttot.as_ref().and_then(serde_json::Number::as_f64);
+        ((price.unwrap_or(0.0) / f64::from(price_scale)).round() as i64).max(1)
     }
 
     /// The parcel for a realtime event: the whole parcel, unless it's over `EVENT_PARCEL_MAX_BYTES`
@@ -162,6 +163,23 @@ impl ParcelApi for HttpParcelApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Fields the parcel API adds later (e.g. PropertyType) pass through untouched: they land in
+    /// `rest`, and the store, the endpoint and the events serialize the whole parcel.
+    #[test]
+    fn unknown_fields_pass_through() {
+        let sent = serde_json::json!({
+            "BBL": 4002150015_i64, "Address": "41-29 38 STREET", "Borough": "QN", "ZipCode": 11101,
+            "Latitude": 40.75, "Longitude": -73.92, "curmkttot": 1180000, "curtaxclass": "1",
+            "LandUse": "01", "BldgClass": "A1", "NumFloors": 2, "UnitsRes": 1, "YearBuilt": 1925,
+            "PropertyType": "One & two family homes", "PropertyTypeSource": "landuse",
+            "points": [[1.0, 2.0]], "parts": [0]
+        });
+        let parcel: Parcel = serde_json::from_value(sent.clone()).unwrap();
+        assert_eq!(parcel.rest["PropertyType"], "One & two family homes");
+        assert_eq!(serde_json::to_value(&parcel).unwrap(), sent);
+        assert_eq!(parcel.for_event(), sent);
+    }
 
     #[test]
     fn events_carry_the_whole_parcel_unless_its_outline_is_huge() {

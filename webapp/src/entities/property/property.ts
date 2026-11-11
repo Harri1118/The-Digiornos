@@ -34,6 +34,14 @@ export type PropertyDetails = {
   num_points: number;
   parts: number[] | null;              // where each ring starts in `points`
   points: [number, number][] | null;   // the outline, NY State Plane feet; each ring closes on its first point
+  // Coming in the parcel API (optional until that change is on main):
+  LandUse?: string;           // PLUTO land-use code
+  BldgClass?: string;         // building class
+  NumFloors?: number | null;
+  UnitsRes?: number | null;   // residential units
+  YearBuilt?: number | null;
+  PropertyType?: string;      // one of 11 labels, e.g. "One & two family homes", "Multi-family walk-up", "Vacant land"
+  PropertyTypeSource?: "landuse" | "bldgclass" | "taxclass" | "inferred"; // where PropertyType came from
 };
 
 export type Property = {

@@ -57,8 +57,8 @@ describe("toProperty", () => {
       details: sent, listed_at: "2026-11-11T10:05:00Z",
       burns: 2, vested: 5000, apy: 0.05, foreclosed: false, on_auction: false,
     });
-    // Nothing dropped, the outline included (and fields the type doesn't know, if the API adds some).
-    const extra = { ...sent, NewField: 7 } as Parcel;
+    // Nothing dropped, the outline included, and the fields the parcel API is adding (and any later one).
+    const extra = { ...sent, PropertyType: "Multi-family walk-up", PropertyTypeSource: "bldgclass", YearBuilt: 1931, NewField: 7 } as Parcel;
     expect(toProperty(serverProperty(), extra).details).toEqual(extra);
     expect(Object.keys(p.details!).sort()).toEqual(Object.keys(sent).sort());
   });
