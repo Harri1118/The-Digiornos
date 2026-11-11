@@ -9,6 +9,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import Menu from "./components/menu/menu";
+import AdminPage from "./admin/adminPage";
 import { GameProvider } from "./context/gameContext";
 import { gameIdIn, usePathname } from "./lib/navigation";
 import { OnlineGameProvider } from "./online/onlineGameContext";
@@ -19,9 +20,10 @@ const App = lazy(() => import("./App"));
 const loading = <div className="screen-loading">Loading the game…</div>;
 
 // "/" is the menu (also "/lobby/<id>", an online game's lobby); "/game" is a dev game on this screen;
-// "/game/<id>" is an online game on the server. Any other path shows the menu.
+// "/game/<id>" is an online game on the server; "/admin" is the admin page. Any other path shows the menu.
 function Screen() {
   const path = usePathname();
+  if (path === "/admin" || path === "/admin/") return <AdminPage />;
   if (path === "/game" || path === "/game/") {
     return (
       // Mounted fresh each time /game opens: a new local game from the menu's setup.

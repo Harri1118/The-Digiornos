@@ -41,8 +41,11 @@ export const useSession = () => useSyncExternalStore(subscribe, getSession);
 export async function logIn(username: string, password: string): Promise<Result<Session>> {
   const r = await api.login(username, password);
   if (!r.ok) return r;
-  set(r.data);
-  return { ok: true, data: r.data };
+  // Only GET /me says whether the account is an admin (the menu's Admin link).
+  const me = await api.me(r.data.token);
+  const session = { token: r.data.token, account: me.ok ? me.data : r.data.account };
+  set(session);
+  return { ok: true, data: session };
 }
 
 // Registers, then logs straight in (registering doesn't open a session by itself).

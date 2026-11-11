@@ -207,10 +207,17 @@ body {
 }
 
 .menu-cast-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 42px;
   height: 42px;
   margin-left: -10px;
   overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, var(--avatar-from), var(--avatar-to)); /* initials (no picture) */
   border: 2px solid var(--bg-page);
   border-radius: 50%;
 }
@@ -484,11 +491,24 @@ body {
 }
 
 .bot-option-photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 64px;
   height: 64px;
+  overflow: hidden;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, var(--avatar-from), var(--avatar-to)); /* initials (no picture) */
+  border-radius: 50%;
+}
+
+.bot-option-photo img {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
   object-position: top;
-  border-radius: 50%;
 }
 
 .bot-option:not(:has(input:checked)) .bot-option-photo {
@@ -791,6 +811,252 @@ a.menu-btn {
       transform: translateY(8px);
     }
   }
+}
+
+/* ==========================================================================
+   Admin page (/admin): MCP switch, characters list, character editor windows (floating, like the chat box)
+   ========================================================================== */
+
+.admin-layout {
+  display: grid;
+  gap: 24px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 6vh 24px 48px;
+}
+
+.admin-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.admin-title {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.admin-section {
+  display: grid;
+  gap: 12px;
+  max-width: none;
+}
+
+.admin-section > .menu-panel-header {
+  margin-bottom: 0;
+}
+
+.admin-denied {
+  max-width: 560px;
+}
+
+/* "Allow AI agents (MCP)": a checkbox drawn as a switch */
+.admin-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  font-weight: 600;
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.admin-switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.admin-switch-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 22px;
+  background: var(--border-strong);
+  border-radius: 11px;
+  transition: background 0.15s;
+}
+
+.admin-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background: var(--text-strong);
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+
+.admin-switch input:checked + .admin-switch-track {
+  background: var(--invest-bg);
+}
+
+.admin-switch input:checked + .admin-switch-track::after {
+  transform: translateX(18px);
+}
+
+.admin-switch input:focus-visible + .admin-switch-track {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.admin-switch input:disabled + .admin-switch-track {
+  opacity: 0.5;
+}
+
+.admin-profile-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+.admin-profile:hover {
+  background: var(--bg-surface);
+}
+
+.admin-profile.is-retired .admin-picture {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.admin-picture {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, var(--avatar-from), var(--avatar-to)); /* initials (no picture) */
+  border-radius: 50%;
+}
+
+.admin-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.admin-picture-lg {
+  width: 72px;
+  height: 72px;
+  font-size: 1.3rem;
+}
+
+.admin-profile-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-profile-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.admin-profile-id {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.admin-retired-badge {
+  margin-left: 8px;
+  padding: 1px 7px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--jailed-text);
+  background: var(--jailed-bg);
+  border: 1px solid var(--jailed-border);
+  border-radius: 999px;
+}
+
+.admin-profile-name .admin-retired-badge {
+  margin-left: 0;
+}
+
+/* The editor windows float over the page; only the windows take clicks. */
+.admin-window-dock {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* .invite.admin-window: the shared window styles (.invite) come later in this file */
+.invite.admin-window {
+  position: absolute;
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 96px);
+}
+
+.invite-body.admin-form {
+  gap: 16px;
+}
+
+.admin-picture-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.admin-textarea {
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.admin-relationship {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.admin-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+}
+
+.invite-btn.admin-btn-danger {
+  color: var(--transfer-text);
+  border-color: var(--transfer-border);
+}
+
+.invite-btn.admin-btn-danger:hover:not(:disabled) {
+  background: var(--transfer-bg-hover);
+}
+
+.invite-actions.admin-actions {
+  display: flex;
+  align-items: center;
+}
+
+.admin-spacer {
+  flex: 1;
 }
 
 /* ==========================================================================

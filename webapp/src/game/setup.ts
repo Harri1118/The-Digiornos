@@ -4,6 +4,7 @@ import { SAMPLE_NEWS } from "@/data/sampleNews";
 import { PROFILE_ICONS } from "@/data/profileIcons";
 import type { GameState } from "./rules";
 import { byName } from "@/lib/names";
+import { getRoster } from "@/data/roster";
 
 // What the menu configures, and the local game built from it. The game is stateless (nothing is
 // saved between games), so these live in localStorage: a reload of /game rebuilds the same setup.
@@ -24,7 +25,8 @@ export const STARTING_BALANCES = [50_000, 100_000, 250_000] as const;
 // Online game lengths: 10 minutes for now; longer games later.
 export const GAME_LENGTHS = [10, 15, 20, 30] as const;
 
-// The bot characters a game can include (ids match playerAvatars.ts), in roster order (dev ids).
+// The bundled bot characters (ids match playerAvatars.ts), in roster order (dev ids). A game can include
+// any bot of the live roster (`getRoster()`, data/roster.ts: the server's characters when it's reachable).
 export const BOTS: Player[] = loadOtherPlayers();
 // The same, alphabetically: how they're listed (menu face strip, Dev picker).
 export const BOTS_BY_NAME: Player[] = byName(BOTS);
@@ -38,7 +40,7 @@ export function nameError(name: string): string | null {
     if (!trimmed) return "Enter a name.";
     if (trimmed.length > MAX_NAME) return `Keep it to ${MAX_NAME} characters.`;
     // Chats, the scoreboard and commands show players by name: yours can't be a character's.
-    if (BOTS.some((b) => b.name.toLowerCase() === trimmed.toLowerCase())) return `${trimmed} is one of the bot characters: pick another name.`;
+    if ([...BOTS, ...getRoster()].some((b) => b.name.toLowerCase() === trimmed.toLowerCase())) return `${trimmed} is one of the bot characters: pick another name.`;
     return null;
 }
 
@@ -53,7 +55,7 @@ export function cleanSettings(raw: unknown): UserSettings {
 
 export function cleanSetup(raw: unknown): GameSetup {
     const r = (raw ?? {}) as Partial<GameSetup>;
-    const ids = Array.isArray(r.botIds) ? BOTS.map((b) => b.id).filter((id) => r.botIds!.includes(id)) : [];
+    const ids = Array.isArray(r.botIds) ? getRoster().map((b) => b.id).filter((id) => r.botIds!.includes(id)) : [];
     return {
         // A game needs at least one opponent.
         botIds: ids.length ? ids : DEFAULT_SETUP.botIds,
@@ -80,7 +82,9 @@ export function cleanClock(raw: unknown): GameClock | null {
 // who aren't playing is left out.
 export function newGameState(settings: UserSettings, setup: GameSetup): GameState {
     const me: Player = { ...defaultPlayer(), name: settings.name, icon: settings.iconId, balance: setup.startingBalance };
-    const bots = BOTS.filter((b) => setup.botIds.includes(b.id)).map((b) => ({ ...b, balance: setup.startingBalance }));
+    const bots = getRoster()
+        .filter((b) => setup.botIds.includes(b.id))
+        .map(({ avatar: _, ...b }) => ({ ...b, balance: setup.startingBalance }));
     const absent = BOTS.filter((b) => !setup.botIds.includes(b.id)).map((b) => b.name);
     return {
         meId: me.id,

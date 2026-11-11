@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Globe, Info, LogIn, LogOut, Play, Settings, UserRound, X } from "lucide-react";
-import { BOTS_BY_NAME, loadSettings, type UserSettings } from "@/game/setup";
-import { PLAYER_AVATARS } from "@/data/playerAvatars";
-import { gameIdIn, navigate, usePathname } from "@/lib/navigation";
+import { Globe, Info, LogIn, LogOut, Play, Settings, ShieldCheck, UserRound, X } from "lucide-react";
+import { loadSettings, type UserSettings } from "@/game/setup";
+import { useRoster } from "@/data/roster";
+import { byName } from "@/lib/names";
+import { gameIdIn, Link, navigate, usePathname } from "@/lib/navigation";
 import { checkSession, logOut, useSession } from "@/online/session";
 import { takeMenuNote } from "@/lib/menuNote";
-import { ProfileIconView } from "../playerAvatar";
+import { AvatarContent, ProfileIconView } from "../playerAvatar";
 import SettingsPanel from "./settingsPanel";
 import NewGamePanel from "./newGamePanel";
 import AccountPanel from "./accountPanel";
@@ -19,6 +20,7 @@ type Panel = "new-game" | "online" | "account" | "settings" | null;
 // next to the title, not floating windows.
 export default function Menu() {
   const session = useSession();
+  const roster = useRoster();
   const path = usePathname();
   const lobbyId = gameIdIn(path, "lobby");
   const [settings, setSettings] = useState<UserSettings>(loadSettings);
@@ -80,9 +82,9 @@ export default function Menu() {
 
           {/* Flavour: the bot characters you can play against */}
           <ul className="menu-cast" aria-label="Characters you can play against">
-            {BOTS_BY_NAME.map((b) => (
-              <li key={b.id} className="menu-cast-face" title={b.name}>
-                <img src={PLAYER_AVATARS[b.id]} alt={b.name} />
+            {byName(roster).map((b) => (
+              <li key={b.id} className="menu-cast-face" title={b.name} aria-label={b.name}>
+                <AvatarContent player={b} />
               </li>
             ))}
           </ul>
@@ -112,6 +114,12 @@ export default function Menu() {
             {panelButton("online", "Online games", <Globe size={18} aria-hidden="true" />)}
             {panelButton("account", "Account", <UserRound size={18} aria-hidden="true" />)}
             {panelButton("settings", "Settings", <Settings size={18} aria-hidden="true" />)}
+            {/* Only for admins (GET /me's is_admin): the MCP switch and the characters */}
+            {session?.account.is_admin && (
+              <Link to="/admin" className="menu-btn">
+                <ShieldCheck size={18} aria-hidden="true" /> Admin
+              </Link>
+            )}
           </div>
 
           {/* Who you are in dev games (Settings) */}

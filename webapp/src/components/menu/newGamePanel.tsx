@@ -1,7 +1,9 @@
 import { useState, type SubmitEvent } from "react";
 import { Bot, FlaskConical, Globe, LogIn, Play } from "lucide-react";
-import { PLAYER_AVATARS } from "@/data/playerAvatars";
-import { BOTS, BOTS_BY_NAME, GAME_LENGTHS, loadSetup, saveSetup, resetClock, STARTING_BALANCES, type GameSetup } from "@/game/setup";
+import { useRoster } from "@/data/roster";
+import { byName } from "@/lib/names";
+import { AvatarContent } from "../playerAvatar";
+import { GAME_LENGTHS, loadSetup, saveSetup, resetClock, STARTING_BALANCES, type GameSetup } from "@/game/setup";
 import { navigate } from "@/lib/navigation";
 import { api } from "@/online/api";
 import { useSession } from "@/online/session";
@@ -122,6 +124,7 @@ function NormalGameForm({ onLogIn }: { onLogIn: () => void }) {
 // Dev: the local game (who plays, starting cash), saved so a reload of /game keeps it.
 // Starts from the last setup used.
 function DevGameForm() {
+  const roster = useRoster();
   const [setup, setSetup] = useState<GameSetup>(loadSetup);
   const none = setup.botIds.length === 0;
 
@@ -129,7 +132,7 @@ function DevGameForm() {
     setSetup((s) => ({
       ...s,
       // Keep roster order whatever order they're ticked in.
-      botIds: s.botIds.includes(id) ? s.botIds.filter((b) => b !== id) : BOTS.map((b) => b.id).filter((b) => b === id || s.botIds.includes(b)),
+      botIds: s.botIds.includes(id) ? s.botIds.filter((b) => b !== id) : roster.map((b) => b.id).filter((b) => b === id || s.botIds.includes(b)),
     }));
 
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
@@ -150,7 +153,7 @@ function DevGameForm() {
           <Bot size={15} aria-hidden="true" /> Every opponent is a bot: an AI agent playing this character.
         </p>
         <div className="bot-picker">
-          {BOTS_BY_NAME.map((b) => (
+          {byName(roster).map((b) => (
             <label key={b.id} className="bot-option">
               <input
                 type="checkbox"
@@ -158,7 +161,9 @@ function DevGameForm() {
                 onChange={() => toggleBot(b.id)}
                 className="visually-hidden"
               />
-              <img className="bot-option-photo" src={PLAYER_AVATARS[b.id]} alt="" />
+              <span className="bot-option-photo">
+                <AvatarContent player={b} />
+              </span>
               <span className="bot-option-name">{b.name}</span>
               <span className="bot-option-badge" aria-hidden="true">
                 <Bot size={12} /> AI
@@ -167,7 +172,7 @@ function DevGameForm() {
           ))}
         </div>
         <span className={`menu-hint ${none ? "is-error" : ""}`} role="status">
-          {none ? "Pick at least one opponent." : `${setup.botIds.length} of ${BOTS.length} playing`}
+          {none ? "Pick at least one opponent." : `${setup.botIds.length} of ${roster.length} playing`}
         </span>
       </fieldset>
 

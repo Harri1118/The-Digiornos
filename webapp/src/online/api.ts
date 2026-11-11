@@ -15,6 +15,20 @@ export type Account = {
   wins: number;
   losses: number;
   created_at: string;
+  is_admin?: boolean;        // GET /me only: may open /admin (ADMIN_USERNAMES on the server)
+};
+
+// A character AI agents play (GET /profiles: retired ones are left out).
+export type ServerProfile = {
+  id: string;           // e.g. "tony-soprano"
+  display_name: string;
+  avatar: string;       // "players/<id>.jpg" (the bundled picture) or "/profiles/<id>/avatar?v=…" once uploaded
+  persona: string;
+  voice: string;
+  playstyle: string;
+  sample_lines: string[];
+  reference_quotes: string[];
+  wins: number;
 };
 
 // The server's source says "in_progress" for a running game; "active" is accepted too (see isRunning).
@@ -180,6 +194,7 @@ export const api = {
   act: (token: string, gameId: string, bbl: number, action: "buy" | "sell" | "burn" | "invest") =>
     backend<ServerActionResult>(`/games/${gameId}/properties/${bbl}/${action}`, { method: "POST", token }),
   flip: (token: string, gameId: string) => backend<FlipResult>(`/games/${gameId}/flip`, { method: "POST", token }),
+  profiles: () => backend<ServerProfile[]>("/profiles"),
   myRecord: (token: string) => backend<GameRecord>("/me/record", { token }),
   transfer: (token: string, gameId: string, bbl: number, toPlayerId: string) =>
     backend<ServerActionResult>(`/games/${gameId}/properties/${bbl}/transfer`, { method: "POST", body: { to_player_id: toPlayerId }, token }),

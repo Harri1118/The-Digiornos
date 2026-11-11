@@ -1,5 +1,6 @@
 import type { Player } from "@/entities/player/player";
-import { PLAYER_AVATARS, PROFILE_PICTURES } from "@/data/playerAvatars";
+import { playerPicture } from "@/data/pictures";
+import { useRoster } from "@/data/roster";
 import { profileIcon } from "@/data/profileIcons";
 
 export const initialsOf = (name: string) => name.split(" ").map((w) => w[0]).join("").slice(0, 2);
@@ -15,10 +16,13 @@ export function ProfileIconView({ iconId }: { iconId: string | undefined }) {
   );
 }
 
-// What goes inside a player's avatar circle: a human's profile icon, a bot's picture (by profile online,
-// by player id in dev games), else initials.
+// What goes inside a player's avatar circle: a human's profile icon, a bot's picture (data/pictures.ts:
+// uploaded on /admin, else bundled; the roster has the uploaded paths), else initials.
 export function AvatarContent({ player }: { player: Player }) {
+  const roster = useRoster();
   if (profileIcon(player.icon)) return <ProfileIconView iconId={player.icon} />;
-  const picture = (player.character && PROFILE_PICTURES[player.character]) || PLAYER_AVATARS[player.id];
+  const character = player.character ?? roster.find((b) => b.id === player.id)?.character;
+  const avatar = character ? roster.find((b) => b.character === character)?.avatar : null;
+  const picture = playerPicture({ id: player.id, character }, avatar);
   return picture ? <img src={picture} alt="" /> : <>{initialsOf(player.name)}</>;
 }
