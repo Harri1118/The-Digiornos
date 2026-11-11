@@ -21,6 +21,7 @@ use sqlx::PgPool;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 use uuid::Uuid;
 
 use super::AppState;
@@ -82,7 +83,16 @@ pub async fn live(
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(|t| t.trim().to_owned());
     let token = query.token.or(bearer);
-    upgrade.on_upgrade(move |socket| serve(socket, state.pool, game_id, token, query.after))
+    // The socket outlives the request; its lines carry the request's span (request id) and this one.
+    let span = tracing::info_span!(
+        "ws",
+        %game_id,
+        player_id = tracing::field::Empty,
+        account_id = tracing::field::Empty
+    );
+    upgrade.on_upgrade(move |socket| {
+        serve(socket, state.pool, game_id, token, query.after).instrument(span)
+    })
 }
 
 /// Who's connecting, or the close frame that says why not.
@@ -93,20 +103,24 @@ async fn check(
 ) -> Result<(Uuid, Uuid), (u16, &'static str)> {
     const NOT_LOGGED_IN: (u16, &str) = (4401, "Not logged in.");
     let token = token.ok_or(NOT_LOGGED_IN)?;
+    let internal = |err: ApiError| {
+        err.log();
+        (1011, "Internal error.")
+    };
     let account = match auth::account_for_token(pool, &token).await {
         Ok(Some(account)) => account,
         Ok(None) => return Err(NOT_LOGGED_IN),
-        Err(_) => return Err((1011, "Internal error.")),
+        Err(err) => return Err(internal(err)),
     };
     match find_game(pool, game_id).await {
         Ok(_) => {}
         Err(err) if err.status.as_u16() == 404 => return Err((4404, "No such game.")),
-        Err(_) => return Err((1011, "Internal error.")),
+        Err(err) => return Err(internal(err)),
     }
     match member_id(pool, game_id, &account).await {
         Ok(player_id) => Ok((player_id, account.id)),
         Err(err) if err.status.as_u16() == 403 => Err((4403, "You're not in this game.")),
-        Err(_) => Err((1011, "Internal error.")),
+        Err(err) => Err(internal(err)),
     }
 }
 
@@ -128,8 +142,16 @@ async fn serve(
 ) {
     let (player_id, account_id) = match check(&pool, game_id, token).await {
         Ok(who) => who,
-        Err((code, reason)) => return close(&mut socket, code, reason).await,
+        Err((code, reason)) => {
+            tracing::info!(close_code = code, reason, "websocket refused");
+            return close(&mut socket, code, reason).await;
+        }
     };
+    let span = tracing::Span::current();
+    span.record("player_id", tracing::field::display(player_id));
+    span.record("account_id", tracing::field::display(account_id));
+    tracing::info!(replay_after = after, "websocket connected");
+    let opened = Instant::now();
     // Subscribe before replaying, so nothing committed in between is missed (`sent` drops repeats).
     let mut announced = events::hub().subscribe();
     presence::socket_opened(&pool, game_id, player_id, account_id).await;
@@ -143,12 +165,19 @@ async fn serve(
     )
     .await;
     presence::socket_closed(game_id, player_id);
+    tracing::info!(
+        close_code = (code != 0).then_some(code), // none sent: the client left or went quiet
+        reason,
+        duration_ms = crate::logging::ms(opened.elapsed()),
+        "websocket closed"
+    );
     if code != 0 {
         close(&mut socket, code, reason).await;
     }
 }
 
-/// Replay, `ready`, then live until the socket ends. Returns the close frame to send (0 = none).
+/// Replay, `ready`, then live until the socket ends. Returns the close frame to send (0 = none;
+/// the reason is then only for the log).
 async fn stream(
     socket: &mut WebSocket,
     pool: &PgPool,
@@ -186,7 +215,7 @@ async fn stream(
         created_at: Utc::now(),
     };
     if socket.send(ready.message()).await.is_err() {
-        return (0, "");
+        return (0, "send failed");
     }
 
     // 3. Live, with a ping every PING_EVERY (also when we check the game still exists).
@@ -197,7 +226,11 @@ async fn stream(
             _ = SHUTDOWN.cancelled() => return (1001, "Server restarting."),
             message = socket.recv() => match message {
                 Some(Ok(Message::Pong(_))) => last_pong = Instant::now(),
-                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return (0, ""),
+                Some(Ok(Message::Close(frame))) => {
+                    tracing::debug!(client_close_code = frame.map(|f| f.code), "client closed the websocket");
+                    return (0, "client closed");
+                }
+                Some(Err(_)) | None => return (0, "connection lost"),
                 Some(Ok(_)) => {} // the client has nothing to say (contract: messages are ignored)
             },
             event = announced.recv() => match event {
@@ -205,7 +238,7 @@ async fn stream(
                     if event.id > floor && event.visible_to(game_id, player_id) && sent.insert(event.id) {
                         last_id = last_id.max(event.id);
                         if socket.send(frame(&event)).await.is_err() {
-                            return (0, "");
+                            return (0, "send failed");
                         }
                     }
                 }
@@ -219,13 +252,13 @@ async fn stream(
             },
             _ = ping.tick() => {
                 if last_pong.elapsed() > PONG_TIMEOUT {
-                    return (0, ""); // gone quiet: drop it
+                    return (0, "pong timeout"); // gone quiet: drop it
                 }
                 if matches!(find_game(pool, game_id).await, Err(err) if err.status.as_u16() == 404) {
                     return (4404, "No such game."); // torn down
                 }
                 if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
-                    return (0, "");
+                    return (0, "send failed");
                 }
             }
         }
@@ -253,22 +286,33 @@ async fn replay(
     last_id: &mut i64,
 ) -> ApiResult<()> {
     let mut cursor = floor;
-    loop {
-        let page = events::visible_after(pool, game_id, player_id, cursor, REPLAY_PAGE).await?;
+    let mut replayed = 0;
+    let result = 'pages: loop {
+        let page = match events::visible_after(pool, game_id, player_id, cursor, REPLAY_PAGE).await
+        {
+            Ok(page) => page,
+            Err(err) => {
+                err.log();
+                break Err(err);
+            }
+        };
         let Some(last) = page.last() else {
-            return Ok(());
+            break Ok(());
         };
         cursor = last.id;
         for event in &page {
             if sent.insert(event.id) {
                 *last_id = (*last_id).max(event.id);
+                replayed += 1;
                 if socket.send(frame(event)).await.is_err() {
-                    return Ok(()); // the socket is gone; the main loop notices
+                    break 'pages Ok(()); // the socket is gone; the main loop notices
                 }
             }
         }
         if (page.len() as i64) < REPLAY_PAGE {
-            return Ok(());
+            break Ok(());
         }
-    }
+    };
+    tracing::debug!(after = floor, replayed, "websocket replay");
+    result
 }

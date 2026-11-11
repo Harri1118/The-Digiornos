@@ -5,12 +5,16 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::json;
+use std::fmt;
 
 /// Every error leaves the API as `{ "error": "..." }` with a matching status code.
 #[derive(Debug)]
 pub struct ApiError {
     pub status: StatusCode,
     pub message: String,
+    /// For the logs only, never sent: what they show instead of `message` (the underlying error
+    /// chain of a 5xx, or a summary where `message` could echo the request back, e.g. a bad body).
+    log_as: Option<String>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -20,7 +24,13 @@ impl ApiError {
         Self {
             status,
             message: message.into(),
+            log_as: None,
         }
+    }
+    /// The same error, logged as `log_as` (see the field) instead of its message.
+    pub fn log_as(mut self, log_as: impl Into<String>) -> Self {
+        self.log_as = Some(log_as.into());
+        self
     }
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, message)
@@ -36,24 +46,72 @@ impl ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
+/// What the logs show: the `log_as` detail if there is one, else the message.
+impl fmt::Display for ApiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.log_as.as_deref().unwrap_or(&self.message))
+    }
+}
+
+impl ApiError {
+    /// Logs it (in the current span, so with the request id): a 5xx at error with the underlying
+    /// error, anything else at debug (refusals are the API working, not failing).
+    pub fn log(&self) {
+        let status = self.status.as_u16();
+        if self.status.is_server_error() {
+            tracing::error!(status, error = %self, "request failed");
+        } else {
+            tracing::debug!(status, error = %self, "request refused");
+        }
+    }
+
+    /// The JSON response, without logging (for refusals that log themselves).
+    pub fn response(&self) -> Response {
         (self.status, Json(json!({ "error": self.message }))).into_response()
     }
 }
 
-// Database failures are our fault: log the detail, tell the client only that it failed.
-impl From<sqlx::Error> for ApiError {
-    fn from(err: sqlx::Error) -> Self {
-        eprintln!("database error: {err}");
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        self.log();
+        self.response()
     }
 }
 
-// A malformed or incomplete JSON body is bad input (axum would answer 422 in plain text).
+/// `err` and every `source()` under it, joined with ": " (a source its parent already quotes,
+/// like sqlx's "error returned from database: {0}", isn't repeated).
+pub fn chain(err: &dyn std::error::Error) -> String {
+    let mut text = err.to_string();
+    let mut source = err.source();
+    while let Some(err) = source {
+        let next = err.to_string();
+        if !text.ends_with(&next) {
+            text = format!("{text}: {next}");
+        }
+        source = err.source();
+    }
+    text
+}
+
+// Database failures are our fault: the logs get the whole error, the client only that it failed.
+impl From<sqlx::Error> for ApiError {
+    fn from(err: sqlx::Error) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+            .log_as(format!("database error: {}", chain(&err)))
+    }
+}
+
+// A malformed or incomplete JSON body is bad input (axum would answer 422 in plain text). Its
+// message can quote the body (a password of the wrong type), so the logs only get the kind.
 impl From<JsonRejection> for ApiError {
     fn from(rejection: JsonRejection) -> Self {
-        Self::bad_request(rejection.body_text())
+        let kind = match &rejection {
+            JsonRejection::JsonDataError(_) => "a JSON body that doesn't fit",
+            JsonRejection::JsonSyntaxError(_) => "a JSON body that doesn't parse",
+            JsonRejection::MissingJsonContentType(_) => "no JSON content type",
+            _ => "an unreadable body",
+        };
+        Self::bad_request(rejection.body_text()).log_as(kind)
     }
 }
 

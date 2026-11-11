@@ -9,6 +9,7 @@ mod db;
 mod game_over;
 mod games;
 mod live;
+mod logging;
 mod mcp;
 mod out_players;
 mod penalties;

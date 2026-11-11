@@ -20,11 +20,14 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use axum::http::{header, request::Parts};
 use chrono::Utc;
+use rmcp::RoleServer;
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolResult, ContentBlock, ErrorData, Implementation, PromptMessage, Role,
-    ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode, ErrorData,
+    Implementation, PromptMessage, Role, ServerCapabilities, ServerConfig,
 };
+use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ServerHandler, prompt, prompt_handler, prompt_router, tool_handler};
@@ -32,6 +35,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 
 use crate::api::AppState;
 use crate::auth;
@@ -81,6 +85,7 @@ pub struct PlayAsArgs {
 
 /// A service result as a tool result: the JSON on success, the server's message as a tool error
 /// (e.g. the cooldown's "you can buy or sell again in 163 seconds"), never a protocol error.
+/// An error is logged like an HTTP one (a 5xx with its cause) and goes on the call's log line.
 fn reply<T: Serialize>(result: ApiResult<T>) -> Result<CallToolResult, ErrorData> {
     Ok(match result {
         Ok(value) => {
@@ -88,7 +93,11 @@ fn reply<T: Serialize>(result: ApiResult<T>) -> Result<CallToolResult, ErrorData
                 serde_json::to_string(&value).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}"));
             CallToolResult::success(vec![ContentBlock::text(text)])
         }
-        Err(err) => CallToolResult::error(vec![ContentBlock::text(err.message)]),
+        Err(err) => {
+            err.log();
+            tracing::Span::current().record("error", err.message.as_str());
+            CallToolResult::error(vec![ContentBlock::text(err.message)])
+        }
     })
 }
 
@@ -146,6 +155,7 @@ impl DigiornosMcp {
         let account = auth::account_for_token(self.pool(), &token)
             .await?
             .ok_or_else(|| ApiError::unauthorized("That session has ended: call login again."))?;
+        crate::logging::record_account(&account); // on the tool call's log line
         // Any MCP call counts as being at the table (presence.rs).
         crate::game::presence::agent_called(self.pool(), account.id).await;
         Ok(account)
@@ -205,6 +215,48 @@ impl DigiornosMcp {
 #[tool_handler]
 #[prompt_handler]
 impl ServerHandler for DigiornosMcp {
+    /// What `#[tool_handler]` would generate, in an `mcp_tool` span, plus one log line per call:
+    /// the tool, the account and character (recorded by `account` / login), how long it took, and
+    /// whether it worked (the error message if not). Never the arguments: they hold passwords and
+    /// session tokens.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let span = tracing::info_span!(
+            "mcp_tool",
+            tool = %request.name,
+            account_id = tracing::field::Empty,
+            profile = tracing::field::Empty,
+            error = tracing::field::Empty, // a tool error's message (reply)
+        );
+        let started = std::time::Instant::now();
+        let call = ToolCallContext::new(self, request, context);
+        let result = Self::tool_router()
+            .call(call)
+            .instrument(span.clone())
+            .await;
+        let duration_ms = crate::logging::ms(started.elapsed());
+        span.in_scope(|| match &result {
+            Ok(CallToolResponse::Complete(r)) if r.is_error == Some(true) => {
+                tracing::info!(ok = false, duration_ms, "tool call");
+            }
+            Ok(_) => tracing::info!(ok = true, duration_ms, "tool call"),
+            // A protocol error: unknown tool, or arguments that don't parse (whose message can
+            // quote them, so it isn't logged).
+            Err(err) => {
+                let error = if err.code == ErrorCode::INVALID_PARAMS {
+                    "invalid arguments"
+                } else {
+                    &err.message
+                };
+                tracing::info!(ok = false, duration_ms, error, "tool call");
+            }
+        });
+        result
+    }
+
     fn get_info(&self) -> ServerConfig {
         let guide = character::game_guide();
         let instructions = format!(

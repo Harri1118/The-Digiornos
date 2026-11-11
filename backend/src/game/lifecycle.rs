@@ -65,7 +65,7 @@ pub async fn create_game(pool: &PgPool, host: &Account, new: NewGame) -> ApiResu
          seconds_per_game_hour) VALUES ($1, $2, $3, $4, $5, $6) RETURNING ",
         game_columns!()
     );
-    Ok(sqlx::query_as(sql)
+    let game: Game = sqlx::query_as(sql)
         .bind(host.id)
         .bind(property_count)
         .bind(starting_balance)
@@ -73,7 +73,15 @@ pub async fn create_game(pool: &PgPool, host: &Account, new: NewGame) -> ApiResu
         .bind(duration_minutes)
         .bind(seconds_per_game_hour)
         .fetch_one(pool)
-        .await?)
+        .await?;
+    tracing::info!(
+        game_id = %game.id,
+        host_account_id = %host.id,
+        duration_minutes,
+        dev = new.dev,
+        "game created"
+    );
+    Ok(game)
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -205,6 +213,14 @@ pub async fn join_game(
         .await?
         .expect("just inserted");
     tx.commit().await?;
+    tracing::info!(
+        %game_id,
+        %player_id,
+        account_id = %account.id,
+        character = account.profile_id.as_deref(),
+        bbl = parcel.BBL,
+        "player joined"
+    );
     Ok(Joined {
         player,
         property,
@@ -280,11 +296,9 @@ pub async fn start_game(
     .await?;
     tx.commit().await?;
 
+    tracing::info!(%game_id, players, "game started");
     if let Err(err) = market::refresh_game(pool, parcels, game_id).await {
-        eprintln!(
-            "first market refresh for game {game_id} failed (the loop will retry): {}",
-            err.message
-        );
+        tracing::error!(%game_id, error = %err, "first market refresh failed (the loop will retry)");
     }
     find_game(pool, game_id).await
 }

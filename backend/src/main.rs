@@ -9,6 +9,7 @@ mod db;
 mod entities;
 mod error;
 mod game;
+mod logging;
 mod mcp;
 mod parcel_api;
 mod social;
@@ -19,26 +20,38 @@ mod tests;
 async fn main() {
     // .env is for local dev; deployed environments (Railway) set real env vars instead.
     dotenvy::dotenv().ok();
+    logging::init(); // RUST_LOG, LOG_FORMAT (logging.rs); panics are logged from here on
     let database_url =
         env::var("DATABASE_URL").expect("DATABASE_URL must be set (see .env.example)");
     let pool = db::connect(&database_url)
         .await
         .expect("failed to connect to or migrate the database");
     let parcel_url = env::var("PARCEL_URL").unwrap_or_else(|_| "http://localhost:4000".into());
+    let grace = game_over_grace();
     let parcels: Arc<dyn parcel_api::ParcelApi> =
         Arc::new(parcel_api::HttpParcelApi::new(&parcel_url));
     tokio::spawn(game::market::run(pool.clone(), parcels.clone()));
-    tokio::spawn(game::game_over::run(pool.clone(), game_over_grace()));
+    tokio::spawn(game::game_over::run(pool.clone(), grace));
     // Realtime: committed events pushed by Postgres (LISTEN/NOTIFY) to the WebSocket and MCP.
     game::events::start_listener(&database_url);
     tokio::spawn(game::presence::run(pool.clone()));
-    let app = api::router(api::AppState { pool, parcels })
-        .layer(api::cors(env::var("CORS_ORIGINS").ok().as_deref()));
-
+    let cors_origins = env::var("CORS_ORIGINS").ok();
     let port: u16 = env::var("PORT")
         .map(|p| p.parse().expect("PORT must be a port number"))
         .unwrap_or(8080);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let tls = env::var("TLS_CERT_PATH").is_ok() && env::var("TLS_KEY_PATH").is_ok();
+    log_startup(
+        &pool,
+        port,
+        tls,
+        cors_origins.as_deref(),
+        &parcel_url,
+        grace,
+    )
+    .await;
+    let app =
+        api::router(api::AppState { pool, parcels }).layer(api::cors(cors_origins.as_deref()));
 
     // HTTPS when given a certificate; plain HTTP otherwise (e.g. behind Railway, which terminates TLS).
     match (env::var("TLS_CERT_PATH"), env::var("TLS_KEY_PATH")) {
@@ -46,7 +59,7 @@ async fn main() {
             let tls = RustlsConfig::from_pem_file(cert, key)
                 .await
                 .expect("failed to load the TLS certificate/key");
-            println!("Server running on https://{addr}");
+            tracing::info!(%addr, "listening (https)");
             let handle = axum_server::Handle::new();
             let on_signal = handle.clone();
             tokio::spawn(async move {
@@ -60,7 +73,7 @@ async fn main() {
                 .unwrap();
         }
         _ => {
-            println!("Server running on http://{addr}");
+            tracing::info!(%addr, "listening (http)");
             let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
             axum::serve(listener, app)
                 .with_graceful_shutdown(shutdown_signal())
@@ -68,7 +81,73 @@ async fn main() {
                 .unwrap();
         }
     }
-    println!("Server stopped");
+    tracing::info!("server stopped");
+}
+
+/// One line with how this copy is set up (never a secret's value: ADMIN_USERNAMES is a count,
+/// the parcel API just its host).
+async fn log_startup(
+    pool: &sqlx::PgPool,
+    port: u16,
+    tls: bool,
+    cors_origins: Option<&str>,
+    parcel_url: &str,
+    grace: chrono::Duration,
+) {
+    let (migrations, latest_migration): (i64, Option<i64>) =
+        sqlx::query_as("SELECT count(*), max(version) FROM _sqlx_migrations WHERE success")
+            .fetch_one(pool)
+            .await
+            .unwrap_or((0, None));
+    let mcp_enabled = match api::settings::mcp_enabled(pool).await {
+        Ok(on) => {
+            if on {
+                "on"
+            } else {
+                "off"
+            }
+        }
+        Err(_) => "unknown",
+    };
+    let cors = match cors_origins.map(str::trim) {
+        None | Some("") | Some("*") => "any origin".to_owned(),
+        Some(list) => format!(
+            "{} origin(s)",
+            list.split(',').filter(|o| !o.trim().is_empty()).count()
+        ),
+    };
+    let admins = env::var("ADMIN_USERNAMES")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|name| !name.trim().is_empty())
+        .count();
+    let parcel_api = reqwest::Url::parse(parcel_url)
+        .ok()
+        .and_then(|u| {
+            Some(format!(
+                "{}{}",
+                u.host_str()?,
+                u.port().map(|p| format!(":{p}")).unwrap_or_default()
+            ))
+        })
+        .unwrap_or_else(|| "(unparseable PARCEL_URL)".into());
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        commit = env::var("RAILWAY_GIT_COMMIT_SHA")
+            .ok()
+            .map(|sha| sha.chars().take(7).collect::<String>()),
+        port,
+        tls,
+        mcp = mcp_enabled,
+        cors,
+        admins,
+        parcel_api,
+        migrations,
+        latest_migration,
+        db_pool_max = pool.options().get_max_connections(),
+        game_over_grace_seconds = grace.num_seconds(),
+        "starting"
+    );
 }
 
 /// How long an ended game stays (so clients can show the standings) before it's deleted:
@@ -83,8 +162,10 @@ fn game_over_grace() -> chrono::Duration {
             .ok()
             .filter(|s: &i64| *s >= 0)
             .unwrap_or_else(|| {
-                eprintln!(
-                    "GAME_OVER_GRACE_SECONDS={v:?} isn't a number of seconds; using {DEFAULT}"
+                tracing::warn!(
+                    value = %v,
+                    default = DEFAULT,
+                    "GAME_OVER_GRACE_SECONDS isn't a number of seconds; using the default"
                 );
                 DEFAULT
             }),
@@ -113,7 +194,7 @@ async fn shutdown_signal() {
         _ = ctrl_c => {}
         _ = terminate => {}
     }
-    println!("Shutting down: finishing in-flight requests");
+    tracing::info!("shutting down: finishing in-flight requests");
     mcp::shutdown(); // close agents' open MCP streams so they don't hold the shutdown up
     api::live::shutdown(); // and the game WebSockets (1001: clients reconnect to the new copy)
 }

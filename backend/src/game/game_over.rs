@@ -129,6 +129,7 @@ pub async fn flip(
     let player = load_player(&mut tx, me_id, false).await?;
     let game = lock_game(&mut tx, game_id).await?;
     tx.commit().await?;
+    tracing::info!(%game_id, player_id = %me_id, reason = "flipped", "player out");
     Ok(FlipResult {
         message: "You flipped: you're out of the game.".into(),
         player,
@@ -184,6 +185,9 @@ pub async fn check_game(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> Api
     }
     let ended = end_if_over(&mut tx, &game, now).await?;
     tx.commit().await?;
+    for (player_id, _) in &broke {
+        tracing::info!(%game_id, %player_id, reason = "debt", "player out");
+    }
     Ok(ended)
 }
 
@@ -260,6 +264,14 @@ async fn end_game(
             .await?;
     }
 
+    tracing::info!(
+        game_id = %game.id,
+        reason = ended_by,
+        players = standings.len(),
+        winner_player_id = standings.first().map(|w| tracing::field::display(w.player_id)),
+        game_hours,
+        "game ended"
+    );
     let Some(winner) = standings.first() else {
         return Ok(());
     };
@@ -324,6 +336,15 @@ pub async fn teardown_if_due(
     if ended_at.is_none_or(|ended_at| ended_at + grace > now) {
         return Ok(false);
     }
+    // What the cascade takes with it, for the log line.
+    let (players, properties, events): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_player WHERE game_id = $1), \
+                (SELECT count(*) FROM game_property WHERE game_id = $1), \
+                (SELECT count(*) FROM game_event WHERE game_id = $1)",
+    )
+    .bind(game_id)
+    .fetch_one(&mut *tx)
+    .await?;
     let agents: Vec<Uuid> = sqlx::query_scalar(
         "SELECT a.id FROM game_player gp JOIN account a ON a.id = gp.account_id WHERE gp.game_id = $1 AND a.kind = 'agent'",
     )
@@ -335,15 +356,24 @@ pub async fn teardown_if_due(
         .execute(&mut *tx)
         .await?;
     // Only agents with nothing else left: one still in another game would block the delete (FK).
-    sqlx::query(
+    let agent_accounts = sqlx::query(
         "DELETE FROM account WHERE id = ANY($1) AND kind = 'agent' \
          AND NOT EXISTS (SELECT 1 FROM game_player WHERE account_id = account.id) \
          AND NOT EXISTS (SELECT 1 FROM game WHERE host_account_id = account.id)",
     )
     .bind(&agents)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
     tx.commit().await?;
+    tracing::info!(
+        %game_id,
+        players,
+        properties,
+        events,
+        agent_accounts,
+        "game torn down"
+    );
     Ok(true)
 }
 
@@ -353,8 +383,8 @@ pub async fn run(pool: PgPool, grace: Duration) {
     let mut every = tokio::time::interval(TICK);
     loop {
         every.tick().await;
-        if let Err(err) = tick(&pool, Utc::now(), grace).await {
-            eprintln!("game-over loop: {}", err.message);
+        if let Err(err) = crate::logging::tick("game_over", tick(&pool, Utc::now(), grace)).await {
+            tracing::error!(error = %err, "game-over loop tick failed");
         }
     }
 }
@@ -362,10 +392,10 @@ pub async fn run(pool: PgPool, grace: Duration) {
 async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<()> {
     // Auctions whose time is up, then the hourly tax and upkeep, then the game itself (economy.md).
     if let Err(err) = crate::game::auctions::tick(pool, now).await {
-        eprintln!("auction tick: {}", err.message);
+        tracing::error!(error = %err, "auction tick failed");
     }
     if let Err(err) = crate::game::penalties::tick(pool, now).await {
-        eprintln!("penalty tick: {}", err.message);
+        tracing::error!(error = %err, "penalty tick failed");
     }
     crate::game::events::prune(pool, now).await?;
     // Running games whose time is up, or with someone in debt past the limit (it depends on the game's length).
@@ -392,9 +422,8 @@ async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<(
     });
     for Running { id: game_id, .. } in due {
         match check_game(pool, game_id, now).await {
-            Ok(true) => println!("game over: game {game_id}"),
-            Ok(false) => {}
-            Err(err) => eprintln!("ending game {game_id} failed: {}", err.message),
+            Ok(_) => {} // "game ended" is logged by end_game
+            Err(err) => tracing::error!(%game_id, error = %err, "ending a game failed"),
         }
     }
     let ended: Vec<Uuid> =
@@ -404,9 +433,8 @@ async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<(
             .await?;
     for game_id in ended {
         match teardown_if_due(pool, game_id, now, grace).await {
-            Ok(true) => println!("torn down: game {game_id}"),
-            Ok(false) => {}
-            Err(err) => eprintln!("tearing down game {game_id} failed: {}", err.message),
+            Ok(_) => {} // "game torn down" is logged by teardown_if_due
+            Err(err) => tracing::error!(%game_id, error = %err, "tearing down a game failed"),
         }
     }
     Ok(())

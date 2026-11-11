@@ -36,7 +36,8 @@ Full layout and the reasoning: `tasks/backend-layout.md`.
 
 ```
 main.rs db.rs error.rs auth.rs   boot; pool + migrations; ApiError; accounts + sessions + admins (shared by REST and MCP)
-api/        REST handlers only: mod.rs (AppState, router, CORS), accounts.rs, games.rs, profiles.rs, auctions.rs, admin.rs (/admin/*)
+logging.rs  tracing setup: RUST_LOG filter, LOG_FORMAT (JSON lines / text), panic hook, `tick`, `Throttle`
+api/        REST handlers only: mod.rs (AppState, router, CORS), trace.rs (request id + request log line), accounts.rs, games.rs, profiles.rs, auctions.rs, admin.rs (/admin/*)
 admin/      admin logic: mod.rs (profiles: list / create / edit / retire / relationships + validation), avatar.rs (picture storage)
 mcp/        MCP front door: mod.rs (server), tools.rs (one tool per REST route), character.rs (character card)
 game/       service layer shared by REST and MCP: mod.rs (shared helpers), lifecycle.rs, actions.rs,
@@ -52,6 +53,21 @@ tests/      #[cfg(test)] DB/HTTP tests: mod.rs (shared helpers), auth, api, db, 
 - Live updates (phase 3): the LISTEN task and broadcast go in `game/events.rs`; the `/games/{id}/live` WebSocket handler goes in `api/live.rs`.
 - Social (2b): a top-level `social/` module (`dms.rs`, `sitdowns.rs`, `crews.rs`, `news.rs`), a service layer next to `game/`.
 - Tests: pure unit tests stay inline (`#[cfg(test)] mod tests`); DB/HTTP tests go in `tests/<topic>.rs`, and shared helpers in `tests/mod.rs`.
+
+## Logging
+
+`tracing` (src/logging.rs), to stdout. **`RUST_LOG`** filters (default `info,backend=debug,rmcp=warn` locally, `info,rmcp=warn` on Railway); **`LOG_FORMAT`** = `json` | `text` (default: `json` when `RAILWAY_ENVIRONMENT` is set, else `text`). JSON lines are flat: `timestamp`, `level` (lowercase), `message`, `target`, `span`, then every enclosing span's fields, then the event's. No `println!` / `eprintln!` in `src/` (tests' timing prints aside): use `tracing::{error,warn,info,debug}!` with fields.
+
+| Level | What |
+|---|---|
+| error | a request answered 5xx (one `request failed` line with the whole cause chain, e.g. the sqlx error, then the request line); a background loop step that failed (with `game_id` etc.; the loop goes on); the events listener failing; panics (`panic.message`, `panic.location`) |
+| warn | the events listener dropping (it reconnects); a parcel lookup falling back to the BBL; bad env values (`CORS_ORIGINS` entries, `GAME_OVER_GRACE_SECONDS`, `LOG_FORMAT`, `RUST_LOG`) |
+| info | one `request` line per HTTP request (`method`, `route` = the template e.g. `/games/{id}/properties/{bbl}/{action}`, `status`, `latency_ms`, `request_id`, `account_id` / `profile` when logged in; 4xx stay at info); startup summary (`starting`: version, commit, port, tls, MCP switch, CORS, admin count, parcel API host, migrations + latest, pool size) and shutdown; accounts registered / logged in / out; games created / joined / started / ended (`reason`, `players`, winner) / torn down (rows); trades (`action`, `bbl`, signed `amount`); auctions started / closed (`outcome`); penalties charged (`hour`, `total`); players out (`reason`); market refreshes (`added` / `removed`); WebSockets connected / refused / closed (`close_code`, `reason`, `duration_ms`); one `tool call` line per MCP tool (`tool`, `account_id`, `profile`, `duration_ms`, `ok`, `error`); the MCP switch set; MCP refusing requests while off (503, at most once a minute with a `suppressed` count); listener connected / reconnected (`caught_up`) |
+| debug | the health check `/` and the MCP-off 503s' request lines (`trace::Quiet`); a 4xx's message (`request refused`); one `tick done` per background loop tick (`job`, `duration_ms`); presence changes; WebSocket replays (`replayed`) and client close codes |
+
+**Redaction (hard rules).** Never log passwords, session tokens (Authorization header, the WebSocket's `?token=`, the MCP `session_token` argument, MCP session ids), DATABASE_URL or any secret env value, or message contents (DMs, sitdown chat, pitches): log ids, counts and lengths. How it holds: the request span takes the route *template*, never the URI or headers; nothing logs bodies or tool arguments; a bad JSON body's error (which can quote the body) is logged only as its kind (`ApiError::log_as`); an MCP invalid-arguments error isn't logged; rmcp is held at warn. `tests/logging.rs` sends a password and tokens every way they can come in and fails if any reaches the captured log. A new log line takes ids as fields; never `{:?}` a request, headers, a body or an args struct (they hold passwords and tokens), and never a message's text.
+
+**Finding a request on Railway.** Every response carries `x-request-id` (the client's, if it sent one; else a new UUID), and every line logged while handling it has `request_id`: in the service's Logs, filter `@request_id:<id>`. Also `@level:error`, `@route:/games/{id}/join`, `@status:500`, `@game_id:<uuid>`, `@account_id:<uuid>`, `@tool:buy`. A WebSocket's lines keep its upgrade request's `request_id`; MCP tool lines are on their own (rmcp runs tools on the session's task): find them by `@account_id` / `@tool`.
 
 ## Status
 - [x] Phase 1: sqlx migrations for every ERD table (incl. the RTS/market/cooldown/avatar columns; no GAME_EVENT trigger yet), 8-profile seed, register/login/logout/me with Bearer sessions, optional HTTPS (rustls). 8 `cargo test` integration tests on `digiornos_test`; curl-verified over HTTP and HTTPS (self-signed).

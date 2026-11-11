@@ -10,9 +10,12 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
+use std::time::Duration;
 
+use crate::api::trace::Quiet;
 use crate::auth::{self, CurrentAccount};
 use crate::error::{ApiError, ApiResult};
+use crate::logging::Throttle;
 
 pub const MCP_OFF: &str = "AI agents are turned off on this server.";
 
@@ -57,15 +60,29 @@ pub async fn put_mcp(
     auth::require_admin(&current.account)?;
     let Json(setting) = body?;
     set_mcp_enabled(&pool, setting.enabled).await?;
+    tracing::info!(enabled = setting.enabled, "MCP switch set");
     Ok(Json(setting))
 }
 
 /// In front of /mcp: 503 with MCP_OFF while it's switched off (checked on every request, so the
-/// switch takes effect at once; requests already running finish).
+/// switch takes effect at once; requests already running finish). Logged at info at most once a
+/// minute (with how many were refused meanwhile): an agent retrying in a loop can't flood the logs.
 pub async fn mcp_gate(State(pool): State<PgPool>, request: Request, next: Next) -> Response {
+    static REFUSALS: Throttle = Throttle::new(Duration::from_secs(60));
     match mcp_enabled(&pool).await {
         Ok(true) => next.run(request).await,
-        Ok(false) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, MCP_OFF).into_response(),
+        Ok(false) => {
+            if let Some(suppressed) = REFUSALS.allow() {
+                tracing::info!(
+                    status = 503,
+                    suppressed,
+                    "MCP is switched off: refusing /mcp requests"
+                );
+            }
+            let mut response = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, MCP_OFF).response();
+            response.extensions_mut().insert(Quiet);
+            response
+        }
         Err(err) => err.into_response(),
     }
 }

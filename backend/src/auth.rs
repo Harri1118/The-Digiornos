@@ -58,7 +58,7 @@ pub async fn register(
         "INSERT INTO account (kind, username, password, avatar, profile_id) VALUES ($1, $2, $3, $4, $5) RETURNING ",
         account_columns!()
     );
-    sqlx::query_as(sql)
+    let account: Account = sqlx::query_as(sql)
         .bind(kind)
         .bind(username)
         .bind(password)
@@ -71,7 +71,9 @@ pub async fn register(
                 ApiError::conflict("username taken")
             }
             _ => err.into(),
-        })
+        })?;
+    tracing::info!(account_id = %account.id, kind, profile = profile_id, "account registered");
+    Ok(account)
 }
 
 /// Checks the credentials and opens a session. Same error for an unknown user and a wrong
@@ -97,6 +99,8 @@ pub async fn login(pool: &PgPool, username: &str, password: &str) -> ApiResult<(
         .bind(account.id)
         .execute(pool)
         .await?;
+    crate::logging::record_account(&account);
+    tracing::info!(account_id = %account.id, "logged in");
     Ok((token, account))
 }
 
@@ -130,10 +134,14 @@ async fn refuse_retired(pool: &PgPool, profile_id: Option<&str>) -> ApiResult<()
 }
 
 pub async fn logout(pool: &PgPool, token: &str) -> ApiResult<()> {
-    sqlx::query("DELETE FROM session WHERE token = $1")
-        .bind(token)
-        .execute(pool)
-        .await?;
+    let account_id: Option<uuid::Uuid> =
+        sqlx::query_scalar("DELETE FROM session WHERE token = $1 RETURNING account_id")
+            .bind(token)
+            .fetch_optional(pool)
+            .await?;
+    if let Some(account_id) = account_id {
+        tracing::info!(%account_id, "logged out");
+    }
     Ok(())
 }
 
@@ -183,6 +191,7 @@ where
         let account = account_for_token(&pool, &token)
             .await?
             .ok_or_else(|| ApiError::unauthorized("invalid or expired session"))?;
+        crate::logging::record_account(&account); // on the request's log line
         Ok(Self { account, token })
     }
 }

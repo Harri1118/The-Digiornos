@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::entities::game::IN_PROGRESS;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::game::{emit, find_game, lock_game, parcel_api_down, post_news};
 use crate::parcel_api::ParcelApi;
 
@@ -23,33 +23,34 @@ pub async fn run(pool: PgPool, parcels: Arc<dyn ParcelApi>) {
     let mut every = tokio::time::interval(TICK);
     loop {
         every.tick().await;
-        let due: Vec<Uuid> = match sqlx::query_scalar(
-            "SELECT id FROM game WHERE status = 'in_progress' AND next_market_refresh_at <= now()",
-        )
-        .fetch_all(&pool)
-        .await
-        {
-            Ok(due) => due,
-            Err(err) => {
-                eprintln!("market loop: {err}");
-                continue;
-            }
-        };
-        for game_id in due {
-            match refresh_game(&pool, parcels.as_ref(), game_id).await {
-                Ok(Some(r)) => println!(
-                    "market: game {game_id} +{} -{} listings",
-                    r.added.len(),
-                    r.removed.len()
-                ),
-                Ok(None) => {}
-                Err(err) => eprintln!("market refresh for game {game_id} failed: {}", err.message),
-            }
+        crate::logging::tick("market", tick(&pool, parcels.as_ref())).await;
+    }
+}
+
+async fn tick(pool: &PgPool, parcels: &dyn ParcelApi) {
+    let due: Vec<Uuid> = match sqlx::query_scalar(
+        "SELECT id FROM game WHERE status = 'in_progress' AND next_market_refresh_at <= now()",
+    )
+    .fetch_all(pool)
+    .await
+    {
+        Ok(due) => due,
+        Err(err) => {
+            let err = ApiError::from(err);
+            tracing::error!(error = %err, "market loop: listing due games failed");
+            return;
+        }
+    };
+    for game_id in due {
+        // "market refreshed" is logged by refresh_game
+        if let Err(err) = refresh_game(pool, parcels, game_id).await {
+            tracing::error!(%game_id, error = %err, "market refresh failed");
         }
     }
 }
 
 #[derive(Debug)]
+#[cfg_attr(not(test), allow(dead_code))] // the tests read it; the server only logs the counts
 pub struct Refresh {
     pub added: Vec<i64>,
     pub removed: Vec<i64>,
@@ -134,5 +135,11 @@ pub async fn refresh_game(
     )
     .await?;
     tx.commit().await?;
+    tracing::info!(
+        %game_id,
+        added = added.len(),
+        removed = removed.len(),
+        "market refreshed"
+    );
     Ok(Some(Refresh { added, removed }))
 }

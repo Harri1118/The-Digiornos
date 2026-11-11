@@ -79,8 +79,11 @@ async fn announce(pool: &PgPool, game_id: Uuid, player_id: Uuid, online: bool) {
         .await
     }
     .await;
-    if let Err(err) = result {
-        eprintln!("presence event for game {game_id}: {}", err.message);
+    match result {
+        Ok(()) => tracing::debug!(%game_id, %player_id, online, "presence changed"),
+        Err(err) => {
+            tracing::error!(%game_id, %player_id, online, error = %err, "presence event failed")
+        }
     }
 }
 
@@ -212,6 +215,6 @@ pub async fn run(pool: PgPool) {
     let mut every = tokio::time::interval(SWEEP);
     loop {
         every.tick().await;
-        sweep(&pool, Instant::now(), None).await;
+        crate::logging::tick("presence", sweep(&pool, Instant::now(), None)).await;
     }
 }

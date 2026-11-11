@@ -188,6 +188,7 @@ async fn charge_next_hour(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> A
         );
         post_news(&mut tx, game_id, "tax", &text, None, None).await?;
     }
+    let players_charged = charges.len();
     emit(
         &mut tx,
         game_id,
@@ -196,6 +197,7 @@ async fn charge_next_hour(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> A
     )
     .await?;
     tx.commit().await?;
+    tracing::info!(%game_id, hour, total, players_charged, "penalties charged");
     Ok(true)
 }
 
@@ -210,9 +212,8 @@ pub async fn tick(pool: &PgPool, now: DateTime<Utc>) -> ApiResult<()> {
     .await?;
     for game_id in due {
         match charge_game(pool, game_id, now).await {
-            Ok(0) => {}
-            Ok(hours) => println!("penalties: game {game_id} charged {hours} hour(s)"),
-            Err(err) => eprintln!("penalties for game {game_id} failed: {}", err.message),
+            Ok(_) => {} // "penalties charged" is logged per hour by charge_next_hour
+            Err(err) => tracing::error!(%game_id, error = %err, "charging penalties failed"),
         }
     }
     Ok(())

@@ -334,6 +334,14 @@ pub async fn start(
     .await?;
     let auction = view(&mut tx, &row, &me, now).await?;
     tx.commit().await?;
+    tracing::info!(
+        %game_id,
+        auction_id = %row.id,
+        bbl,
+        seller_player_id = %me.id,
+        opening_price = row.opening_price,
+        "auction started"
+    );
     Ok(AuctionResult {
         message: format!("{address} is up for auction."),
         auction,
@@ -659,6 +667,16 @@ async fn settle(tx: &mut PgConnection, row: &Row, now: DateTime<Utc>) -> ApiResu
     )
     .await?;
     emit(tx, row.game_id, "player", json!({ "player_ids": involved })).await?;
+    // In the caller's transaction (on time, all passed, or the game ending).
+    tracing::info!(
+        game_id = %row.game_id,
+        auction_id = %row.id,
+        bbl = row.bbl,
+        outcome = status,
+        winner_player_id = winner.map(tracing::field::display),
+        final_amount = amount,
+        "auction closed"
+    );
     Ok(closed)
 }
 
@@ -716,9 +734,8 @@ pub async fn tick(pool: &PgPool, now: DateTime<Utc>) -> ApiResult<()> {
     .await?;
     for auction_id in due {
         match close_if_due(pool, auction_id, now).await {
-            Ok(true) => println!("auction closed: {auction_id}"),
-            Ok(false) => {}
-            Err(err) => eprintln!("closing auction {auction_id} failed: {}", err.message),
+            Ok(_) => {} // "auction closed" is logged by settle
+            Err(err) => tracing::error!(%auction_id, error = %err, "closing an auction failed"),
         }
     }
     Ok(())

@@ -6,12 +6,13 @@ pub mod live;
 pub mod profiles;
 pub mod settings;
 pub mod social;
+pub mod trace;
 
 use std::sync::Arc;
 
 use axum::{
     Router,
-    extract::FromRef,
+    extract::{Extension, FromRef},
     http::{HeaderValue, Method, header},
     middleware,
     routing::{get, post, put},
@@ -36,12 +37,13 @@ impl FromRef<AppState> for PgPool {
     }
 }
 
-pub async fn root_handler() -> &'static str {
-    "System up"
+/// The health check (Railway's, every few seconds): logged at debug only (`trace::Quiet`).
+pub async fn root_handler() -> (Extension<trace::Quiet>, &'static str) {
+    (Extension(trace::Quiet), "System up")
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new()
+    let routes = Router::new()
         .route("/", get(root_handler))
         .route("/auth/register", post(accounts::register))
         .route("/auth/login", post(accounts::login))
@@ -152,7 +154,9 @@ pub fn router(state: AppState) -> Router {
         )
         // unknown routes get the same JSON error shape as everything else
         .fallback(|| async { ApiError::not_found("not found") })
-        .with_state(state)
+        .with_state(state);
+    // a request id and one log line per request (api/trace.rs)
+    trace::layer(routes)
 }
 
 /// CORS for the webapp (another origin). `origins` is CORS_ORIGINS: a comma list, or unset / `*`
@@ -170,7 +174,9 @@ pub fn cors(origins: Option<&str>) -> CorsLayer {
                 .filter(|o| !o.is_empty())
                 .filter_map(|o| {
                     HeaderValue::from_str(o.trim_end_matches('/'))
-                        .inspect_err(|_| eprintln!("CORS_ORIGINS: skipping invalid origin {o:?}"))
+                        .inspect_err(|_| {
+                            tracing::warn!(origin = o, "CORS_ORIGINS: skipping an invalid origin")
+                        })
                         .ok()
                 }),
         ),

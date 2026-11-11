@@ -111,6 +111,22 @@ pub async fn act(
     write_outcome(&mut tx, &outcome, cooldown, now).await?;
     let player = load_player(&mut tx, me_id, false).await?;
     tx.commit().await?;
+    let (name, to_player_id) = match action {
+        Action::Buy => ("buy", None),
+        Action::Sell => ("sell", None),
+        Action::Burn => ("burn", None),
+        Action::Invest => ("invest", None),
+        Action::Transfer { to_player_id } => ("transfer", Some(to_player_id)),
+    };
+    tracing::info!(
+        %game_id,
+        player_id = %me_id,
+        action = name,
+        bbl,
+        amount = outcome.cash.map_or(0, |(amount, _)| amount), // signed, the player's side
+        to_player_id = to_player_id.map(tracing::field::display),
+        "trade"
+    );
     Ok(ActionResult {
         message: outcome.message,
         player,

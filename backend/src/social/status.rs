@@ -172,7 +172,7 @@ pub async fn card(
         Err(bbl) => Some(match parcels.lookup(&[bbl]).await {
             Ok(found) => found.into_iter().next().map(|p| p.Address),
             Err(err) => {
-                eprintln!("parcel lookup for {bbl} failed: {err}");
+                tracing::warn!(bbl, error = %err, "parcel lookup failed; the card goes without the address");
                 None
             }
         }),

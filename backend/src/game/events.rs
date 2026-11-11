@@ -97,8 +97,16 @@ pub fn start_listener(database_url: &str) {
 async fn listen_forever(url: String) {
     let mut last_seen: Option<i64> = None;
     loop {
-        if let Err(err) = listen(&url, &mut last_seen).await {
-            eprintln!("game-events listener: {err}; reconnecting in 1 s");
+        match listen(&url, &mut last_seen).await {
+            Ok(()) => tracing::warn!(
+                last_event_id = last_seen,
+                "game-events listener disconnected; reconnecting in 1 s"
+            ),
+            Err(err) => tracing::error!(
+                last_event_id = last_seen,
+                error = %crate::error::chain(&err),
+                "game-events listener failed; reconnecting in 1 s"
+            ),
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -112,11 +120,11 @@ async fn listen(url: &str, last_seen: &mut Option<i64>) -> Result<(), sqlx::Erro
     // committed while we were away is in the table.
     match *last_seen {
         None => {
-            *last_seen = Some(
-                sqlx::query_scalar("SELECT COALESCE(max(id), 0) FROM game_event")
-                    .fetch_one(&pool)
-                    .await?,
-            )
+            let latest = sqlx::query_scalar("SELECT COALESCE(max(id), 0) FROM game_event")
+                .fetch_one(&pool)
+                .await?;
+            *last_seen = Some(latest);
+            tracing::info!(last_event_id = latest, "game-events listener connected");
         }
         Some(after) => {
             let missed: Vec<LiveEvent> = sqlx::query_as(
@@ -125,6 +133,11 @@ async fn listen(url: &str, last_seen: &mut Option<i64>) -> Result<(), sqlx::Erro
             .bind(after)
             .fetch_all(&pool)
             .await?;
+            tracing::info!(
+                after_event_id = after,
+                caught_up = missed.len(),
+                "game-events listener reconnected"
+            );
             for event in missed {
                 publish(event, last_seen);
             }

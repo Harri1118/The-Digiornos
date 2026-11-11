@@ -123,7 +123,7 @@ async fn address_of(parcels: &dyn ParcelApi, bbl: i64) -> String {
     match parcels.lookup(&[bbl]).await {
         Ok(found) => found.into_iter().next().map(|p| p.Address),
         Err(err) => {
-            eprintln!("parcel lookup for {bbl} failed: {err}");
+            tracing::warn!(bbl, error = %err, "parcel lookup failed; using the BBL as the address");
             None
         }
     }
@@ -195,9 +195,9 @@ pub async fn emit(
 }
 
 pub fn parcel_api_down(err: String) -> ApiError {
-    eprintln!("parcel API error: {err}");
     ApiError::new(
         axum::http::StatusCode::BAD_GATEWAY,
         "The parcel API is unavailable; try again.",
     )
+    .log_as(format!("parcel API error: {err}"))
 }
