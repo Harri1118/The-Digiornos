@@ -4,6 +4,7 @@ pub mod games;
 pub mod live;
 pub mod profiles;
 pub mod settings;
+pub mod social;
 
 use std::sync::Arc;
 
@@ -72,6 +73,60 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{id}/auctions/{aid}/invites", post(auctions::invite))
         .route("/games/{id}/auctions/{aid}/bids", post(auctions::bid))
         .route("/games/{id}/auctions/{aid}/pass", post(auctions::pass))
+        // social (src/social/, tasks/contracts/social.md)
+        .route("/games/{id}/dms", get(social::list_dms))
+        .route(
+            "/games/{id}/dms/{player_id}/request",
+            post(social::request_dm),
+        )
+        .route(
+            "/games/{id}/dms/{player_id}/accept",
+            post(social::accept_dm),
+        )
+        .route(
+            "/games/{id}/dms/{player_id}/decline",
+            post(social::decline_dm),
+        )
+        .route(
+            "/games/{id}/dms/{player_id}/messages",
+            get(social::dm_messages).post(social::send_dm),
+        )
+        .route("/games/{id}/sitdowns", post(social::call_sitdown))
+        .route(
+            "/games/{id}/sitdowns/{sitdown_id}/accept",
+            post(social::accept_sitdown),
+        )
+        .route(
+            "/games/{id}/sitdowns/{sitdown_id}/decline",
+            post(social::decline_sitdown),
+        )
+        .route(
+            "/games/{id}/sitdowns/{sitdown_id}/leave",
+            post(social::leave_sitdown),
+        )
+        .route(
+            "/games/{id}/sitdowns/{sitdown_id}/salute",
+            post(social::salute),
+        )
+        .route(
+            "/games/{id}/sitdowns/{sitdown_id}/messages",
+            get(social::sitdown_messages).post(social::send_sitdown_message),
+        )
+        .route("/games/{id}/crews", post(social::create_crew))
+        .route("/games/{id}/crews/invites", post(social::invite_to_crew))
+        .route(
+            "/games/{id}/crews/invites/{invite_id}/accept",
+            post(social::accept_crew_invite),
+        )
+        .route(
+            "/games/{id}/crews/invites/{invite_id}/decline",
+            post(social::decline_crew_invite),
+        )
+        .route("/games/{id}/crews/leave", post(social::leave_crew))
+        .route("/games/{id}/crews/kick", post(social::kick_from_crew))
+        .route("/games/{id}/news", get(social::news))
+        .route("/games/{id}/news/clear", post(social::clear_news))
+        .route("/games/{id}/status", post(social::status_card))
         // MCP for AI agents (src/mcp/): the same actions as the routes above, as tools
         // (refused with 503 while switched off: settings::mcp_gate)
         .nest_service(

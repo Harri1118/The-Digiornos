@@ -13,6 +13,7 @@ mod mcp;
 mod out_players;
 mod penalties;
 mod profiles;
+mod social;
 
 use std::sync::Arc;
 

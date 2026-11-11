@@ -297,6 +297,8 @@ pub struct Snapshot {
     pub players: Vec<PlayerView>,
     pub properties: Vec<Property>, // owned, on the market, and foreclosed; parcel details by bbl from the parcel API
     pub standings: Option<Vec<Standing>>, // once the game has ended
+    #[serde(flatten)]
+    pub social: crate::social::SocialSnapshot, // crews, my_invites, my_sitdowns, news
     pub auctions: Vec<Auction>,    // live auctions, as the caller may see them
     pub my_auction_invites: Vec<Uuid>, // live auctions the caller is invited to and hasn't answered
     pub penalties: PenaltyInfo,    // tax + upkeep: rates, next charge, the caller's bill
@@ -374,7 +376,9 @@ pub async fn snapshot(
     let (auctions, my_auction_invites) =
         auctions::for_snapshot(&mut conn, game_id, &me_player, now).await?;
     let penalties = penalties::info(&mut conn, &game, &me_player).await?;
+    let social = crate::social::snapshot(pool, game_id, me).await?;
     Ok(Snapshot {
+        social,
         standings,
         game_hours: game.game_hours(now),
         game,

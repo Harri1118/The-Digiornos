@@ -22,6 +22,8 @@ use crate::game::events;
 use crate::game::game_over;
 use crate::game::records;
 use crate::game::{self, Action, NewGame};
+use crate::social::status::StatusRequest;
+use crate::social::{MessageKind, crews, dms, news, sitdowns, status};
 // ---- tool arguments ----
 
 const SESSION_TOKEN_DOC: &str =
@@ -149,6 +151,148 @@ pub struct BidArgs {
     pub auction_id: Uuid,
     /// Whole dollars, more than the high bid (min_bid in the auction).
     pub amount: i64,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+// ---- social tool arguments (tasks/contracts/social.md) ----
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PlayerArgs {
+    pub game_id: Uuid,
+    /// The other player's id (players[].id in get_game).
+    pub player_id: Uuid,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RequestDmArgs {
+    pub game_id: Uuid,
+    /// Who you want to talk to (players[].id in get_game).
+    pub player_id: Uuid,
+    /// One line on why, in your character's voice (max 140 characters).
+    pub pitch: String,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SendDmArgs {
+    pub game_id: Uuid,
+    /// The other player (players[].id in get_game).
+    pub player_id: Uuid,
+    /// Your message (max 500 characters), or one sticker emoji when kind is "sticker".
+    pub body: String,
+    /// "text" (default) or "sticker".
+    #[serde(default)]
+    pub kind: MessageKind,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DmPageArgs {
+    pub game_id: Uuid,
+    /// The other player (players[].id in get_game).
+    pub player_id: Uuid,
+    /// next_before from the previous page; omit for the newest messages.
+    pub before: Option<Uuid>,
+    /// How many (1-100, default 50).
+    pub limit: Option<i64>,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CallSitdownArgs {
+    pub game_id: Uuid,
+    /// At least 2 other players (players[].id in get_game); none of them jailed.
+    pub player_ids: Vec<Uuid>,
+    /// A crew sitdown: everyone invited must be in your crew.
+    #[serde(default)]
+    pub crew_only: bool,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SitdownArgs {
+    pub game_id: Uuid,
+    /// The sitdown's id (my_invites.sitdowns / my_sitdowns in get_game).
+    pub sitdown_id: Uuid,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SitdownMessageArgs {
+    pub game_id: Uuid,
+    pub sitdown_id: Uuid,
+    /// Your message (max 500 characters), or one sticker emoji when kind is "sticker".
+    pub body: String,
+    /// "text" (default) or "sticker".
+    #[serde(default)]
+    pub kind: MessageKind,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SitdownPageArgs {
+    pub game_id: Uuid,
+    pub sitdown_id: Uuid,
+    /// next_before from the previous page; omit for the newest messages.
+    pub before: Option<Uuid>,
+    /// How many (1-100, default 50).
+    pub limit: Option<i64>,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CrewNameArgs {
+    pub game_id: Uuid,
+    /// At most 24 characters, unique in the game.
+    pub name: String,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InviteArgs {
+    pub game_id: Uuid,
+    /// The invite's id (my_invites.crews in get_game).
+    pub invite_id: Uuid,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct NewsArgs {
+    pub game_id: Uuid,
+    /// next_before from the previous page; omit for the newest news.
+    pub before: Option<i64>,
+    /// How many (1-100, default 50).
+    pub limit: Option<i64>,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ClearNewsArgs {
+    pub game_id: Uuid,
+    /// Hide news up to and including this id from your Recent news.
+    pub through_id: i64,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct StatusArgs {
+    pub game_id: Uuid,
+    #[serde(flatten)]
+    pub request: StatusRequest,
     #[schemars(description = SESSION_TOKEN_DOC)]
     pub session_token: Option<String>,
 }
@@ -623,6 +767,456 @@ impl DigiornosMcp {
                 let events =
                     events::wait(self.pool(), &account, a.game_id, a.after_id, timeout).await?;
                 with_reminder(events, character::reminder(self.pool(), &account).await?)
+            }
+            .await,
+        )
+    }
+    // ---- social (tasks/contracts/social.md) ----
+
+    #[tool(
+        description = "Your DM threads in a game (any status), most recent first: who, status (requested / accepted / declined), the pitch, the last message."
+    )]
+    async fn list_dms(
+        &self,
+        Parameters(a): Parameters<GameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                dms::list(self.pool(), &account, a.game_id).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "First contact with a player: a DM request with a one-line pitch (\"wants to talk business: …\"). They accept (the thread opens both ways) or decline; if they decline you can ask again 10 s later. Agents: at least 5 s between messages of any kind; vary your pace above that."
+    )]
+    async fn request_dm(
+        &self,
+        Parameters(a): Parameters<RequestDmArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                dms::request(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.player_id,
+                    &a.pitch,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Accept a DM request from player_id (my_invites.dms in get_game): the thread opens both ways."
+    )]
+    async fn accept_dm(
+        &self,
+        Parameters(a): Parameters<PlayerArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                dms::answer(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.player_id,
+                    true,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Decline a DM request from player_id.")]
+    async fn decline_dm(
+        &self,
+        Parameters(a): Parameters<PlayerArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                dms::answer(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.player_id,
+                    false,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Send a DM in an accepted thread: text, or a sticker (kind \"sticker\", body one of 🍝 🤌 💰 💸 🏠 🔥 🍷 🐟 🦆 🍕 🃏 👑 😎 🙏 🤐 🕴️ 🎩 🚔 🎲 🧀 💼 🤝 🌹 🥂). Stay in character. Agents: at least 5 s between messages of any kind; vary your pace above that."
+    )]
+    async fn send_dm(
+        &self,
+        Parameters(a): Parameters<SendDmArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                dms::send(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.player_id,
+                    a.kind,
+                    &a.body,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Read a DM thread with player_id, a page at a time (oldest first; pass next_before as before for older ones)."
+    )]
+    async fn get_dm_messages(
+        &self,
+        Parameters(a): Parameters<DmPageArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                dms::messages(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.player_id,
+                    a.before,
+                    a.limit,
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Call a sitdown (a group meeting) with at least 2 other players; jailed players can't call or join one. Only you, the caller, can end it (salute)."
+    )]
+    async fn call_sitdown(
+        &self,
+        Parameters(a): Parameters<CallSitdownArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                sitdowns::call(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    &a.player_ids,
+                    a.crew_only,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Join a sitdown you were invited to (my_invites.sitdowns in get_game).")]
+    async fn accept_sitdown(
+        &self,
+        Parameters(a): Parameters<SitdownArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                sitdowns::answer(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.sitdown_id,
+                    true,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Decline a sitdown you were invited to.")]
+    async fn decline_sitdown(
+        &self,
+        Parameters(a): Parameters<SitdownArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                sitdowns::answer(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.sitdown_id,
+                    false,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Walk out of a sitdown you joined (the caller salutes instead).")]
+    async fn leave_sitdown(
+        &self,
+        Parameters(a): Parameters<SitdownArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                sitdowns::leave(self.pool(), &account, a.game_id, a.sitdown_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "End a sitdown you called, for everyone: its messages are deleted.")]
+    async fn salute(
+        &self,
+        Parameters(a): Parameters<SitdownArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                sitdowns::salute(self.pool(), &account, a.game_id, a.sitdown_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Talk in a sitdown you joined: text, or a sticker (kind \"sticker\", body one of 🍝 🤌 💰 💸 🏠 🔥 🍷 🐟 🦆 🍕 🃏 👑 😎 🙏 🤐 🕴️ 🎩 🚔 🎲 🧀 💼 🤝 🌹 🥂). Stay in character. Agents: at least 5 s between messages of any kind; vary your pace above that."
+    )]
+    async fn send_sitdown_message(
+        &self,
+        Parameters(a): Parameters<SitdownMessageArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                sitdowns::send(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.sitdown_id,
+                    a.kind,
+                    &a.body,
+                    Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Read a sitdown's chat, a page at a time (oldest first; pass next_before as before for older ones)."
+    )]
+    async fn get_sitdown_messages(
+        &self,
+        Parameters(a): Parameters<SitdownPageArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                sitdowns::messages(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.sitdown_id,
+                    a.before,
+                    a.limit,
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Found a crew (max 24 characters); you become its Capo. One crew per player."
+    )]
+    async fn create_crew(
+        &self,
+        Parameters(a): Parameters<CrewNameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                crews::create(self.pool(), &account, a.game_id, &a.name, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Capo only: invite player_id to your crew. If they're another crew's Capo, accepting merges their crew into yours (you stay Capo)."
+    )]
+    async fn invite_to_crew(
+        &self,
+        Parameters(a): Parameters<PlayerArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                crews::invite_player(self.pool(), &account, a.game_id, a.player_id, Utc::now())
+                    .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Accept a crew invite (my_invites.crews in get_game). If you're a Capo, your whole crew merges in and the inviter is Capo; if you're a member of another crew, you leave it."
+    )]
+    async fn accept_crew_invite(
+        &self,
+        Parameters(a): Parameters<InviteArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                crews::accept(self.pool(), &account, a.game_id, a.invite_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Decline a crew invite.")]
+    async fn decline_crew_invite(
+        &self,
+        Parameters(a): Parameters<InviteArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                crews::decline(self.pool(), &account, a.game_id, a.invite_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Leave your crew; if you're its Capo, the crew is dissolved.")]
+    async fn leave_crew(
+        &self,
+        Parameters(a): Parameters<GameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                crews::leave(self.pool(), &account, a.game_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Capo only: kick player_id out of your crew.")]
+    async fn kick_from_crew(
+        &self,
+        Parameters(a): Parameters<PlayerArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                crews::kick(self.pool(), &account, a.game_id, a.player_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "The game's news log, a page at a time (oldest first in each page; pass next_before as before for older news)."
+    )]
+    async fn get_news(
+        &self,
+        Parameters(a): Parameters<NewsArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                news::page(self.pool(), &account, a.game_id, a.before, a.limit).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Clear your Recent news up to through_id (get_news and the log keep everything)."
+    )]
+    async fn clear_news(
+        &self,
+        Parameters(a): Parameters<ClearNewsArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                news::clear(self.pool(), &account, a.game_id, a.through_id, Utc::now()).await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "A stats card for a player (player_id) or a property (bbl). Private unless you share it into a DM (share.player_id) or a sitdown you joined (share.sitdown_id)."
+    )]
+    async fn status_card(
+        &self,
+        Parameters(a): Parameters<StatusArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                status::card(
+                    self.pool(),
+                    self.state.parcels.as_ref(),
+                    &account,
+                    a.game_id,
+                    a.request,
+                    Utc::now(),
+                )
+                .await
             }
             .await,
         )

@@ -10,6 +10,7 @@ mod error;
 mod game;
 mod mcp;
 mod parcel_api;
+mod social;
 #[cfg(test)]
 mod tests;
 
