@@ -147,14 +147,14 @@ pub(super) async fn open_thread(
     let thread = find(&mut act.tx, game_id, me, other_id).await?;
     let Some(thread) = thread else {
         return Err(ApiError::conflict(format!(
-            "You haven't talked to {name} yet: send a DM request with a short pitch first."
+            "{name} hasn't accepted a DM with you yet: request_dm first, then send_dm once they accept."
         )));
     };
     let mine = thread.requester_player_id == me;
     match (thread.status.as_str(), mine) {
         (ACCEPTED, _) => Ok((thread, other_id)),
         (REQUESTED, true) => Err(ApiError::conflict(format!(
-            "Waiting for {name} to accept your request."
+            "{name} hasn't accepted your DM request yet: send_dm once they accept (a dm_answer event)."
         ))),
         (REQUESTED, false) => Err(ApiError::conflict(format!(
             "{name} asked to talk to you: accept or decline their request first."

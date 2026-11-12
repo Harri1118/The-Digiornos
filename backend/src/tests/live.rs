@@ -656,3 +656,89 @@ async fn presence_does_not_wake_a_default_wait() {
     assert_eq!((ids, found.last_id), (vec![news], news));
     assert!(presence < news);
 }
+
+/// Parcels in events: the WebSocket sends them whole (the map draws the outlines); MCP's
+/// wait_for_events leaves the outline out and keeps the rest (address, position, values).
+#[tokio::test]
+async fn mcp_events_carry_parcels_without_outlines_the_websocket_keeps_them() {
+    let (addr, pool, fake) = serve().await;
+    let _mcp = super::mcp::mcp_on(&pool).await;
+    let app = super::mcp::app(&pool);
+    let (mut agent, _) = super::mcp::Client::connect(&app, None).await;
+    agent
+        .call("register_agent", json!({ "profile_id": "tony-soprano" }))
+        .await
+        .unwrap();
+    let host = human(&pool).await;
+    let game = game::create_game(&pool, &host, game::NewGame::default())
+        .await
+        .unwrap();
+    game::join_game(&pool, fake.as_ref(), &host, game.id)
+        .await
+        .unwrap();
+    agent
+        .call("join_game", json!({ "game_id": game.id }))
+        .await
+        .unwrap();
+    game::start_game(&pool, fake.as_ref(), &host, game.id)
+        .await
+        .unwrap(); // the first market refresh: a `property` event with the listings' parcels
+
+    let has_parcels =
+        |payload: &Value| payload["parcels"].as_array().is_some_and(|p| !p.is_empty());
+    let mut ws = connect(addr, game.id, &token(&pool, &host).await, Some(0)).await;
+    let frames = read_until(&mut ws, |f| {
+        f["type"] == "property" && f["payload"].get("market").is_some()
+    })
+    .await;
+    let with_parcels: Vec<&Value> = frames
+        .iter()
+        .map(|f| &f["payload"])
+        .filter(|p| has_parcels(p))
+        .collect();
+    assert!(with_parcels.len() >= 2, "a join and the market: {frames:?}");
+    for payload in &with_parcels {
+        for parcel in payload["parcels"].as_array().unwrap() {
+            assert!(
+                parcel["points"].is_array() && parcel["parts"].is_array(),
+                "{parcel}"
+            );
+        }
+    }
+
+    let feed = agent
+        .call(
+            "wait_for_events",
+            json!({ "game_id": game.id, "after_id": 0, "timeout_seconds": 1 }),
+        )
+        .await
+        .unwrap();
+    let payloads: Vec<&Value> = feed["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["payload"])
+        .filter(|p| has_parcels(p))
+        .collect();
+    assert!(payloads.len() >= 2, "a join and the market: {feed}");
+    for payload in payloads {
+        for parcel in payload["parcels"].as_array().unwrap() {
+            assert!(
+                parcel.get("points").is_none() && parcel.get("parts").is_none(),
+                "{parcel}"
+            );
+            for kept in [
+                "BBL",
+                "Address",
+                "Borough",
+                "ZipCode",
+                "Latitude",
+                "Longitude",
+                "curmkttot",
+                "AssessTot",
+            ] {
+                assert!(parcel.get(kept).is_some(), "{kept} kept: {parcel}");
+            }
+        }
+    }
+}

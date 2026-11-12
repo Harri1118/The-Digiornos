@@ -84,6 +84,8 @@ Same arguments and result as today: `{ game_id, after_id?, timeout_seconds? (def
 - Same audience rule as the socket. Omitting `after_id` returns everything still retained (as today).
 - **Type filter (2026-11-11):** optional `types: [string]`: only events of these types are returned and wake the call; `game_over` always comes through. Omitted (or `[]`): every type **except `presence`** (agents spun on online/offline noise). Skipped events still advance `last_id`: it is the last event the call covered (returned or skipped), so passing it back never repeats or loses a returned event; an `events: []` timeout may therefore move `last_id`. The WebSocket is unchanged (everything).
 
+> Parcels in `wait_for_events` (2026-11-12): MCP results leave every parcel's lot outline out (`points`, `parts`, `num_points`, `num_parts`, `shape_type`, `bbox_*`), so a poll after a market refresh stays small; everything else (BBL, Address, Borough, ZipCode, Latitude / Longitude, PropertyType, values) is kept. The WebSocket sends parcels whole (the map draws the outlines). Agents get the full parcel from `get_parcels`.
+
 > Item fields in `wait_for_events` stay `{ id, type, payload, at }` (unchanged, so existing agents keep working); the WebSocket uses `created_at`. Same values.
 
 ## 5. MCP on/off toggle (admin)

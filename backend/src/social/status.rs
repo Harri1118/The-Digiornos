@@ -12,6 +12,7 @@ use crate::entities::account::Account;
 use crate::entities::game::player::{JAILED, Player};
 use crate::entities::game::property::{BURNT, ENHANCED, Property, property_columns};
 use crate::error::{ApiError, ApiResult};
+use crate::game::not_in_game;
 use crate::game::rules::{JAIL_FROM_FORECLOSURE, foreclosure_chance, usd};
 use crate::parcel_api::ParcelApi;
 
@@ -200,14 +201,16 @@ pub async fn card(
                 property_columns!(),
                 " FROM game_property WHERE game_id = $1 AND bbl = $2"
             );
-            let p: Property = sqlx::query_as(sql)
+            let found: Option<Property> = sqlx::query_as(sql)
                 .bind(game_id)
                 .bind(bbl)
                 .fetch_optional(&mut *act.tx)
-                .await?
-                .ok_or_else(|| ApiError::not_found("That property doesn't exist."))?;
-            let owner = p.owner_player_id.map(|id| act.roster.name(id));
+                .await?;
             let title = address.flatten().unwrap_or_else(|| format!("BBL {bbl}"));
+            let Some(p) = found else {
+                return Err(not_in_game(&mut act.tx, game_id, bbl, &title).await?);
+            };
+            let owner = p.owner_player_id.map(|id| act.roster.name(id));
             property_card(&p, &title, owner)
         }
     };

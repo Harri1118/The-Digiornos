@@ -12,7 +12,9 @@ use serde_json::json;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{address_of, emit, find_game, load_player, load_property, member_id, post_news};
+use super::{
+    address_of, emit, find_game, load_player, load_property, member_id, not_in_game, post_news,
+};
 use crate::entities::account::Account;
 use crate::entities::game::player::{JAILED, Player};
 use crate::entities::game::{Game, game_columns};
@@ -288,9 +290,9 @@ pub async fn start(
     let address = address_of(parcels, bbl).await;
     let (mut tx, _) = begin(pool, game_id, me_id, now).await?;
     let me = load_player(&mut tx, me_id, true).await?;
-    let property = load_property(&mut tx, game_id, bbl, true)
-        .await?
-        .ok_or_else(|| ApiError::not_found("That property doesn't exist."))?;
+    let Some(property) = load_property(&mut tx, game_id, bbl, true).await? else {
+        return Err(not_in_game(&mut tx, game_id, bbl, &address).await?);
+    };
     rules::start_auction(&me, &property, &address).map_err(ApiError::conflict)?;
 
     let sql = concat!(

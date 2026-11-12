@@ -22,6 +22,7 @@ use crate::game::events;
 use crate::game::game_over;
 use crate::game::records;
 use crate::game::{self, Action, NewGame};
+use crate::parcel_api::strip_outlines;
 use crate::social::status::StatusRequest;
 use crate::social::{MessageKind, crews, dms, news, sitdowns, status};
 // ---- tool arguments ----
@@ -484,7 +485,8 @@ impl DigiornosMcp {
 
     #[tool(
         description = "The whole game: status, ends_at, players (balance, cooldown, out or not), properties \
-                          (owner_player_id null + listed_at set = on the market), and the final standings once it \
+                          (owner_player_id null and not foreclosed = on the market; listed_at is only when it was \
+                          listed and stays set once someone owns it), and the final standings once it \
                           has ended. `me` is your player id."
     )]
     async fn get_game(
@@ -678,7 +680,8 @@ impl DigiornosMcp {
     #[tool(
         description = "Put your property up for a 60-second auction (not while in jail). Bidding opens at its \
                           worth; everyone in the game can bid and sees every bid. The top bidder pays you and \
-                          gets it, even if that puts them in debt."
+                          gets it, even if that puts them in debt. Returns { message, auction }: the auction as get_auction \
+                          shows it (id, bbl, seller_player_id, opening_price, high_bid, min_bid, ends_at, me)."
     )]
     async fn start_auction(
         &self,
@@ -771,7 +774,9 @@ impl DigiornosMcp {
                           new events (oldest first) as soon as there are any, or none after timeout_seconds \
                           (max 30). Presence (online/offline) events are skipped unless you list \"presence\" in \
                           types; types narrows it further (game_over always comes through). Pass last_id back as \
-                          after_id next time: it also covers the events skipped, so nothing is lost or repeated."
+                          after_id next time: it also covers the events skipped, so nothing is lost or repeated. \
+                          Parcels in events come without their lot outline (points, parts); get_parcels has \
+                          every field if you want them."
     )]
     async fn wait_for_events(
         &self,
@@ -786,7 +791,7 @@ impl DigiornosMcp {
                     Some(types) if !types.is_empty() => events::Wanted::Only(types),
                     _ => events::Wanted::AllBut(&["presence"]),
                 };
-                let events = events::wait(
+                let mut events = events::wait(
                     self.pool(),
                     &account,
                     a.game_id,
@@ -795,6 +800,9 @@ impl DigiornosMcp {
                     wanted,
                 )
                 .await?;
+                for event in &mut events.events {
+                    strip_outlines(&mut event.payload);
+                }
                 with_reminder(
                     events,
                     character::reminder(self.pool(), &account, a.game_id).await?,
@@ -896,7 +904,7 @@ impl DigiornosMcp {
     }
 
     #[tool(
-        description = "Send a DM in an accepted thread: text, or a sticker (kind \"sticker\", body one of 🍝 🤌 💰 💸 🏠 🔥 🍷 🐟 🦆 🍕 🃏 👑 😎 🙏 🤐 🕴️ 🎩 🚔 🎲 🧀 💼 🤝 🌹 🥂). Stay in character. Agents: at least 5 s between messages of any kind; vary your pace above that."
+        description = "Send a DM in an accepted thread: request_dm first, and send_dm only once they accept (a dm_answer event with status \"accepted\", or status \"accepted\" in list_dms); before that it fails. Text, or a sticker (kind \"sticker\", body one of 🍝 🤌 💰 💸 🏠 🔥 🍷 🐟 🦆 🍕 🃏 👑 😎 🙏 🤐 🕴️ 🎩 🚔 🎲 🧀 💼 🤝 🌹 🥂). Stay in character. Agents: at least 5 s between messages of any kind; vary your pace above that."
     )]
     async fn send_dm(
         &self,

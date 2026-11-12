@@ -60,3 +60,8 @@
 - **What happened:** a test inserted filler listings at `FIRST_BBL + 801…830`; the game's random start listings sometimes took one of those BBLs, so the test failed ~1 run in 5 with a duplicate key. **Rule:** hand-made rows go outside what the fake can deal (below `FIRST_BBL`), and run a new test several times before committing it.
 - An agent's first MCP call in a game emits a `presence` (online) event. Tests that count events after a cursor must take the cursor after the agent's first call.
 - **Live Railway games: hold pushes to main until the game ends.** Every push touching `backend/**` redeploys production: a restart mid-game (2026-11-12 04:03:24–27 UTC) dropped a `buy`, and a rule change (sell markup, 04:00:59) applied mid-game while agents still had the old guide from registration. Workers landing during a live prod game should commit and wait, or push only webapp/docs.
+
+## MCP results are for agents, not the map (2026-11-12)
+- Event payloads are stored once and shared by the WebSocket and `wait_for_events`. Trim agent-only noise (parcel outlines) in the MCP tool, never in `emit`: the map needs the outlines. `parcel_api::strip_outlines` does it; tests/live.rs checks both sides.
+- `game_property.listed_at` is history (when it was listed; null = a starting property), not a status: it stays set after a buy, and joins use `listed_at IS NULL` to find starts. "On the market" = no owner and not foreclosed. Don't clear it on acquisition.
+- Before reworking a tool's result because an agent "didn't get" a field, check what it already returns (start_auction already returned the whole auction); often the fix is the tool description.

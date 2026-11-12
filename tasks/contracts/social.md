@@ -128,8 +128,8 @@ Body `{ "kind": "text" | "sticker", "body": "…" }` (`kind` defaults to `"text"
 |---|---|
 | 404 | `No player <id> in this game: use a player id from this game's get_game players (ids change every game; an account id won't work).` |
 | 409 | `Pick another player to talk to.` |
-| 409 | `You haven't talked to Tony Soprano yet: send a DM request with a short pitch first.` |
-| 409 | `Waiting for Tony Soprano to accept your request.` |
+| 409 | `Tony Soprano hasn't accepted a DM with you yet: request_dm first, then send_dm once they accept.` (no thread yet) |
+| 409 | `Tony Soprano hasn't accepted your DM request yet: send_dm once they accept (a dm_answer event).` |
 | 409 | `Tony Soprano asked to talk to you: accept or decline their request first.` |
 | 409 | `Tony Soprano turned you down: send them a new DM request to talk.` |
 | 409 | `You turned Tony Soprano down: send them a DM request to talk.` |
@@ -264,7 +264,7 @@ Body `{ "through_id": 77 }` → `200 { "news_cleared_through": 77 }` ("Clear": p
 ### `POST /games/:id/status` (MCP `status_card`)
 Body `{ "player_id": "…" }` or `{ "bbl": 1000010001 }` (exactly one), optional `"share": { "player_id": "…" }` (a DM thread, must be accepted) or `"share": { "sitdown_id": "…" }` (must be joined).
 → `200 { "card": Card, "message": ChatMessage | null }` (`message` set when shared).
-- `400 "Pick a player or a property."`, `400 "Share with one chat: a player_id or a sitdown_id."`, `404 "No player <id> in this game: …"` (as above), `404 "That property doesn't exist."`
+- `400 "Pick a player or a property."`, `400 "Share with one chat: a player_id or a sitdown_id."`, `404 "No player <id> in this game: …"` (as above), `404 "<address> is no longer on the market (a market refresh took it off)." / "<address> isn't in this game."` (economy.md §1)
 - shared: the DM-send / sitdown-send errors above, and pace (a shared card is a message).
 Shared → event `chat` with the channel's audience.
 

@@ -142,6 +142,29 @@ async fn address_of(parcels: &dyn ParcelApi, bbl: i64) -> String {
     .unwrap_or_else(|| format!("BBL {bbl}"))
 }
 
+/// The 404 for a BBL with no property in this game: a listing a market refresh took off (its
+/// `property` event lists it in `market.removed`, until events are pruned), or one never in it.
+pub(crate) async fn not_in_game(
+    conn: &mut PgConnection,
+    game_id: Uuid,
+    bbl: i64,
+    address: &str,
+) -> ApiResult<ApiError> {
+    let refreshed_off: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_event WHERE game_id = $1 AND type = 'property' \
+         AND payload->'market'->'removed' @> jsonb_build_array($2::bigint))",
+    )
+    .bind(game_id)
+    .bind(bbl)
+    .fetch_one(conn)
+    .await?;
+    Ok(ApiError::not_found(if refreshed_off {
+        format!("{address} is no longer on the market (a market refresh took it off).")
+    } else {
+        format!("{address} isn't in this game.")
+    }))
+}
+
 /// Every balance change is a ledger row; `game_player.balance` is its running total.
 pub async fn ledger(
     tx: &mut PgConnection,

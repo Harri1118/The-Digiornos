@@ -109,7 +109,7 @@ erDiagram
         uuid owner_player_id FK "null = on the market"
         bigint worth "starts at parcel price / price_scale"
         text health "intact | enhanced | burnt"
-        timestamptz listed_at "added by a market refresh; null = a starting property"
+        timestamptz listed_at "when a refresh (or an out player) listed it; null = a starting property; kept once owned (on the market = no owner, not foreclosed)"
         bigint vested
         numeric apy
         int burns

@@ -71,7 +71,7 @@ Reads (`GET`) skip the three game-state 409s (an ended game can still be read un
 ```
 
 ### Endpoints
-Every action response is `{ "message": string, "auction": Auction }` (the caller's view after the change).
+Every action response is `{ "message": string, "auction": Auction }` (the caller's view after the change). `start_auction` included: the new auction's `id`, `min_bid`, `ends_at`… are in it, same as `get_auction`.
 
 #### `POST /games/{id}/auctions` → `201`
 Starts an auction on a property you own. MCP: **`start_auction`**.
@@ -82,7 +82,7 @@ Always public. An optional `"visibility": "public"` is still accepted; `"private
 
 | status | message |
 |---|---|
-| 404 | `That property doesn't exist.` |
+| 404 | `<address> is no longer on the market (a market refresh took it off).` (a refresh removed it) / `<address> isn't in this game.` (`BBL <bbl>` when the parcel API has no address). Same 404 for buy / sell / burn / invest / transfer and status cards. |
 | 409 | `<address> was foreclosed: it's off the market for good.` |
 | 409 | `You don't own <address>.` |
 | 409 | `<address> is up for auction until it closes.` |

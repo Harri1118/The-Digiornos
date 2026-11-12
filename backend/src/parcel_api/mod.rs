@@ -52,6 +52,33 @@ impl Parcel {
     }
 }
 
+/// The lot outline's fields (`parts`/`points` and their shape metadata): the map draws them, an
+/// MCP agent doesn't need them, and they are most of a parcel's size.
+const OUTLINE_FIELDS: [&str; 9] = [
+    "points",
+    "parts",
+    "num_points",
+    "num_parts",
+    "shape_type",
+    "bbox_xmin",
+    "bbox_ymin",
+    "bbox_xmax",
+    "bbox_ymax",
+];
+
+/// For MCP results: drops the outline from every parcel in an event payload's `parcels` (market
+/// refreshes, joins). The WebSocket keeps them (the map needs them); get_parcels has them all.
+pub fn strip_outlines(payload: &mut Value) {
+    let Some(parcels) = payload.get_mut("parcels").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for parcel in parcels.iter_mut().filter_map(Value::as_object_mut) {
+        for field in OUTLINE_FIELDS {
+            parcel.remove(field);
+        }
+    }
+}
+
 pub type ParcelResult<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
 
 pub trait ParcelApi: Send + Sync {

@@ -7,7 +7,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{
-    address_of, emit, find_game, ledger, load_player, load_property, member_id, post_news,
+    address_of, emit, find_game, ledger, load_player, load_property, member_id, not_in_game,
+    post_news,
 };
 use crate::entities::account::Account;
 use crate::entities::game::player::{Player, player_columns, player_from};
@@ -72,9 +73,9 @@ pub async fn act(
     if me.out_reason.is_some() {
         return Err(ApiError::conflict("You're out of this game."));
     }
-    let property = load_property(&mut tx, game_id, bbl, true)
-        .await?
-        .ok_or_else(|| ApiError::not_found("That property doesn't exist."))?;
+    let Some(property) = load_property(&mut tx, game_id, bbl, true).await? else {
+        return Err(not_in_game(&mut tx, game_id, bbl, &address).await?);
+    };
 
     let trades = matches!(action, Action::Buy | Action::Sell);
     if trades && let Some(until) = me.trade_cooldown_until.filter(|until| *until > now) {

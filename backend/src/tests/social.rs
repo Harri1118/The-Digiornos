@@ -182,7 +182,7 @@ async fn a_dm_request_is_accepted_then_the_thread_opens_both_ways() {
     assert_eq!(
         err(&body),
         format!(
-            "You haven't talked to {} yet: send a DM request with a short pitch first.",
+            "{} hasn't accepted a DM with you yet: request_dm first, then send_dm once they accept.",
             b.name
         )
     );
@@ -218,7 +218,10 @@ async fn a_dm_request_is_accepted_then_the_thread_opens_both_ways() {
         (s, err(&body)),
         (
             StatusCode::CONFLICT,
-            &*format!("Waiting for {} to accept your request.", b.name)
+            &*format!(
+                "{} hasn't accepted your DM request yet: send_dm once they accept (a dm_answer event).",
+                b.name
+            )
         )
     );
     let (_, body) = g
@@ -1517,7 +1520,7 @@ async fn status_cards_are_private_unless_shared() {
         (
             json!({ "bbl": 42 }),
             StatusCode::NOT_FOUND,
-            "That property doesn't exist.",
+            "BBL 42 isn't in this game.",
         ),
         (
             json!({ "bbl": bbl, "share": {} }),
@@ -1538,7 +1541,7 @@ async fn status_cards_are_private_unless_shared() {
     assert_eq!(
         err(&body),
         format!(
-            "You haven't talked to {} yet: send a DM request with a short pitch first.",
+            "{} hasn't accepted a DM with you yet: request_dm first, then send_dm once they accept.",
             b.name
         )
     );

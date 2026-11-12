@@ -13,13 +13,15 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
+use uuid::Uuid;
 
 use crate::api::{self, AppState};
 use crate::auth;
+use crate::entities::account::Account;
 use crate::game::{self, NewGame};
 use crate::mcp::character::DEV_NOTE;
 use crate::parcel_api::fake::FakeParcels;
-use crate::tests::{human, listings};
+use crate::tests::{human, listings, player_id};
 use crate::tests::{test_pool, unique_username};
 
 /// /mcp is off by default (realtime contract §5) and the switch is one row every test shares:
@@ -856,5 +858,203 @@ async fn the_game_guide_names_only_real_tools_and_the_social_ones() {
     assert!(
         guide.contains("my_invites"),
         "the guide should tell agents to answer their invites"
+    );
+}
+
+// ---- what agents get back (live-game polish, 2026-11-12) ----
+
+/// An MCP agent (Tony) and a human host in a running game: (agent, game id, host, Tony's player id).
+async fn agent_in_running_game(pool: &PgPool, app: &Router) -> (Client, Uuid, Account, Uuid) {
+    let fake = FakeParcels::new();
+    let (mut agent, _) = Client::connect(app, None).await;
+    agent
+        .call("register_agent", json!({ "profile_id": "tony-soprano" }))
+        .await
+        .unwrap();
+    let host = human(pool).await;
+    let game = game::create_game(pool, &host, NewGame::default())
+        .await
+        .unwrap();
+    game::join_game(pool, &fake, &host, game.id).await.unwrap();
+    let joined = agent
+        .call("join_game", json!({ "game_id": game.id }))
+        .await
+        .unwrap();
+    game::start_game(pool, &fake, &host, game.id).await.unwrap();
+    let me = joined["player"]["id"].as_str().unwrap().parse().unwrap();
+    (agent, game.id, host, me)
+}
+
+/// start_auction answers with the whole auction (id, min_bid, ends_at…), exactly as get_auction shows it.
+#[tokio::test]
+async fn start_auction_returns_the_auction_like_get_auction() {
+    let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
+    let app = app(&pool);
+    let (mut agent, game_id, _host, me) = agent_in_running_game(&pool, &app).await;
+    let (bbl, worth): (i64, i64) = sqlx::query_as(
+        "SELECT bbl, worth FROM game_property WHERE game_id = $1 AND owner_player_id = $2",
+    )
+    .bind(game_id)
+    .bind(me)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let started = agent
+        .call("start_auction", json!({ "game_id": game_id, "bbl": bbl }))
+        .await
+        .unwrap();
+    let auction = &started["auction"];
+    assert!(auction["id"].is_string(), "{started}");
+    assert_eq!(auction["bbl"], bbl);
+    assert_eq!(auction["seller_player_id"], me.to_string());
+    assert_eq!(auction["status"], "live");
+    assert_eq!(auction["opening_price"], worth);
+    assert_eq!(auction["min_bid"], worth + 1);
+    assert_eq!(auction["high_bid"], Value::Null);
+    assert!(auction["ends_at"].is_string(), "{started}");
+    let got = agent
+        .call(
+            "get_auction",
+            json!({ "game_id": game_id, "auction_id": auction["id"] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(&got, auction);
+}
+
+/// send_dm before the other player accepts says what to do, and the tool's description says it too.
+#[tokio::test]
+async fn send_dm_before_an_accepted_request_says_request_dm_first() {
+    let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
+    let app = app(&pool);
+    let (mut agent, game_id, host, _) = agent_in_running_game(&pool, &app).await;
+    let host_player = player_id(&pool, game_id, &host).await;
+    let snapshot = game::snapshot(&pool, &host, game_id, chrono::Utc::now())
+        .await
+        .unwrap();
+    let name = &snapshot
+        .players
+        .iter()
+        .find(|p| p.id == host_player)
+        .unwrap()
+        .name;
+    let send = json!({ "game_id": game_id, "player_id": host_player, "body": "hey" });
+
+    let err = agent.call("send_dm", send.clone()).await.unwrap_err();
+    assert_eq!(
+        err,
+        format!(
+            "{name} hasn't accepted a DM with you yet: request_dm first, then send_dm once they accept."
+        )
+    );
+    agent
+        .call(
+            "request_dm",
+            json!({ "game_id": game_id, "player_id": host_player, "pitch": "Business." }),
+        )
+        .await
+        .unwrap();
+    let err = agent.call("send_dm", send).await.unwrap_err();
+    assert_eq!(
+        err,
+        format!(
+            "{name} hasn't accepted your DM request yet: send_dm once they accept (a dm_answer event)."
+        )
+    );
+
+    let tools = agent.request("tools/list", json!({})).await;
+    let send_dm = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "send_dm")
+        .unwrap();
+    let doc = send_dm["description"].as_str().unwrap();
+    assert!(
+        doc.contains("request_dm first") && doc.contains("once they accept"),
+        "{doc}"
+    );
+}
+
+/// Acting on a listing a market refresh took off says so, not "doesn't exist"; a BBL that was
+/// never in the game says that.
+#[tokio::test]
+async fn a_listing_a_refresh_took_off_is_no_longer_on_the_market() {
+    let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
+    let app = app(&pool);
+    let fake = FakeParcels::new();
+    let (mut agent, game_id, _host, _) = agent_in_running_game(&pool, &app).await;
+    let refresh = game::market::refresh_game(&pool, &fake, game_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let gone = refresh.removed[0];
+    let address = &fake.get(gone).Address;
+
+    let expected = format!("{address} is no longer on the market (a market refresh took it off).");
+    let err = agent
+        .call("buy", json!({ "game_id": game_id, "bbl": gone }))
+        .await
+        .unwrap_err();
+    assert_eq!(err, expected);
+    let err = agent
+        .call("start_auction", json!({ "game_id": game_id, "bbl": gone }))
+        .await
+        .unwrap_err();
+    assert_eq!(err, expected);
+
+    // Below the fake's BBLs: never in any game, and no address (the BBL stands in).
+    let never = crate::parcel_api::fake::FIRST_BBL - 1;
+    let err = agent
+        .call("buy", json!({ "game_id": game_id, "bbl": never }))
+        .await
+        .unwrap_err();
+    assert_eq!(err, format!("BBL {never} isn't in this game."));
+}
+
+/// listed_at is history, not a status: a bought listing keeps it, and it's off the market because
+/// it has an owner (what get_game's description and the webapp go by).
+#[tokio::test]
+async fn a_bought_listing_keeps_listed_at_and_is_owned() {
+    let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
+    let app = app(&pool);
+    let (mut agent, game_id, _host, me) = agent_in_running_game(&pool, &app).await;
+    let bbl = listings(&pool, game_id).await[0];
+    agent
+        .call("buy", json!({ "game_id": game_id, "bbl": bbl }))
+        .await
+        .unwrap();
+
+    let snapshot = agent
+        .call("get_game", json!({ "game_id": game_id }))
+        .await
+        .unwrap();
+    let property = snapshot["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["bbl"] == bbl)
+        .unwrap();
+    assert_eq!(property["owner_player_id"], me.to_string());
+    assert!(property["listed_at"].is_string(), "{property}");
+    assert!(!listings(&pool, game_id).await.contains(&bbl));
+    let tools = agent.request("tools/list", json!({})).await;
+    let get_game = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "get_game")
+        .unwrap();
+    assert!(
+        get_game["description"]
+            .as_str()
+            .unwrap()
+            .contains("owner_player_id null and not foreclosed = on the market"),
+        "{get_game}"
     );
 }
