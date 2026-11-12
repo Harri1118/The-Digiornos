@@ -391,3 +391,130 @@ async fn events_older_than_an_hour_are_pruned() {
         .unwrap();
     assert_eq!(left, [recent]);
 }
+
+/// This game's events after `after`, as (type, payload).
+async fn events_after(pool: &PgPool, game_id: Uuid, after: i64) -> Vec<(String, Value)> {
+    sqlx::query_as(
+        "SELECT type, payload FROM game_event WHERE game_id = $1 AND id > $2 ORDER BY id",
+    )
+    .bind(game_id)
+    .bind(after)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// An agent saw the same `property` + `player` pair for one BBL ~20 times in a row. The background
+/// loops only emit when something changed (re-running a tick with nothing due adds nothing, and a
+/// market refresh that changes nothing is silent), and one action is one pair: identical-looking
+/// pairs are distinct changes (here: three invests, each with its own ledger row and new worth).
+#[tokio::test]
+async fn events_come_only_from_changes() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    game::start_game(&pool, &fake, &accounts[0], game_id)
+        .await
+        .unwrap();
+    let me = player_id(&pool, game_id, &accounts[0]).await;
+    let started: chrono::DateTime<Utc> =
+        sqlx::query_scalar("SELECT started_at FROM game WHERE id = $1")
+            .bind(game_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    // Income, penalties, the debt/game-over check: each due tick once, then nothing on re-runs.
+    let mut after = events::last_event_id(&pool, game_id).await.unwrap();
+    for k in 1..=3 {
+        let now = started + game::rules::INCOME_INTERVAL * k + chrono::Duration::seconds(1);
+        for _ in 0..3 {
+            game::income::pay_game(&pool, game_id, now).await.unwrap();
+            game::penalties::charge_game(&pool, game_id, now)
+                .await
+                .unwrap();
+            game::game_over::check_game(&pool, game_id, now)
+                .await
+                .unwrap();
+            presence::sweep(&pool, Instant::now(), Some(game_id)).await;
+        }
+        let new = events_after(&pool, game_id, after).await;
+        let player: Vec<&Value> = new
+            .iter()
+            .filter(|(kind, _)| kind == "player")
+            .map(|(_, p)| p)
+            .collect();
+        assert_eq!(player.len(), 1, "one income event per tick: {new:?}");
+        assert_eq!(player[0]["income"]["tick"], k, "{new:?}");
+        assert!(new.iter().all(|(kind, _)| kind != "property"), "{new:?}");
+        after = events::last_event_id(&pool, game_id).await.unwrap();
+    }
+
+    // A full market whose listings can't be taken off (all on auction): nothing changes, no event.
+    let listed = listings(&pool, game_id).await.len() as i64;
+    sqlx::query(
+        "INSERT INTO game_property (game_id, bbl, worth, listed_at) \
+         SELECT $1, $2 - n, 1000, now() FROM generate_series(1, $3) n",
+    )
+    .bind(game_id)
+    .bind(crate::parcel_api::fake::FIRST_BBL) // below the fake grid: never one of the game's own
+    .bind(30 - listed)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE game_property SET on_auction = true WHERE game_id = $1 AND owner_player_id IS NULL",
+    )
+    .bind(game_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let refresh = game::market::refresh_game(&pool, &fake, game_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        refresh.added.is_empty() && refresh.removed.is_empty(),
+        "{refresh:?}"
+    );
+    let new = events_after(&pool, game_id, after).await;
+    assert!(new.is_empty(), "a refresh that changed nothing: {new:?}");
+
+    // Three invests in one property: three identical-looking pairs, three real changes.
+    let home: i64 = sqlx::query_scalar("SELECT bbl FROM game_property WHERE owner_player_id = $1")
+        .bind(me)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let mut worths = Vec::new();
+    for _ in 0..3 {
+        let done = game::act(
+            &pool,
+            &fake,
+            &accounts[0],
+            game_id,
+            home,
+            Action::Invest,
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        worths.push(done.property.worth);
+    }
+    let new = events_after(&pool, game_id, after).await;
+    let pairs: Vec<&(String, Value)> = new
+        .iter()
+        .filter(|(kind, _)| kind == "property" || kind == "player")
+        .collect();
+    assert_eq!(pairs.len(), 6, "{new:?}");
+    assert!(pairs.chunks(2).all(|pair| *pair == pairs[..2]), "{pairs:?}");
+    assert!(worths.windows(2).all(|w| w[0] < w[1]), "{worths:?}");
+    let invests: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ledger_entry WHERE player_id = $1 AND reason = 'invest'",
+    )
+    .bind(me)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(invests, 3);
+}

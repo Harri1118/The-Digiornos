@@ -22,7 +22,7 @@ Rules for writers: never put another player's private data in a NULL-audience ev
 ```
 Types that exist today (more come from the social/economy contracts):
 - `news`: `{ id, kind, text }` (the news item)
-- `property`: `{ bbl, owner_player_id }` after an action, or `{ market: { added: [bbl], removed: [bbl] }, parcels: [Parcel] }` after a market refresh (`parcels`: the added listings' parcels)
+- `property`: `{ bbl, owner_player_id }` after an action, or `{ market: { added: [bbl], removed: [bbl] }, parcels: [Parcel] }` after a market refresh (`parcels`: the added listings' parcels); a refresh that adds and removes nothing sends no event. One action = one `property` + one `player` event: repeated invests/burns on one property look identical (ids only) but are each a real change
 - `player`: `{ player_ids: [uuid], … }` (money/status changed, `out_reason` when someone goes out), or `{ player_id, joined: true, bbl, parcels: [Parcel] }` on a join (`parcels`: the starting property's)
 - `Parcel` (in `parcels`, 2026-11-11): the parcel exactly as the parcel API sends it (same fields as `POST /games/{id}/parcels`), so clients show new properties without a request. Whole when its JSON is ≤ 4 KB (nearly all: median 706 B); a bigger one comes without `points` / `parts` (keys absent), and clients fetch the whole one from `POST /games/{id}/parcels`. A refresh adds 5–15 listings: ≈ 11 KB typical, ≤ ~60 KB.
 - `game_over`: `{ ended_by: "time_limit" | "last_standing", standings: [...] }` (standings as in the snapshot)

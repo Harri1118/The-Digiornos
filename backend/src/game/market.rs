@@ -148,13 +148,16 @@ pub async fn refresh_game(
         .filter(|p| added.contains(&p.BBL))
         .map(|p| p.for_event())
         .collect();
-    emit(
-        &mut tx,
-        game_id,
-        "property",
-        json!({ "market": { "added": added, "removed": removed }, "parcels": parcels }),
-    )
-    .await?;
+    // No event when nothing changed (a full market, nothing removable): it would only wake clients.
+    if !added.is_empty() || !removed.is_empty() {
+        emit(
+            &mut tx,
+            game_id,
+            "property",
+            json!({ "market": { "added": added, "removed": removed }, "parcels": parcels }),
+        )
+        .await?;
+    }
     tx.commit().await?;
     tracing::info!(
         %game_id,
