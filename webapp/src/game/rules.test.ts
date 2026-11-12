@@ -204,11 +204,17 @@ describe("transfer, auction, sitdown", () => {
         const s = ok(rules.startAuction(game([property(1, ME)]), 1));
         expect(s.news.at(-1)!.text).toBe("Antonio Alto put 1 Test St up for auction.");
         expect(prop(s, 1).on_auction).toBe(true);
-        for (const r of [rules.sell(s, 1), rules.burn(s, 1, rolls(0)), rules.transfer(s, 1, TONY), rules.startAuction(s, 1)]) {
+        for (const r of [rules.sell(s, 1), rules.burn(s, 1, rolls(0)), rules.transfer(s, 1, TONY), rules.startAuction(s, 1), rules.invest(s, 1)]) {
             expect(err(r)).toContain("up for auction");
         }
-        ok(rules.invest(s, 1));
         expect(prop(ok(rules.settleAuction(s, 1, null, 0)), 1).on_auction).toBe(false);
+    });
+    test("invest waits for the property's auction to close", () => {
+        expect(err(rules.invest(game([property(1, ME, { on_auction: true })]), 1))).toContain("up for auction until it closes");
+    });
+    test("income: 1% of worth per tick, nothing while burnt", () => {
+        expect(rules.incomePerTick(property(1, ME, { worth: 64_380 }))).toBe(644);
+        expect(rules.incomePerTick(property(1, ME, { worth: 64_380, status_health: HEALTH.DISREPAIR }))).toBe(0);
     });
     test("settling needs a running auction", () => {
         expect(err(rules.settleAuction(game([property(1, ME)]), 1, TONY, 30_000))).toContain("no longer up for auction");

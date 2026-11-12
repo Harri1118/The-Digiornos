@@ -335,7 +335,7 @@ pub fn burn(me: &Player, p: &Property, address: &str, rng: Rng) -> RuleResult {
 /// Repairs a burnt property (back to Intact) and raises its worth; Enhanced once vested >= half its worth.
 /// Like the webapp, investing posts no news (it's private bookkeeping).
 pub fn invest(me: &Player, p: &Property, address: &str) -> RuleResult {
-    owned_by_me(me, p, address)?;
+    owned_by_me_not_auctioned(me, p, address)?;
     if me.balance < INVEST_STEP {
         return Err(format!(
             "Not enough money: investing costs {}.",
@@ -837,7 +837,7 @@ mod tests {
     }
 
     #[test]
-    fn an_auction_locks_sell_burn_and_transfer_but_not_invest() {
+    fn an_auction_locks_sell_burn_transfer_and_invest() {
         let me = player("Antonio Alto");
         let tony = player("Tony Soprano");
         let p = Property {
@@ -847,7 +847,7 @@ mod tests {
         assert!(err(sell(&me, &p, ADDRESS)).contains("up for auction"));
         assert!(err(burn(&me, &p, ADDRESS, &mut rolls(&[0.0]))).contains("up for auction"));
         assert!(err(transfer(&me, &p, ADDRESS, Some(&tony))).contains("up for auction"));
-        ok(invest(&me, &p, ADDRESS));
+        assert!(err(invest(&me, &p, ADDRESS)).contains("up for auction"));
     }
 
     #[test]

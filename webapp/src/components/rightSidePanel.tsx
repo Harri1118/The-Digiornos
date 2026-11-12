@@ -5,7 +5,7 @@ import { HEALTH, type Property } from "@/entities/property/property";
 import { propertyPicture } from "@/data/propertyArt";
 import type { Player } from "@/entities/player/player";
 import { useGame, type ActionResult } from "@/context/gameContext";
-import { buyPrice, burnPayout, foreclosureChance, GAME_OVER_MESSAGE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
+import { buyPrice, burnPayout, foreclosureChance, GAME_OVER_MESSAGE, incomePerTick, INCOME_INTERVAL_SECONDS, INCOME_RATE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
 
 type RightSidePanelProps = {
     property: Property | null;
@@ -68,7 +68,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
         // Online games have no auctions yet.
         // Online, a property up for auction opens its live auction for anyone (to watch or bid).
         auction: viewAuction ? null : !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
-        invest: !mine ? notMine : me.balance < INVEST_STEP ? `Not enough money (${formatUSD(INVEST_STEP)})` : null,
+        invest: !mine ? notMine : auctioned ?? (me.balance < INVEST_STEP ? `Not enough money (${formatUSD(INVEST_STEP)})` : null),
         sell: !mine ? notMine : auctioned,
         burn: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned ?? (burnt ? "Already burnt: invest to repair it first" : null),
         transfer: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
@@ -120,14 +120,26 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                                 <dt>Vested</dt>
                                 <dd className="panel-detail-value">{formatUSD(property.vested)}</dd>
                             </div>
-                            <div className="panel-detail-row">
-                                <dt>Yield (APY)</dt>
-                                <dd className={`panel-detail-value ${property.vested ? "panel-detail-yield" : ""}`}>
-                                    {property.vested
-                                        ? `+${(property.apy * 100).toFixed(1)}% · ${formatUSD(property.vested * property.apy)}/yr`
-                                        : "—"}
-                                </dd>
-                            </div>
+                            {mode === "online" ? (
+                                // The server's income: INCOME_RATE of its worth every 30 s to its owner.
+                                <div className="panel-detail-row">
+                                    <dt>Income</dt>
+                                    <dd className={`panel-detail-value ${incomePerTick(property) ? "panel-detail-yield" : ""}`}>
+                                        {incomePerTick(property)
+                                            ? `+${formatUSD(incomePerTick(property))} / ${INCOME_INTERVAL_SECONDS} s (${INCOME_RATE * 100}%)`
+                                            : property.status_health === HEALTH.DISREPAIR ? "None while burnt" : "—"}
+                                    </dd>
+                                </div>
+                            ) : (
+                                <div className="panel-detail-row">
+                                    <dt>Yield (APY)</dt>
+                                    <dd className={`panel-detail-value ${property.vested ? "panel-detail-yield" : ""}`}>
+                                        {property.vested
+                                            ? `+${(property.apy * 100).toFixed(1)}% · ${formatUSD(property.vested * property.apy)}/yr`
+                                            : "—"}
+                                    </dd>
+                                </div>
+                            )}
                             <div className="panel-detail-row">
                                 <dt>Times burnt</dt>
                                 <dd className="panel-detail-value">{property.burns}{risk > 0 && !property.foreclosed ? ` · ${Math.round(risk * 100)}% foreclosure risk` : ""}</dd>

@@ -18,6 +18,10 @@ export const JAIL_BASE_CHANCE = 0.5;      // ...each one has a 50% chance of jai
 export const JAIL_CHANCE_STEP = 0.15;     // +15% per foreclosure after that (65%, 80%, 95%, 100%)
 export const INVEST_STEP = 5000;      // Invest spends this much at a time...
 export const INVEST_RETURN = 1.25;    // ...and each $1 adds $1.25 to the property's worth
+// Online only (the server pays it; backend rules.rs INCOME_RATE / INCOME_INTERVAL): every 30 s an
+// owner gets 1% of each unburnt property's worth.
+export const INCOME_RATE = 0.01;
+export const INCOME_INTERVAL_SECONDS = 30;
 export const MIN_SITDOWN_PLAYERS = 2;
 
 // A crew: a named clan. `memberIds` includes the capo. A player is in at most one crew; everyone starts in none.
@@ -162,7 +166,7 @@ export function burn(s: GameState, id: number, rng: Rng): Result {
 
 // Repairs a burnt property (back to Intact) and raises its worth; Enhanced once vested >= half its worth.
 export function invest(s: GameState, id: number): Result {
-    const p = ownedByMe(s, id);
+    const p = ownedByMeNotAuctioned(s, id);
     if (typeof p === "string") return fail(p);
     const owner = me(s);
     if (owner.balance < INVEST_STEP) return fail(`Not enough money: investing costs ${usd(INVEST_STEP)}.`);
@@ -369,4 +373,9 @@ export function standings(players: Player[], properties: Property[]): Standing[]
         })
         .sort((a, b) => b.netWorth - a.netWorth || compareNames(a.player.name, b.player.name));
     return rows.map((r) => ({ ...r, rank: rows.findIndex((o) => o.netWorth === r.netWorth) + 1 }));
+}
+
+// What a property pays its owner every INCOME_INTERVAL_SECONDS online (burnt or foreclosed: nothing).
+export function incomePerTick(p: Property): number {
+    return p.status_health === HEALTH.DISREPAIR || p.foreclosed ? 0 : Math.round(p.worth * INCOME_RATE);
 }

@@ -41,7 +41,7 @@ Reads (`GET`) skip the three game-state 409s (an ended game can still be read un
   - `fell_through` stays in the schema's CHECK but is never written now (overdraw is allowed).
   - `in_debt_since` is updated for both sides (§2.4).
 - **Bidding cap (anti-dumping)**: overdraw is allowed, but not without limit. Without a cap, a crewmate could bid $10M on a $500 house and hand the seller $10M. A bid may not exceed your **bidding power** = `balance + worth of the properties you own − your current high bids in other live auctions`. So the debt you can take on is bounded by what you could sell. This is the economy worker's addition; **the user should confirm it**.
-- `on_auction` already blocks sell, burn, transfer and a second auction (`"<address> is up for auction until it closes."`). Invest stays allowed. A DB partial unique index also allows only one live auction per property.
+- `on_auction` blocks sell, burn, transfer, invest (the user's call, 2026-11-11: no pumping a property mid-auction) and a second auction (`"<address> is up for auction until it closes."`). A DB partial unique index also allows only one live auction per property.
 - Jail: a jailed player can't start an auction, bid or pass (`You're in jail: you can only buy, invest and sell.`).
 
 ### The `Auction` object (one shape everywhere: responses, snapshot, `get_auction`)
