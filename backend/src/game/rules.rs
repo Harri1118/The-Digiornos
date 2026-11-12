@@ -9,7 +9,7 @@ use crate::entities::game::player::{JAILED, Player};
 use crate::entities::game::property::{BURNT, ENHANCED, INTACT, Property};
 
 // TODO: the 10% "close by" discount (NEARBY_DISCOUNT) needs player locations, which the server doesn't have yet.
-pub const SELL_MARKUP: f64 = 1.3; // selling pays 30% over the property's worth
+pub const SELL_MARKUP: f64 = 1.3; // selling pays 30% over the property's worth (not over what investing added since the last burn)
 pub const BURN_MARKUP: f64 = 1.6; // burning pays 60% over its insured worth (not what investing added since the last burn)
 pub const BURNT_WORTH: f64 = 0.25; // a burnt property is worth 25% of what it was
 pub const FORECLOSURE_FROM_BURN: i32 = 4; // from a property's 4th burn on...
@@ -119,8 +119,10 @@ pub struct Outcome {
 
 pub type RuleResult = Result<Outcome, String>;
 
+/// The markup isn't paid on the worth investments added since the last burn (`uninsured`): that's
+/// paid back at 1.0x. Otherwise investing $5,000 (+$6,250 worth) and selling would pay $8,125.
 pub fn sell_price(p: &Property) -> i64 {
-    js_round(p.worth as f64 * SELL_MARKUP)
+    p.worth + js_round((SELL_MARKUP - 1.0) * (p.worth - p.uninsured).max(0) as f64)
 }
 /// Insurance pays on the worth investments haven't added since the last burn: otherwise investing
 /// $5,000 (+$6,250 worth) and burning would pay $10,000, doubling your money every cycle.
@@ -547,6 +549,50 @@ mod tests {
         let me = player("Antonio Alto");
         let tony = player("Tony Soprano");
         assert!(err(sell(&me, &property(Some(&tony)), ADDRESS)).contains("don't own"));
+    }
+
+    /// The exploit: invest everything into one property and sell it turned $100k into ~$162k.
+    /// The markup isn't paid on the worth investments added since the last burn.
+    #[test]
+    fn the_sale_markup_skips_investment_since_the_last_burn() {
+        let me = player("Antonio Alto");
+        let lot = Property {
+            worth: 10_000,
+            ..property(Some(&me))
+        };
+        assert_eq!(sell_price(&lot), 13_000, "never invested: 1.3x");
+        let once = ok(invest(&me, &lot, ADDRESS));
+        let twice = ok(invest(&once.player, &once.property, ADDRESS));
+        assert_eq!(
+            (twice.property.worth, twice.property.uninsured),
+            (22_500, 12_500)
+        );
+        assert_eq!(sell_price(&twice.property), 25_500); // 22,500 + 0.3 x 10,000
+        let sold = ok(sell(&twice.player, &twice.property, ADDRESS));
+        assert_eq!(sold.cash, Some((25_500, "sell")));
+        assert_eq!(sold.player.balance, 100_000 - 10_000 + 25_500);
+
+        // A burn resets uninsured, so the markup applies to all of the burnt worth again.
+        let burnt = ok(burn(
+            &twice.player,
+            &twice.property,
+            ADDRESS,
+            &mut rolls(&[0.99]),
+        ))
+        .property;
+        assert_eq!((burnt.worth, burnt.uninsured), (5_625, 0));
+        assert_eq!(sell_price(&burnt), 7_313); // 5,625 + round(1,687.5)
+    }
+
+    #[test]
+    fn the_sale_markup_is_never_negative() {
+        let me = player("Antonio Alto");
+        let p = Property {
+            worth: 5_000,
+            uninsured: 6_250,
+            ..property(Some(&me))
+        };
+        assert_eq!(sell_price(&p), 5_000);
     }
 
     #[test]

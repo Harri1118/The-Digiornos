@@ -8,7 +8,7 @@ import type { NewsItem, NewsKind } from "@/data/sampleNews";
 // the backend will run the same rules for real.
 
 export const NEARBY_DISCOUNT = 0.1;   // buying a property close by costs 10% less
-export const SELL_MARKUP = 1.3;       // selling pays 30% over the property's worth
+export const SELL_MARKUP = 1.3;       // selling pays 30% over the property's worth (not over what investing added since the last burn)
 export const BURN_MARKUP = 1.6;       // burning pays 60% over its insured worth (not what investing added since the last burn)
 export const BURNT_WORTH = 0.25;      // a burnt property is worth 25% of what it was
 export const FORECLOSURE_FROM_BURN = 4;   // from a property's 4th burn on...
@@ -58,7 +58,9 @@ export const NOT_STARTED_MESSAGE = "The game hasn't started yet."; // same text 
 
 export const isJailed = (player: Player) => player.status === PLAYER_STATUS.JAILED;
 export const crewOf = (s: Pick<GameState, "crews">, playerId: string) => s.crews.find((c) => c.memberIds.includes(playerId));
-export const sellPrice = (p: Property) => Math.round(p.worth * SELL_MARKUP);
+// The markup isn't paid on the worth investments added since the last burn (`uninsured`): that's
+// paid back at 1.0x. Otherwise investing $5,000 (+$6,250 worth) and selling would pay $8,125.
+export const sellPrice = (p: Property) => p.worth + Math.round((SELL_MARKUP - 1) * Math.max(0, p.worth - p.uninsured));
 // Insurance pays on the worth investments haven't added since the last burn: otherwise investing
 // $5,000 (+$6,250 worth) and burning would pay $10,000, doubling your money every cycle.
 export const burnPayout = (p: Property) => Math.round(Math.max(0, p.worth - p.uninsured) * BURN_MARKUP);

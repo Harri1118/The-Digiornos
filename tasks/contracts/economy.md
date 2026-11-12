@@ -191,7 +191,7 @@ Per in-game hour, a property costs 2% of its worth + $50, i.e. ~2.5%/h on a medi
 | over-extended (8 listings, all-in) | ~$95k | ~$5k | ~$2.3k | **hour 3 (6 min)** | in debt | in debt at 6 min, **out at 16 min** unless they sell |
 | burn-cycler (4 properties, 3 burns each, sitting burnt) | small worth | varies | ~$4.0k upkeep alone | when payouts run dry | | upkeep eats ~$56k |
 
-So the careful player never goes negative, and the over-extended one does. The fix is always the same: **sell** (1.3× worth) to get back above $0, so debt is a liquidity crunch, not a death sentence. That's the window the debt rule gives (a third of the game's length, §2.2). The rule of thumb for players: keep enough cash for the rest of the game's charges.
+So the careful player never goes negative, and the over-extended one does. The fix is always the same: **sell** (1.3× worth, §2d) to get back above $0, so debt is a liquidity crunch, not a death sentence. That's the window the debt rule gives (a third of the game's length, §2.2). The rule of thumb for players: keep enough cash for the rest of the game's charges.
 - Why 2% and not 3%: over a 30-min game, 2% × 14 = 28% of a property's worth, just under the 30% sell markup, so holding still beats nothing but loses to flipping. At 3% (42%), holding anything all game would be a guaranteed loss.
 - Why a $50 flat base, not more: the starting house is worth ~$1k; at $200/h, upkeep alone would cost more than the house over a 30-min game.
 - Why $150 per burn ×2 in Disrepair: a burn pays 1.6× insured worth (§2c) (≈ $15.6k on a median listing). Upkeep should make a scorched portfolio a real liability (~$1k/h per thrice-burnt, unrepaired property) without cancelling the burn payout itself.
@@ -221,10 +221,19 @@ When a player goes from ≥ $0 to < $0 (any cause), news (`debt`): `<name> is in
 ## 2c. Burn insurance (user decision, 2026-11-11: closes the invest → burn loop)
 - **The exploit:** Invest spends $5,000 for +$6,250 of worth, Burn paid 1.6 × worth, investing repairs a burnt property, and neither has a cooldown: each $5k invested came back as $10k by burning, doubling your money every cycle.
 - **The rule: investment since the last burn isn't insured.** Each property has `uninsured` (`game_property.uninsured bigint NOT NULL DEFAULT 0`, migration 38): every Invest adds `round(INVEST_STEP × INVEST_RETURN)` = $6,250; a burn (paid or foreclosed) resets it to 0. **Burn pays `round(BURN_MARKUP × max(0, worth − uninsured))`.** `vested` (lifetime total: Enhanced, renovations) is unchanged.
-- Unchanged: a burnt property is still worth `BURNT_WORTH` (25%) of its whole worth; foreclosure and jail odds; investing still raises worth (+$1,250 net worth per $5k), earns income and sells at 1.3×.
+- Unchanged: a burnt property is still worth `BURNT_WORTH` (25%) of its whole worth; foreclosure and jail odds; investing still raises worth (+$1,250 net worth per $5k) and earns income (selling it: §2d).
 - It's the property's: it stays when the property changes hands (sell → market → buy, auction, transfer, an out player's properties going back on the market), so a pumped property can't be handed to someone else to burn at full value.
 - Example: a $10,000 lot, invest twice → worth $22,500, uninsured $12,500 → burn pays 1.6 × 10,000 = **$16,000**, worth → $5,625, uninsured → 0. Invest (repairs) → worth $11,875, uninsured $6,250 → the next burn pays 1.6 × 5,625 = **$9,000**.
 - `uninsured` is on every property in the snapshot (REST and MCP `get_game`); the webapp's "Burn (Collect Insurance)" quote uses the same formula (`burnPayout` in `webapp/src/game/rules.ts`).
+
+---
+
+## 2d. Sale markup (user decision, 2026-11-11: closes the invest → sell loop)
+- **The exploit:** Sell paid 1.3 × worth, so investing $95k into one property (+$118,750 worth) and selling it turned $100k into ~$162k at once (+62% on everything invested). In a 12-agent test game every winner did exactly that.
+- **The rule: the markup isn't paid on investment since the last burn.** Same `uninsured` column as §2c (no migration). **Sell pays `worth + round((SELL_MARKUP − 1) × max(0, worth − uninsured))`**: invested worth comes back at 1.0×, the rest at 1.3×. A never-invested property still sells for 1.3 × worth.
+- Unchanged: the burn rule (§2c), the 3-minute buy/sell cooldown, income, and `uninsured`'s semantics (+$6,250 per invest, reset to 0 on a burn, stays with the property when it changes hands).
+- Example: buy a $10,000 listing, invest twice → worth $22,500, uninsured $12,500 → sell pays 22,500 + 0.3 × 10,000 = **$25,500** (not $29,250). After a burn (uninsured 0) the markup applies to all of the burnt worth: $5,625 sells for **$7,313**.
+- The webapp's "Sell" quote uses the same formula (`sellPrice` in `webapp/src/game/rules.ts`); the MCP guide and the `sell` tool say so.
 
 ---
 
@@ -319,7 +328,7 @@ Results are the same JSON as REST. Errors carry the same message text. The MCP g
 
 - **22 `out_players`**: `auction.status` CHECK + `cancelled`; `bid.voided_at timestamptz`; and `game_event.type` CHECK rebuilt with realtime's `presence` (20 had rewritten it without it).
 - Also in 20: `auction.address text` (the street address, stored at the start).
-- **38 `burn_insurance`**: `game_property.uninsured bigint NOT NULL DEFAULT 0` (§2c).
+- **38 `burn_insurance`**: `game_property.uninsured bigint NOT NULL DEFAULT 0` (§2c; also excluded from the sale markup, §2d).
 - **37 `income`**: `game.income_ticks_paid int NOT NULL DEFAULT 0`; `ledger_entry_reason_check` + `income` (keeps every earlier reason).
 
 **Coordination (shared CHECK lists):** `news_item_kind_check`, `game_event_type_check` and `ledger_entry_reason_check` are redefined with DROP + ADD. Any later migration that redefines them (Social 25–29) **must keep** `tax`, `debt` (news), `penalty` (events), `tax`, `upkeep`, `income` (ledger), plus realtime's `presence`. A test (`tests/db.rs`) inserts every value, so a dropped one fails loudly.

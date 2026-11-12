@@ -202,7 +202,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                     <TrendingUp size={16} aria-hidden="true" /> Invest {formatUSD(INVEST_STEP)}
                     {investPresses > 0 && <span key={investPresses} className="panel-btn-burst" aria-hidden="true" />}
                 </button>
-                <button type="button" className="panel-btn panel-btn-sell panel-btn-priced" disabled={!!reasons.sell} title={reasons.sell ?? "Sell at 30% over its worth"} onClick={() => run(actions.sell)}>
+                <button type="button" className="panel-btn panel-btn-sell panel-btn-priced" disabled={!!reasons.sell} title={reasons.sell ?? (property.uninsured > 0 ? "Sell at 30% over its worth (investments since the last burn aren't marked up)" : "Sell at 30% over its worth")} onClick={() => run(actions.sell)}>
                     <span className="panel-btn-label"><Tag size={16} aria-hidden="true" /> Sell</span>
                     <span className="panel-btn-price">+{formatUSD(sellPrice(property))}</span>
                 </button>

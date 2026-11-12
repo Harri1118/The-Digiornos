@@ -71,6 +71,27 @@ describe("sell", () => {
     test("only your own properties", () => {
         expect(err(rules.sell(game([property(1, TONY)]), 1))).toContain("don't own");
     });
+    // The exploit: investing everything into one property and selling it paid +62% at once.
+    test("doesn't mark up the worth investments added since the last burn", () => {
+        let s = game([property(1, ME, { worth: 10_000 })]);
+        expect(rules.sellPrice(prop(s, 1))).toBe(13_000); // never invested: 1.3x
+        s = ok(rules.invest(ok(rules.invest(s, 1)), 1));
+        expect(prop(s, 1)).toMatchObject({ worth: 22_500, uninsured: 12_500 });
+        const quote = rules.sellPrice(prop(s, 1)); // the right panel's "Sell +$X"
+        expect(quote).toBe(25_500); // 22,500 + 0.3 x 10,000
+        const a = ok(rules.sell(s, 1));
+        expect(meOf(a).balance - meOf(s).balance).toBe(quote);
+        expect(meOf(a).balance).toBe(100_000 - 10_000 + 25_500);
+    });
+    test("after a burn the markup applies to all of the burnt worth", () => {
+        const s = ok(rules.invest(ok(rules.invest(game([property(1, ME, { worth: 10_000 })]), 1)), 1));
+        const burnt = prop(ok(rules.burn(s, 1, rolls(0.99))), 1);
+        expect(burnt).toMatchObject({ worth: 5_625, uninsured: 0 });
+        expect(rules.sellPrice(burnt)).toBe(7_313); // 5,625 + round(1,687.5)
+    });
+    test("the markup is never negative", () => {
+        expect(rules.sellPrice(property(1, ME, { worth: 5_000, uninsured: 6_250 }))).toBe(5_000);
+    });
 });
 
 describe("burn", () => {

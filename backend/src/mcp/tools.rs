@@ -584,7 +584,7 @@ impl DigiornosMcp {
     }
 
     #[tool(
-        description = "Sell your property for its worth x 1.3. Then a 3-minute cooldown on your buys and sells."
+        description = "Sell your property for its worth plus 30% of the worth not added by investments since its last burn (worth - uninsured). Then a 3-minute cooldown on your buys and sells."
     )]
     async fn sell(
         &self,

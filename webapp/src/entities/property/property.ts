@@ -53,7 +53,7 @@ export type Property = {
   details: PropertyDetails | null;
   listed_at: string | null; // when it was put on the market; null = a starting property
   vested: number; // renovation money players have put into the property (Invest)
-  uninsured: number; // worth investments added since the last burn: burning doesn't insure it (burnPayout)
+  uninsured: number; // worth investments added since the last burn: burning doesn't insure it (burnPayout), selling doesn't mark it up (sellPrice)
   apy: number;    // annual yield on `vested`, as a fraction (0.065 = 6.5%)
   burns: number;  // times it has been burnt; from the 4th burn on, the bank may foreclose
   foreclosed: boolean; // seized by the bank: no owner and off the market for good

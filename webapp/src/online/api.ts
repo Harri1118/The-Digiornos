@@ -81,7 +81,7 @@ export type ServerProperty = {
   health: "intact" | "enhanced" | "burnt";
   listed_at: string | null;
   vested: number;
-  uninsured: number; // worth investments added since the last burn (not insured)
+  uninsured: number; // worth investments added since the last burn (not insured or marked up on a sale)
   apy: number;
   burns: number;
   foreclosed: boolean;

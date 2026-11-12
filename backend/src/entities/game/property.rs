@@ -12,7 +12,7 @@ pub struct Property {
     pub health: String,                   // intact | enhanced | burnt
     pub listed_at: Option<DateTime<Utc>>, // None = a starting property
     pub vested: i64,                      // lifetime total invested
-    pub uninsured: i64, // worth investments added since the last burn: not insured
+    pub uninsured: i64, // worth investments added since the last burn: not insured or marked up on a sale
     pub apy: f64,
     pub burns: i32,
     pub foreclosed: bool,
