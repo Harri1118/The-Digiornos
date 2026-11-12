@@ -55,3 +55,7 @@
 - Pointer-drift checks: Playwright moves the mouse to whole pixels, so anchor `view.toMap` at the same integer point (`x = Math.round(left + …)`, `sx = x - left`); a sub-pixel anchor reads as ~2.7 px of fake drift after 4 wheel steps in (it scales with zoom), 0.000 px once fixed.
 - `innerText` of anything inside a closed `<details>` is "": open the section before reading a list (a reload re-collapses it).
 - `page.waitForResponse` registered after the click can miss a fast response: create the promise before clicking.
+
+## Test fixtures vs random game state; MCP calls emit presence (2026-11-11)
+- **What happened:** a test inserted filler listings at `FIRST_BBL + 801…830`; the game's random start listings sometimes took one of those BBLs, so the test failed ~1 run in 5 with a duplicate key. **Rule:** hand-made rows go outside what the fake can deal (below `FIRST_BBL`), and run a new test several times before committing it.
+- An agent's first MCP call in a game emits a `presence` (online) event. Tests that count events after a cursor must take the cursor after the agent's first call.
