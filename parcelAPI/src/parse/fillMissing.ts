@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { basename } from "node:path";
+import { migrationSql } from "../prepareDB/preparedb";
 
 // Distances are in miles. One degree of latitude is ~69 miles everywhere; one degree of longitude is
 // ~52.4 miles at NYC's latitude (69.17 x cos 40.7°). Kept as SQL real literals: a JS number 69.0
@@ -121,9 +122,8 @@ export function fillMissingValues(dbPath: string, onStep: (step: string) => void
   const countWhere = (where: string) => (db.query(`SELECT COUNT(*) AS n FROM properties WHERE ${where}`).get() as { n: number }).n;
   db.run("BEGIN");
   try {
-    step("latitude index", () => db.run(`
-      CREATE INDEX properties_latitude
-      ON properties (Latitude, Longitude, BoroCode, ZipCode, curmkttot, AssessTot, AssessLand, curtaxclass)`), () => "built");
+    // migrations/build/fill_missing_setup.sql: the covering latitude index + the temp `missing` table.
+    step("latitude index", () => db.run(migrationSql("build/fill_missing_setup.sql")), () => "built");
     const noZip = countWhere("ZipCode IS NULL");
     const fillZip = db.prepare(FILL_ZIP);
     for (const miles of ZIP_SEARCH_MILES) {
@@ -134,7 +134,6 @@ export function fillMissingValues(dbPath: string, onStep: (step: string) => void
     counts.zipsLeft = countWhere("ZipCode IS NULL");
     counts.zips = noZip - counts.zipsLeft;
 
-    db.run("CREATE TEMP TABLE missing (BBL INTEGER PRIMARY KEY)");
     counts.missing = db.run("INSERT INTO missing SELECT BBL FROM properties WHERE curmkttot IS NULL OR curmkttot = 0").changes;
     const pass = db.prepare(ESTIMATE_PASS);
     for (const miles of SEARCH_MILES) {
@@ -142,8 +141,7 @@ export function fillMissingValues(dbPath: string, onStep: (step: string) => void
     }
     counts.left = countWhere("curmkttot IS NULL OR curmkttot = 0");
 
-    db.run("DROP TABLE missing");
-    db.run("DROP INDEX properties_latitude");
+    db.run(migrationSql("build/fill_missing_teardown.sql"));
     db.run("COMMIT");
   } catch (error) {
     db.run("ROLLBACK");

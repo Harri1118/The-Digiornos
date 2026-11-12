@@ -151,8 +151,10 @@ the MapPLUTO shapefile zip (`ZIP_LINK`) and the prices CSV (`CSV_ZIP_LINK` or `C
 `https://`, `file://` or `s3://`), parses and joins them into `properties` in `locations.sqlite`
 (`src/prepareDB/preparedb.ts`), and swaps the file in only when complete. A database is rebuilt
 when its stamp is older than `SCHEMA_VERSION` or it lacks one of `REQUIRED_COLUMNS` (both in
-`preparedb.ts`). Railway's health check passes only once the API is served, so a failed build never
-replaces a working deployment.
+`preparedb.ts`). The DDL is plain SQL: the schema in `parcelAPI/migrations/*.sql` (applied in name
+order to every fresh build), the fill step's temporary index and table in `migrations/build/`.
+Railway's health check passes only once the API is served, so a failed build never replaces a
+working deployment.
 
 **Property type.** `src/parse/propertyType.ts` maps each parcel to one of MapPLUTO's 11 land-use
 labels ("One & two family homes" … "Vacant land"), from the first source that decides: `LandUse`,
