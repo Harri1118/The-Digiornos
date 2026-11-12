@@ -7,6 +7,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::entities::account::Account;
@@ -15,6 +16,7 @@ use crate::entities::game::{ENDED, Game, IN_PROGRESS, LOBBY};
 use crate::error::{ApiError, ApiResult};
 use crate::game::rules::{self, usd};
 use crate::game::{emit, find_game, load_player, lock_game, member_id, post_news};
+use crate::parcel_api::ParcelApi;
 
 /// How often the background loop looks for games to end or tear down.
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(5);
@@ -391,19 +393,40 @@ pub async fn teardown_if_due(
     Ok(true)
 }
 
+/// After a game is torn down: the parcel store (the backend's SQLite) drops every parcel that no
+/// game left in the database uses, so the next game starts from an empty store. Returns how many
+/// it dropped.
+pub async fn purge_parcels(
+    pool: &PgPool,
+    parcels: &dyn ParcelApi,
+    game_id: Uuid,
+) -> Result<u64, String> {
+    let keep: Vec<i64> = sqlx::query_scalar("SELECT DISTINCT bbl FROM game_property")
+        .fetch_all(pool)
+        .await
+        .map_err(|err| err.to_string())?;
+    parcels.game_torn_down(game_id, &keep).await
+}
+
 /// The background task (spawned in main): ends games that are due and tears down ended games past
 /// the grace period. Restart-safe: it works only from what's in the database.
-pub async fn run(pool: PgPool, grace: Duration) {
+pub async fn run(pool: PgPool, parcels: Arc<dyn ParcelApi>, grace: Duration) {
     let mut every = tokio::time::interval(TICK);
     loop {
         every.tick().await;
-        if let Err(err) = crate::logging::tick("game_over", tick(&pool, Utc::now(), grace)).await {
+        let ticked = tick(&pool, parcels.as_ref(), Utc::now(), grace);
+        if let Err(err) = crate::logging::tick("game_over", ticked).await {
             tracing::error!(error = %err, "game-over loop tick failed");
         }
     }
 }
 
-async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<()> {
+async fn tick(
+    pool: &PgPool,
+    parcels: &dyn ParcelApi,
+    now: DateTime<Utc>,
+    grace: Duration,
+) -> ApiResult<()> {
     // Auctions whose time is up, then the hourly tax and upkeep, then income, then the game itself (economy.md).
     if let Err(err) = crate::game::auctions::tick(pool, now).await {
         tracing::error!(error = %err, "auction tick failed");
@@ -455,7 +478,13 @@ async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<(
             .await?;
     for game_id in ended {
         match teardown_if_due(pool, game_id, now, grace).await {
-            Ok(_) => {} // "game torn down" is logged by teardown_if_due
+            Ok(true) => {
+                // "game torn down" is logged by teardown_if_due; then its parcels go too.
+                if let Err(err) = purge_parcels(pool, parcels, game_id).await {
+                    tracing::error!(%game_id, error = %err, "purging the parcel store failed");
+                }
+            }
+            Ok(false) => {}
             Err(err) => tracing::error!(%game_id, error = %err, "tearing down a game failed"),
         }
     }

@@ -72,6 +72,11 @@ pub trait ParcelApi: Send + Sync {
     fn game_started<'a>(&'a self, _game_id: Uuid, _starting: &'a [i64]) -> ParcelResult<'a, ()> {
         Box::pin(async { Ok(()) })
     }
+    /// A game ended and was torn down: the parcel store drops every parcel but `keep` (those of
+    /// the games still in the database) and returns how many it dropped; 0 for the parcel API.
+    fn game_torn_down<'a>(&'a self, _game_id: Uuid, _keep: &'a [i64]) -> ParcelResult<'a, u64> {
+        Box::pin(async { Ok(0) })
+    }
 }
 
 /// The real parcel API over HTTP (`PARCEL_URL`).

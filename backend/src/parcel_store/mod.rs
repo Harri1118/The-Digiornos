@@ -82,6 +82,20 @@ impl ParcelStore {
         Ok(deleted)
     }
 
+    /// Deletes every stored parcel except `keep`; returns how many it deleted. Called when a game
+    /// is torn down, so the next game starts from an empty store (the games still in the database
+    /// keep theirs).
+    pub async fn retain(&self, keep: &[i64]) -> Result<u64, sqlx::Error> {
+        let keep = serde_json::to_string(keep).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+        Ok(
+            sqlx::query("DELETE FROM parcel WHERE bbl NOT IN (SELECT value FROM json_each(?))")
+                .bind(keep)
+                .execute(&self.pool)
+                .await?
+                .rows_affected(),
+        )
+    }
+
     /// How many parcels are stored (the startup line).
     pub async fn count(&self) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar("SELECT count(*) FROM parcel")

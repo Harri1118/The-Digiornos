@@ -458,3 +458,64 @@ async fn concurrent_misses_ask_the_parcel_api_once() {
     );
     assert_eq!(fake.lookup_calls.load(Ordering::SeqCst), 1);
 }
+
+/// When an ended game is torn down, the parcel store drops its parcels, keeping only those of the
+/// games still in the database (a lobby being joined meanwhile keeps its starting properties), so
+/// the next game starts from scratch.
+#[tokio::test]
+async fn tearing_down_a_game_purges_its_parcels_from_the_store() {
+    let s = setup().await;
+    let (ended, accounts) = lobby(&s.pool, s.parcels.as_ref(), 2).await;
+    game::start_game(&s.pool, s.parcels.as_ref(), &accounts[0], ended)
+        .await
+        .unwrap();
+    let ended_bbls = game_bbls(&s.pool, ended).await;
+    assert_eq!(stored(&s.db, &ended_bbls).await, ended_bbls);
+    // Another game's lobby fills meanwhile.
+    let (waiting, _) = lobby(&s.pool, s.parcels.as_ref(), 2).await;
+    let waiting_bbls = game_bbls(&s.pool, waiting).await;
+    assert_eq!(stored(&s.db, &waiting_bbls).await, waiting_bbls);
+
+    for account in &accounts {
+        crate::game::game_over::flip(&s.pool, account, ended, chrono::Utc::now())
+            .await
+            .ok();
+    }
+    let ended_at: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT ended_at FROM game WHERE id = $1")
+            .bind(ended)
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+    let grace = chrono::Duration::seconds(120);
+    assert!(
+        crate::game::game_over::teardown_if_due(&s.pool, ended, ended_at + grace, grace)
+            .await
+            .unwrap()
+    );
+    let dropped = crate::game::game_over::purge_parcels(&s.pool, s.parcels.as_ref(), ended)
+        .await
+        .unwrap();
+
+    // Tests share the database, and other tests' games may use the same (fake) BBLs: what must
+    // hold is that nothing stays stored that no remaining game uses.
+    let in_use: BTreeSet<i64> = sqlx::query_scalar("SELECT DISTINCT bbl FROM game_property")
+        .fetch_all(&s.pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    let all: BTreeSet<i64> = ended_bbls.union(&waiting_bbls).copied().collect();
+    let left = stored(&s.db, &all).await;
+    assert!(
+        left.is_subset(&in_use),
+        "stored but unused: {:?}",
+        left.difference(&in_use)
+    );
+    assert_eq!(
+        stored(&s.db, &waiting_bbls).await,
+        waiting_bbls,
+        "the lobby keeps its own"
+    );
+    assert_eq!(dropped as usize, all.len() - left.len());
+}

@@ -120,6 +120,19 @@ impl ParcelApi for StoringParcelApi {
         })
     }
 
+    /// The game is gone from the database: drop its parcels (everything not in `keep`).
+    fn game_torn_down<'a>(&'a self, game_id: Uuid, keep: &'a [i64]) -> ParcelResult<'a, u64> {
+        Box::pin(async move {
+            let deleted = self
+                .store
+                .retain(keep)
+                .await
+                .map_err(|err| format!("parcel store: {err}"))?;
+            tracing::info!(%game_id, deleted, kept = keep.len(), "parcel store purged after the game ended");
+            Ok(deleted)
+        })
+    }
+
     fn lookup<'a>(&'a self, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>> {
         Box::pin(async move {
             let mut unique = bbls.to_vec();

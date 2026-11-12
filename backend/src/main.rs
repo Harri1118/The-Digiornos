@@ -42,7 +42,7 @@ async fn main() {
             Arc::new(parcel_api::HttpParcelApi::new(&parcel_url)),
         ));
     tokio::spawn(game::market::run(pool.clone(), parcels.clone()));
-    tokio::spawn(game::game_over::run(pool.clone(), grace));
+    tokio::spawn(game::game_over::run(pool.clone(), parcels.clone(), grace));
     // Realtime: committed events pushed by Postgres (LISTEN/NOTIFY) to the WebSocket and MCP.
     game::events::start_listener(&database_url);
     tokio::spawn(game::presence::run(pool.clone()));
