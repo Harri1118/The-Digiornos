@@ -1,33 +1,29 @@
 import { useState } from "react";
 import { Maximize2, Minus, X } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
-import ChatComposer, { ChatLog, chatMessage, type ChatMessage } from "./chatComposer";
+import type { Player } from "@/entities/player/player";
+import { useUiActions } from "@/context/uiActions";
+import { AvatarContent } from "../playerAvatar";
+import ChatComposer, { ChatLog, type ChatMessage } from "./chatComposer";
 
 type ChatBoxProps = {
   // Shown in a header bar, with a close button when onClose is given.
   title?: string;
-  // Profile picture shown next to the title (the other player's), if they have one.
-  avatar?: string;
+  // The other player: their avatar next to the title opens their stats.
+  player?: Player;
   onClose?: () => void;
 };
 
-export default function ChatBox({ title, avatar, onClose }: ChatBoxProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: "welcome", kind: "text", text: "Hello! How can I help you today?", mine: false },
-  ]);
+// A dev game's DM window: starts empty (I write first), and nobody answers (dev bots don't talk;
+// real replies come from agents in online games).
+export default function ChatBox({ title, player, onClose }: ChatBoxProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const drag = useDraggable<HTMLDivElement>();
   const [minimized, setMinimized] = useState(false);
+  const { openPlayerStats } = useUiActions();
 
-  const post = (message: ChatMessage) => {
-    setMessages((prev) => [...prev, message]);
-    // Simulate a reply after 1 second to what the user says (not to command results).
-    if (message.kind === "system" || message.kind === "notice") return;
-    const said = message.kind === "text" ? message.text : message.emoji;
-    setTimeout(() => {
-      setMessages((prev) => [...prev, chatMessage({ kind: "text", text: `Got your message: ${said}`, mine: false })]);
-    }, 1000);
-  };
+  const post = (message: ChatMessage) => setMessages((prev) => [...prev, message]);
 
   return (
     <div
@@ -41,7 +37,17 @@ export default function ChatBox({ title, avatar, onClose }: ChatBoxProps) {
         // The header is the drag handle (its buttons still click normally).
         <div className="chatbox-header chatbox-header-draggable" onPointerDown={drag.onPointerDown}>
           <span className="chatbox-person">
-            {avatar && <img className="chatbox-avatar" src={avatar} alt="" />}
+            {player && (
+              <button
+                type="button"
+                className="avatar-btn other-player-avatar other-player-avatar-opponent chatbox-person-avatar"
+                aria-label={`Show ${player.name}'s stats`}
+                title="Show stats"
+                onClick={() => openPlayerStats(player.id)}
+              >
+                <AvatarContent player={player} />
+              </button>
+            )}
             <span className="chatbox-title">{title}</span>
           </span>
           <span className="window-controls">
@@ -65,7 +71,7 @@ export default function ChatBox({ title, avatar, onClose }: ChatBoxProps) {
       {/* Minimized: only the header shows. Messages and the draft live in state, so nothing is lost. */}
       {!minimized && (
         <>
-          <ChatLog messages={messages} />
+          <ChatLog messages={messages} empty="Say something to start the conversation." />
           <ChatComposer onPost={post} value={draft} onChange={setDraft} />
         </>
       )}

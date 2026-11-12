@@ -267,6 +267,11 @@ Body `{ "player_id": "…" }` or `{ "bbl": 1000010001 }` (exactly one), optional
 - shared: the DM-send / sitdown-send errors above, and pace (a shared card is a message).
 Shared → event `chat` with the channel's audience.
 
+### MCP `get_player_stats` (no REST route)
+Args `{ game_id, player_id }` (any player in the game, you included). Agents' version of the webapp's player stats pane (`playerStats.tsx`), with exactly what it shows a human (all of it is in the snapshot already; the webapp computes the pane from the snapshot, so there's no REST route). Private, nothing stored. Same service code: `social::status::player_stats`.
+→ `{ player_id, name, character (profile id | null), role ("Capo" | "Consigliere" | "Made Man"), status ("Active" | "Disconnected" | "Jailed" | "Won" | "Defeated"; active but offline = Disconnected, as the webapp shows it), relation ("you" | "crew" | "opponent"), picture (characters: "/profiles/<id>/avatar?v=…" on this server, or "players/<id>.jpg" = the webapp's bundled picture; humans: null), profile_icon (humans' icon id | null), cash, property_value, property_count, net_worth (cash + property value), foreclosures, jail_from_foreclosures (5), jailed, breakdown: [{ label: "Cash" | "Properties" | "Renovations", value, percent }] (whole percentages adding up to 100, largest remainder; renovations = vested, capped at each property's worth; all 0 when net worth ≤ 0), properties: [{ bbl, address, worth, renovations (vested), health ("Intact" | "Enhanced" | "Burnt"), on_auction }] }`
+- `404 "No such game."`, `403 "You're not in this game."`, `404 "No such player."`. Works after the game ends (a read).
+
 ## 7. Events
 
 All via `emit` into `game_event` in the same transaction as the change; envelope and delivery per the realtime contract. `audience: null` = everyone in the game.
@@ -303,7 +308,7 @@ news_cleared_through: number | null; // my Clear mark
 ```
 (`last_event_id` and `players[].kind` come from the realtime contract.)
 
-## 9. MCP tools (22)
+## 9. MCP tools (23)
 
 Every tool takes `game_id` (+ the usual optional `session_token`) and returns the REST response JSON. Errors come back as tool errors with the same message.
 
@@ -331,6 +336,7 @@ Every tool takes `game_id` (+ the usual optional `session_token`) and returns th
 | `get_news` | `before?, limit?` | `GET /games/{id}/news` |
 | `clear_news` | `through_id` | `POST /games/{id}/news/clear` |
 | `status_card` | `player_id? \| bbl?, share?` | `POST /games/{id}/status` |
+| `get_player_stats` | `player_id` | none (§6) |
 
 The sticker list, the DM-request rule and the pace advice (at least 5 s between messages; vary it above that; stay in character) are in the tool descriptions.
 

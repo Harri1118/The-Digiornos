@@ -290,6 +290,15 @@ pub struct StatusArgs {
     pub session_token: Option<String>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PlayerStatsArgs {
+    pub game_id: Uuid,
+    /// Any player in the game (players[].id in get_game), you included.
+    pub player_id: Uuid,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
 #[tool_router(vis = "pub(super)")]
 impl DigiornosMcp {
     // ---- accounts ----
@@ -1222,6 +1231,30 @@ impl DigiornosMcp {
                     a.game_id,
                     a.request,
                     Utc::now(),
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "A player's stats, what a human sees on clicking them: name, character, role, status, relation to you (you / crew / opponent), picture, cash, property value and count, net worth, foreclosures and the jail threshold, net worth broken down into cash / properties / renovations (with percentages), and each property's address, worth, renovations and health. Private (only you see it)."
+    )]
+    async fn get_player_stats(
+        &self,
+        Parameters(a): Parameters<PlayerStatsArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                status::player_stats(
+                    self.pool(),
+                    self.state.parcels.as_ref(),
+                    &account,
+                    a.game_id,
+                    a.player_id,
                 )
                 .await
             }

@@ -7,6 +7,7 @@ import { Braces, ChevronLeft, ChevronRight, FlaskConical, LocateFixed, LogOut, P
 import ElapsedTime, { TimeLeft } from "./components/elapsedTime";
 import DevMenu from "./components/devMenu";
 import LeftSidePanel from "./components/leftSidePanel";
+import PlayerStats from "./components/playerStats";
 import RightSidePanel from "./components/rightSidePanel";
 import ChatBox from "./components/ui/chatbox";
 import Invite, { type SitdownRequest } from "./components/ui/invite";
@@ -28,7 +29,6 @@ import { PropertyLayer } from "./map/propertyLayer";
 import type { Property } from "./entities/property/property";
 import { useGame, type ActionResult } from "./context/gameContext";
 import { UiActionsContext, type UiActions } from "./context/uiActions";
-import { playerPicture } from "./data/pictures";
 import type { Player } from "./entities/player/player";
 
 const NO_SITDOWNS: Sitdown[] = [];
@@ -226,8 +226,11 @@ export function App() {
   const [transfer, setTransfer] = useState<{ propertyId: number; z: number } | null>(null);
   const openTransfer = (propertyId: number) => setTransfer({ propertyId, z: ++zCounter.current });
 
+  // The player stats modal: one at a time, by player id (a player's ⋯ menu, an avatar in a chat).
+  const [statsPlayerId, setStatsPlayerId] = useState<string | null>(null);
+
   // For components deep in the tree (chat commands) that open these windows.
-  const uiActions: UiActions = { openChat, openAuction, openTransfer, startSitdown };
+  const uiActions: UiActions = { openChat, openAuction, openTransfer, startSitdown, openPlayerStats: setStatsPlayerId };
   const bringTransferToFront = () => setTransfer((t) => (t ? { ...t, z: ++zCounter.current } : t));
 
   // Scoreboard is a full-screen modal (covers everything), opened from the header.
@@ -366,6 +369,9 @@ export function App() {
       <Modal isOpen={scoreboardOpen} onClose={() => setScoreboardOpen(false)} className="modal-content-fullscreen">
         <Scoreboard players={[player, ...otherPlayers]} meId={player.id} over={over} />
       </Modal>
+      <Modal isOpen={statsPlayerId !== null} onClose={() => setStatsPlayerId(null)}>
+        {statsPlayerId && <PlayerStats playerId={statsPlayerId} />}
+      </Modal>
       <Modal isOpen={jsonOpen} onClose={() => setJsonOpen(false)} className="modal-content-fullscreen">
         <PropertiesJson />
       </Modal>
@@ -482,14 +488,7 @@ export function App() {
               {online ? (
                 <OnlineDmWindow playerId={otherPlayers.find((p) => p.name === c.name)?.id ?? ""} visible={c.open} onClose={() => closeChat(c.name)} />
               ) : (
-                <ChatBox
-                  title={c.name}
-                  avatar={(() => {
-                    const other = otherPlayers.find((p) => p.name === c.name);
-                    return (other && playerPicture(other)) ?? undefined;
-                  })()}
-                  onClose={() => closeChat(c.name)}
-                />
+                <ChatBox title={c.name} player={otherPlayers.find((p) => p.name === c.name)} onClose={() => closeChat(c.name)} />
               )}
             </div>
           ))}

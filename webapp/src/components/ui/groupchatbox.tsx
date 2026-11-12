@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Maximize2, Minus } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
 import type { Player } from "@/entities/player/player";
-import ChatComposer, { ChatLog, chatMessage, type ChatMessage } from "./chatComposer";
+import ChatComposer, { ChatLog, type ChatMessage } from "./chatComposer";
 import { useGame } from "@/context/gameContext";
+import { useUiActions } from "@/context/uiActions";
 import { AvatarContent } from "../playerAvatar";
 import { isJailed } from "@/game/rules";
 import { byName } from "@/lib/names";
@@ -17,14 +18,13 @@ type GroupChatBoxProps = {
 // Group chat for a sitdown: a floating, draggable window like ChatBox, titled "Sitdown"; a dropdown lists who's in it.
 export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
   const names = byName(members).map((m) => m.name).join(", ");
-  // The opening notice has no sender; member replies name who said them.
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: "welcome", kind: "text", text: `Sitdown started with ${names}.`, mine: false },
-  ]);
+  // Opens with a line saying who's in it; nobody answers in a dev game (dev bots don't talk).
+  const [messages, setMessages] = useState<ChatMessage[]>([{ id: "started", kind: "notice", text: `Sitdown started with ${names}.` }]);
   const [draft, setDraft] = useState("");
   const drag = useDraggable<HTMLDivElement>();
   const [minimized, setMinimized] = useState(false);
   const { me, getPlayer } = useGame();
+  const { openPlayerStats } = useUiActions();
   // "Who's here" dropdown: you first, then the members (live status, e.g. jailed).
   const [membersOpen, setMembersOpen] = useState(false);
   const membersRef = useRef<HTMLSpanElement>(null);
@@ -46,16 +46,7 @@ export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
     };
   }, [membersOpen]);
 
-  const post = (message: ChatMessage) => {
-    setMessages((prev) => [...prev, message]);
-    // Simulate a reply from a random member after 1 second to what the user says (not to command results).
-    if (message.kind === "system" || message.kind === "notice") return;
-    const said = message.kind === "text" ? message.text : message.emoji;
-    setTimeout(() => {
-      const sender = members[Math.floor(Math.random() * members.length)]?.name;
-      setMessages((prev) => [...prev, chatMessage({ kind: "text", text: `Got your message: ${said}`, mine: false, sender })]);
-    }, 1000);
-  };
+  const post = (message: ChatMessage) => setMessages((prev) => [...prev, message]);
 
   return (
     <div
@@ -85,10 +76,13 @@ export default function GroupChatBox({ members, onSalute }: GroupChatBoxProps) {
             <ul className="sitdown-members" aria-label="In this sitdown" onPointerDown={(e) => e.stopPropagation()}>
               {everyone.map((p) => (
                 <li key={p.id} className="sitdown-member">
-                  <span className="other-player-avatar other-player-avatar-friend" aria-hidden="true">
-                    <AvatarContent player={p} />
-                  </span>
-                  <span className="sitdown-member-name">{p.name}</span>
+                  {/* Avatar + name: opens their stats */}
+                  <button type="button" className="sitdown-member-open" onClick={() => openPlayerStats(p.id)} title="Show stats" aria-label={`Show ${p.name}'s stats`}>
+                    <span className="other-player-avatar other-player-avatar-friend" aria-hidden="true">
+                      <AvatarContent player={p} />
+                    </span>
+                    <span className="sitdown-member-name">{p.name}</span>
+                  </button>
                   {p.id === me.id && <span className="sitdown-member-tag">You</span>}
                   {isJailed(p) && <span className="sitdown-member-tag is-jailed">Jailed</span>}
                 </li>

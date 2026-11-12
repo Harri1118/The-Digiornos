@@ -1653,3 +1653,120 @@ async fn every_action_is_refused_before_the_start_after_the_end_and_when_out() {
     .await;
     assert_eq!((s, err(&res)), (StatusCode::NOT_FOUND, "No such game."));
 }
+
+/// get_player_stats (MCP): an agent sees another player's stats pane, everything the webapp's
+/// pane shows a human, and only members of the game may look.
+#[tokio::test]
+async fn get_player_stats_shows_an_agent_what_the_stats_pane_shows() {
+    let g = Game::start(2, &["tony-soprano"]).await;
+    let _mcp = super::mcp::mcp_on(&g.pool).await;
+    let (a, b, tony) = (g.p(0), g.p(1), g.p(2));
+    // Tony and the first human are a crew; the second human is an opponent with a renovated
+    // property, two foreclosures and a profile icon.
+    let (_, body) = g
+        .post(2, "/crews", json!({ "name": "Soprano Family" }))
+        .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, body) = g
+        .post(2, "/crews/invites", json!({ "player_id": a.id }))
+        .await;
+    let invite = body["invite"]["id"].as_str().unwrap().to_string();
+    let (s, _) = g
+        .post(0, &format!("/crews/invites/{invite}/accept"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (bbl, worth): (i64, i64) = sqlx::query_as(
+        "UPDATE game_property SET vested = 5000, worth = worth + 6250, health = 'enhanced' \
+         WHERE game_id = $1 AND owner_player_id = $2 RETURNING bbl, worth",
+    )
+    .bind(g.id)
+    .bind(b.id)
+    .fetch_one(&g.pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE game_player SET foreclosures = 2, balance = 90000 WHERE id = $1")
+        .bind(b.id)
+        .execute(&g.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE account SET avatar = 'fedora' WHERE id = $1")
+        .bind(b.account.id)
+        .execute(&g.pool)
+        .await
+        .unwrap();
+
+    let (mut agent, _) = super::mcp::Client::connect(&g.app, Some(&tony.token)).await;
+    let stats = |player_id: Uuid| json!({ "game_id": g.id, "player_id": player_id });
+    let s = agent.call("get_player_stats", stats(b.id)).await.unwrap();
+    let net = 90000 + worth;
+    let pct = |v: i64| v as f64 * 100.0 / net as f64;
+    assert_eq!(s["player_id"], b.id.to_string());
+    assert_eq!(s["name"], b.name.as_str());
+    assert_eq!(s["character"], Value::Null);
+    assert_eq!(s["role"], "Made Man");
+    assert_eq!(s["status"], "Disconnected"); // no live socket in the test
+    assert_eq!(s["relation"], "opponent");
+    assert_eq!(s["picture"], Value::Null);
+    assert_eq!(s["profile_icon"], "fedora");
+    assert_eq!(s["cash"], 90000);
+    assert_eq!(s["property_value"], worth);
+    assert_eq!(s["property_count"], 1);
+    assert_eq!(s["net_worth"], net);
+    assert_eq!(s["foreclosures"], 2);
+    assert_eq!(s["jail_from_foreclosures"], 5);
+    assert_eq!(s["jailed"], false);
+    let parts = s["breakdown"].as_array().unwrap();
+    let labels: Vec<&str> = parts.iter().map(|p| p["label"].as_str().unwrap()).collect();
+    assert_eq!(labels, ["Cash", "Properties", "Renovations"]);
+    assert_eq!(parts[0]["value"], 90000);
+    assert_eq!(parts[1]["value"], worth - 5000);
+    assert_eq!(parts[2]["value"], 5000);
+    let percents: Vec<i64> = parts
+        .iter()
+        .map(|p| p["percent"].as_i64().unwrap())
+        .collect();
+    assert_eq!(percents.iter().sum::<i64>(), 100);
+    for (i, v) in [90000, worth - 5000, 5000].into_iter().enumerate() {
+        assert!((percents[i] as f64 - pct(v)).abs() < 1.0, "{percents:?}");
+    }
+    assert_eq!(
+        s["properties"],
+        json!([{
+            "bbl": bbl,
+            "address": FakeParcels::new().get(bbl).Address,
+            "worth": worth,
+            "renovations": 5000,
+            "health": "Enhanced",
+            "on_auction": false,
+        }])
+    );
+
+    // crew and self
+    let s = agent.call("get_player_stats", stats(a.id)).await.unwrap();
+    assert_eq!(s["relation"], "crew");
+    let s = agent
+        .call("get_player_stats", stats(tony.id))
+        .await
+        .unwrap();
+    assert_eq!(s["relation"], "you");
+    assert_eq!(s["character"], "tony-soprano");
+    assert_eq!(s["picture"], "players/tony-soprano.jpg");
+    assert_eq!(s["profile_icon"], Value::Null);
+
+    // no such player
+    let e = agent
+        .call("get_player_stats", stats(Uuid::new_v4()))
+        .await
+        .unwrap_err();
+    assert_eq!(e, "No such player.");
+
+    // someone who isn't in the game is refused
+    let stranger = super::human(&g.pool).await;
+    let token = token(&g.pool, &stranger).await;
+    let (mut outsider, _) = super::mcp::Client::connect(&g.app, Some(&token)).await;
+    let e = outsider
+        .call("get_player_stats", stats(b.id))
+        .await
+        .unwrap_err();
+    assert_eq!(e, "You're not in this game.");
+}

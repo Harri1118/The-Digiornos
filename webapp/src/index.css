@@ -2165,6 +2165,23 @@ a.site-btn {
   border-radius: 50%;
 }
 
+/* An avatar that's a button (opens the player's stats, or the picture large) */
+.avatar-btn {
+  padding: 0;
+  font: inherit;
+  border: none;
+  cursor: pointer;
+}
+
+.avatar-btn:hover {
+  filter: brightness(1.12);
+}
+
+.avatar-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .other-player-info {
   display: flex;
   flex: 1;
@@ -3273,6 +3290,48 @@ a.site-btn {
   }
 }
 
+/* The avatar's picture, large, over the stats modal (click, Esc or × closes it) */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(5, 7, 12, 0.85);
+  cursor: zoom-out;
+  animation: modal-fade 0.15s ease-out;
+}
+
+.lightbox-close {
+  color: var(--text-strong);
+}
+
+.lightbox-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  animation: modal-pop 0.18s ease-out;
+}
+
+/* Bundled pictures are 256 px: shown at up to 480 px (and never past the window) */
+.lightbox-img {
+  width: min(480px, calc(100vw - 48px), calc(100vh - 110px));
+  height: auto;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.lightbox-caption {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
 /* ==========================================================================
    Scoreboard (full-screen modal body)
    ========================================================================== */
@@ -3783,15 +3842,6 @@ a.site-btn {
   min-width: 0;
 }
 
-.chatbox-avatar {
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  object-fit: cover;
-  object-position: top;
-  border-radius: 50%;
-}
-
 .chatbox-title {
   min-width: 0;
   overflow: hidden;
@@ -3917,6 +3967,32 @@ a.site-btn {
   gap: 10px;
   padding: 6px 8px;
   font-size: 0.85rem;
+}
+
+/* Avatar + name: a button that opens the member's stats */
+.sitdown-member-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.sitdown-member-open:hover:not(:disabled) .sitdown-member-name {
+  text-decoration: underline;
+}
+
+.sitdown-member-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .sitdown-member-name {
@@ -4125,6 +4201,14 @@ a.site-btn {
   align-self: flex-start;
   border-bottom-right-radius: 8px;
   border-bottom-left-radius: 4px;
+}
+
+/* An empty DM (dev): a muted hint until the first message */
+.chat-empty {
+  margin: auto 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: center;
 }
 
 /* A line across the chat (online sitdowns: "X has joined the sit-down.") */

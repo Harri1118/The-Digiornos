@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useGame } from "@/context/gameContext";
-import { AvatarContent } from "./playerAvatar";
+import type { Player } from "@/entities/player/player";
+import { AvatarContent, usePlayerPicture } from "./playerAvatar";
 import { HEALTH } from "@/entities/property/property";
 import { isJailed } from "@/game/rules";
 
@@ -19,11 +21,14 @@ const HEALTH_LABEL: Record<HEALTH, string> = {
 
 // Modal body: one player's profile, money, and what their net worth is made of (cash, properties,
 // renovation money), plus every property they own. Reads the live game, so it updates while open.
-export default function PlayerStats({ playerId, relation }: { playerId: string; relation: "crew" | "opponent" }) {
-    const { getPlayer, propertiesOf } = useGame();
+// Opened with useUiActions().openPlayerStats(id) (App holds the one modal).
+export default function PlayerStats({ playerId }: { playerId: string }) {
+    const { me, getPlayer, propertiesOf, crewOf } = useGame();
     const [hovered, setHovered] = useState<number | null>(null);
     const player = getPlayer(playerId);
     if (!player) return null;
+    const myCrew = crewOf(me.id);
+    const relation = player.id === me.id ? "You" : myCrew && myCrew === crewOf(player.id) ? "Crew" : "Opponent";
 
     const owned = propertiesOf(player.id);
     const propertyWorth = owned.reduce((sum, p) => sum + p.worth, 0);
@@ -54,13 +59,11 @@ export default function PlayerStats({ playerId, relation }: { playerId: string; 
     return (
         <div className="portfolio stats-modal">
             <header className="stats-modal-header">
-                <span className={`stats-modal-avatar other-player-avatar other-player-avatar-${relation === "crew" ? "friend" : "opponent"}`} aria-hidden="true">
-                    <AvatarContent player={player} />
-                </span>
+                <StatsAvatar player={player} variant={relation === "Opponent" ? "opponent" : "friend"} />
                 <div>
                     <h2 className="portfolio-title">{player.name}</h2>
                     <p className="portfolio-subtitle">
-                        {player.role} · {relation === "crew" ? "Crew" : "Opponent"} ·{" "}
+                        {player.role} · {relation} ·{" "}
                         <span className={`player-status player-status-${player.status.toLowerCase()}`}>{player.status}</span>
                     </p>
                 </div>
@@ -164,5 +167,77 @@ export default function PlayerStats({ playerId, relation }: { playerId: string; 
                 </div>
             )}
         </div>
+    );
+}
+
+// The pane's avatar. With a picture (a character's, bundled or uploaded) it's a button that shows the
+// picture large; a profile icon or initials isn't clickable (there's nothing more to see).
+function StatsAvatar({ player, variant }: { player: Player; variant: "friend" | "opponent" }) {
+    const picture = usePlayerPicture(player);
+    const [expanded, setExpanded] = useState(false);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const className = `stats-modal-avatar other-player-avatar other-player-avatar-${variant}`;
+    if (!picture) {
+        return (
+            <span className={className} aria-hidden="true">
+                <AvatarContent player={player} />
+            </span>
+        );
+    }
+    return (
+        <>
+            <button
+                ref={buttonRef}
+                type="button"
+                className={`${className} avatar-btn`}
+                aria-label={`View ${player.name}'s picture`}
+                aria-haspopup="dialog"
+                title="View picture"
+                onClick={() => setExpanded(true)}
+            >
+                <AvatarContent player={player} />
+            </button>
+            {expanded && (
+                <PictureLightbox
+                    src={picture}
+                    name={player.name}
+                    onClose={() => {
+                        setExpanded(false);
+                        buttonRef.current?.focus();
+                    }}
+                />
+            )}
+        </>
+    );
+}
+
+// The picture, large, over the stats modal. Closes on any click, Esc or ×. Its Esc is caught first
+// (capture) and stopped, so it closes only the picture, not the stats modal under it.
+function PictureLightbox({ src, name, onClose }: { src: string; name: string; onClose: () => void }) {
+    const closeRef = useRef<HTMLButtonElement>(null);
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
+    useEffect(() => {
+        closeRef.current?.focus();
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            onCloseRef.current();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, []);
+    // Portalled to <body>; React events still bubble to the modal, whose content stops them there.
+    return createPortal(
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label={`${name}'s picture`} onClick={onClose}>
+            <button ref={closeRef} type="button" className="modal-close-btn lightbox-close" aria-label="Close picture">
+                &times;
+            </button>
+            <figure className="lightbox-figure">
+                <img className="lightbox-img" src={src} alt={name} />
+                <figcaption className="lightbox-caption">{name}</figcaption>
+            </figure>
+        </div>,
+        document.body,
     );
 }

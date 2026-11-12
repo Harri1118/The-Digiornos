@@ -66,8 +66,9 @@ function CardView({ card }: { card: Card }) {
 }
 
 // The message list. Keeps the newest message in view (also after restoring a minimized window, which
-// remounts it). Scrolls only the list, never the page or sidebar around it.
-export function ChatLog({ messages }: { messages: ChatMessage[] }) {
+// remounts it). Scrolls only the list, never the page or sidebar around it. `empty`: a muted line
+// while there are no messages.
+export function ChatLog({ messages, empty }: { messages: ChatMessage[]; empty?: string }) {
   const logRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const log = logRef.current;
@@ -76,6 +77,7 @@ export function ChatLog({ messages }: { messages: ChatMessage[] }) {
 
   return (
     <div className="chatbox-log" ref={logRef} role="log" aria-live="polite">
+      {messages.length === 0 && empty && <p className="chat-empty">{empty}</p>}
       {messages.map((msg) => {
         if (msg.kind === "notice") {
           return (

@@ -9,6 +9,7 @@ import { toChatMessages } from "@/online/chatView";
 import { byName } from "@/lib/names";
 import ChatComposer, { ChatLog, chatMessage, type ChatMessage } from "../ui/chatComposer";
 import { AvatarContent } from "../playerAvatar";
+import { useUiActions } from "@/context/uiActions";
 
 const STATUS_LABEL: Record<Sitdown["members"][number]["status"], string> = { joined: "In", invited: "Asked", declined: "Declined", left: "Left" };
 
@@ -25,6 +26,7 @@ type Props = {
 export default function OnlineSitdownWindow({ sitdown, visible, onHide }: Props) {
   const game = useGame();
   const online = useOnline()!;
+  const { openPlayerStats } = useUiActions();
   const channel = useMemo<Channel>(() => ({ kind: "sitdown", sitdownId: sitdown.id }), [sitdown.id]);
   const key = channelKey(channel);
   const isCaller = sitdown.caller_player_id === online.meId;
@@ -98,10 +100,13 @@ export default function OnlineSitdownWindow({ sitdown, visible, onHide }: Props)
                 const player = game.getPlayer(m.player_id);
                 return (
                   <li key={m.player_id} className={`sitdown-member is-${m.status}`}>
-                    <span className="other-player-avatar other-player-avatar-friend" aria-hidden="true">
-                      {player && <AvatarContent player={player} />}
-                    </span>
-                    <span className="sitdown-member-name">{m.name}</span>
+                    {/* Avatar + name: opens their stats */}
+                    <button type="button" className="sitdown-member-open" disabled={!player} onClick={() => openPlayerStats(m.player_id)} title="Show stats" aria-label={`Show ${m.name}'s stats`}>
+                      <span className="other-player-avatar other-player-avatar-friend" aria-hidden="true">
+                        {player && <AvatarContent player={player} />}
+                      </span>
+                      <span className="sitdown-member-name">{m.name}</span>
+                    </button>
                     {m.player_id === online.meId && <span className="sitdown-member-tag">You</span>}
                     {m.player_id === sitdown.caller_player_id && <span className="sitdown-member-tag">Called it</span>}
                     {m.status !== "joined" && <span className="sitdown-member-tag is-status">{STATUS_LABEL[m.status]}</span>}

@@ -7,6 +7,7 @@ import { channelKey, type Channel } from "@/online/social";
 import { toChatMessages } from "@/online/chatView";
 import ChatComposer, { ChatLog, chatMessage, type ChatMessage } from "../ui/chatComposer";
 import { AvatarContent } from "../playerAvatar";
+import { useUiActions } from "@/context/uiActions";
 
 const PITCH_MAX = 140;
 // A declined player may ask again this long after the decline (the server's rule).
@@ -25,6 +26,7 @@ type Props = {
 export default function OnlineDmWindow({ playerId, visible, onClose }: Props) {
   const game = useGame();
   const online = useOnline()!;
+  const { openPlayerStats } = useUiActions();
   const other = game.getPlayer(playerId);
   const name = other?.name ?? "this player";
   const channel = useMemo<Channel>(() => ({ kind: "dm", playerId }), [playerId]);
@@ -122,9 +124,15 @@ export default function OnlineDmWindow({ playerId, visible, onClose }: Props) {
       <div className="chatbox-header chatbox-header-draggable" onPointerDown={drag.onPointerDown}>
         <span className="chatbox-person">
           {other && (
-            <span className="other-player-avatar other-player-avatar-opponent chatbox-person-avatar" aria-hidden="true">
+            <button
+              type="button"
+              className="avatar-btn other-player-avatar other-player-avatar-opponent chatbox-person-avatar"
+              aria-label={`Show ${name}'s stats`}
+              title="Show stats"
+              onClick={() => openPlayerStats(other.id)}
+            >
               <AvatarContent player={other} />
-            </span>
+            </button>
           )}
           <span className="chatbox-title">{name}</span>
         </span>

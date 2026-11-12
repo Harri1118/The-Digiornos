@@ -51,6 +51,7 @@ They accept or decline; if they decline you may ask again 10 s later. Once accep
 (accept_crew_invite) joins, and merging crews makes the inviter Capo. Crewmates back each other.
 - Auctions: start_auction to sell to the highest bidder, bid / pass_auction on others'.
 - status_card shares a player's or property's numbers into a DM or sitdown to make your case.
+- get_player_stats shows any player's full stats (what a human sees on clicking them): cash, net worth and what it's made of, foreclosures, every property.
 - get_game's my_invites lists what's waiting for you (DM requests, sitdown and crew invites). Look at them each \
 turn and decide: accept, decline, make them wait, or ignore them, whichever helps you.
 - Keep your own notes as the game goes, if you can store them: what you learn about each player (who paid, who \

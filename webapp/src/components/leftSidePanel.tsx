@@ -5,7 +5,6 @@ import { Building2, ChartPie, CalendarPlus, ChevronRight, MapPin, MessageCircle,
 import { HEALTH, type Property } from "@/entities/property/property";
 import Modal from "./ui/modal";
 import PortfolioOverview from "./portfolioOverview";
-import PlayerStats from "./playerStats";
 import NewsFeed, { NewsLog } from "./newsFeed";
 import Requests from "./online/requests";
 import PenaltySummary from "./online/penalties";
@@ -14,6 +13,7 @@ import { useOnline } from "@/online/onlineContext";
 import { unreadFrom } from "@/online/social";
 import type { SitdownRequest } from "./ui/invite";
 import { useGame, useProperties, type ActionResult } from "@/context/gameContext";
+import { useUiActions } from "@/context/uiActions";
 import CollapsibleSection from "./collapsibleSection";
 import { AvatarContent } from "./playerAvatar";
 import AiBadge from "./aiBadge";
@@ -49,8 +49,8 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
     const portfolioWorth = myProperties.reduce((sum, p) => sum + p.worth, 0);
 
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-    // "Show player stats" from a player's ⋯ menu: which player (by id) and whether crew or opponent.
-    const [stats, setStats] = useState<{ playerId: string; relation: "crew" | "opponent" } | null>(null);
+    // "Show player stats" from a player's ⋯ menu (App holds the modal).
+    const { openPlayerStats } = useUiActions();
     const [newsLogOpen, setNewsLogOpen] = useState(false);
 
     return (
@@ -112,7 +112,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
                 {myCrew ? (
                     <>
                         <CrewCard />
-                        <OtherPlayerList players={friends} variant="friend" emptyText="No members yet. Invite players from Opponents (⋯ menu)." onOpenChat={onOpenChat} onShowStats={(id) => setStats({ playerId: id, relation: "crew" })} />
+                        <OtherPlayerList players={friends} variant="friend" emptyText="No members yet. Invite players from Opponents (⋯ menu)." onOpenChat={onOpenChat} onShowStats={openPlayerStats} />
                         <button type="button" className="sitdown-btn sitdown-btn-crew" disabled={!!sitdownBlocked} title={sitdownBlocked} onClick={() => onCallSitdown({ id: "crew", title: "Call a crew sitdown", players: friends })}>
                             <Users size={15} aria-hidden="true" /> Call a crew sitdown
                         </button>
@@ -123,7 +123,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
             </CollapsibleSection>
 
             <CollapsibleSection title="Opponents">
-                <OtherPlayerList players={opponents} variant="opponent" emptyText="No opponents." onOpenChat={onOpenChat} onShowStats={(id) => setStats({ playerId: id, relation: "opponent" })} />
+                <OtherPlayerList players={opponents} variant="opponent" emptyText="No opponents." onOpenChat={onOpenChat} onShowStats={openPlayerStats} />
             </CollapsibleSection>
 
             <CollapsibleSection title="Recent news" defaultOpen>
@@ -134,9 +134,6 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
                     onViewAll={() => setNewsLogOpen(true)}
                 />
             </CollapsibleSection>
-            <Modal isOpen={stats !== null} onClose={() => setStats(null)}>
-                {stats && <PlayerStats playerId={stats.playerId} relation={stats.relation} />}
-            </Modal>
             <Modal isOpen={newsLogOpen} onClose={() => setNewsLogOpen(false)} className="modal-content-fullscreen">
                 {mode === "online" ? <OnlineNewsLog /> : <NewsLog items={news} />}
             </Modal>
