@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { HEALTH, loadProperties } from "@/entities/property/property";
-import { BURNT_WORTH, INVEST_STEP } from "./rules";
-import { devProperties } from "@/data/devProperties";
 import { SAMPLE_NEWS } from "@/data/sampleNews";
 import { compareNames } from "@/lib/names";
 import { BOTS, BOTS_BY_NAME, cleanClock, loadClock, resetClock, startClockNow, cleanSettings, cleanSetup, DEFAULT_SETTINGS, DEFAULT_SETUP, nameError, newClock, newGameState } from "./setup";
@@ -114,18 +111,18 @@ describe("newGameState", () => {
         expect(s.players.every((p) => p.balance === 250_000)).toBe(true);
     });
 
-    test("properties: 3 for me, one each for the 2 chosen bots, none for absent bots", () => {
-        const count = (id: string) => s.properties.filter((p) => p.owned_by === id).length;
-        expect(count("player-0")).toBe(3);
-        expect(count("player-1")).toBe(1);
-        expect(count("player-5")).toBe(1);
-        expect(s.properties.filter((p) => p.owned_by !== null && !["player-0", "player-1", "player-5"].includes(p.owned_by))).toEqual([]);
+    test("no properties until they're fetched from the backend (game/devDeal.ts)", () => {
+        expect(s.properties).toEqual([]);
     });
 
     test("sample news only mentions players in the game", () => {
-        const absent = BOTS.filter((b) => !["player-1", "player-5"].includes(b.id)).map((b) => b.name);
-        expect(s.news.length).toBeGreaterThan(0);
-        expect(s.news.some((n) => absent.some((name) => n.text.includes(name)))).toBe(false);
+        // Anthony, Paulie, Silvio: one sample sitdown has just them.
+        const playing = ["player-1", "player-4", "player-5"];
+        const news = newGameState(DEFAULT_SETTINGS, { ...DEFAULT_SETUP, botIds: playing }).news;
+        const absent = BOTS.filter((b) => !playing.includes(b.id)).map((b) => b.name);
+        expect(news.length).toBeGreaterThan(0);
+        expect(news.some((n) => absent.some((name) => n.text.includes(name)))).toBe(false);
+        expect(s.news).toEqual([]); // Anthony and Silvio alone: every sample names someone else
     });
 
     test("the default setup: every bot plays, everyone with $100,000", () => {
@@ -135,102 +132,10 @@ describe("newGameState", () => {
     });
 });
 
-describe("dev properties (data/devProperties.ts)", () => {
-    const bots = (...names: string[]) => names.map((name, i) => ({ id: `bot-${i + 1}`, name }));
-    const owned = (props: ReturnType<typeof loadProperties>, id: string) => props.filter((p) => p.owned_by === id).length;
-    const props = loadProperties("me", bots("Silvio Dante", "Adriana La Cerva", "A.J. Soprano", "Paulie Walnuts"));
-
-    test("10 real parcels: the BBL is the id, a street address and coordinates on each", () => {
-        expect(props).toHaveLength(10);
-        for (const p of props) {
-            const d = p.details!;
-            expect(p.id).toBe(d.BBL);
-            expect(p.address).toBe(d.Address);
-            expect(d.Address).toMatch(/^\d+(-\d+)?[A-Z]? \S.*[A-Z]/); // house number + street (generator: parcelProblem)
-            expect(d.Latitude).toBeGreaterThan(40.4);
-            expect(d.Latitude).toBeLessThan(41);
-            expect(d.Longitude).toBeGreaterThan(-74.3);
-            expect(d.Longitude).toBeLessThan(-73.6);
-            expect(d.points!.length).toBe(d.num_points);
-            expect(d.num_points).toBeLessThan(200);
-            expect(p).toMatchObject({ game_id: "dev", foreclosed: false, on_auction: false });
-        }
-    });
-
-    test("Property type and Borough always filled in (the right panel never shows —)", () => {
-        for (const p of props) {
-            expect(p.details!.PropertyType).toBeTruthy();
-            expect(p.details!.Borough).toBeTruthy();
-            expect(p.details!.BoroCode).toBeGreaterThanOrEqual(1);
-            expect(p.details!.BoroCode).toBeLessThanOrEqual(5);
-        }
-    });
-
-    test("every borough and at least 7 property types, PropertyType from LandUse", () => {
-        const labels: Record<string, string> = {
-            "01": "One & two family homes", "02": "Multi-family walk-up", "03": "Multi-family elevator",
-            "04": "Mixed residential + commercial", "05": "Commercial & office", "06": "Industrial & manufacturing",
-            "07": "Transportation & utility", "08": "Public facilities & institutions", "09": "Open space & recreation",
-            "10": "Parking", "11": "Vacant land",
-        };
-        expect(new Set(props.map((p) => p.details!.Borough))).toEqual(new Set(["MN", "BX", "BK", "QN", "SI"]));
-        expect(new Set(props.map((p) => p.details!.PropertyType)).size).toBeGreaterThanOrEqual(7);
-        for (const p of props) {
-            expect(p.details!.PropertyType).toBe(labels[p.details!.LandUse!]!);
-            expect(p.details!.PropertyTypeSource).toBe("landuse");
-        }
-    });
-
-    test("worth = market value / 100; one Enhanced, one burnt, the rest intact", () => {
-        const intact = props.filter((p) => p.status_health === HEALTH.INTACT);
-        expect(intact.every((p) => p.worth === Math.round(p.details!.curmkttot! / 100) && p.vested === 0 && p.burns === 0)).toBe(true);
-        const enhanced = props.filter((p) => p.status_health === HEALTH.ENHANCED);
-        expect(enhanced).toHaveLength(1);
-        expect(enhanced[0]!.vested).toBeGreaterThanOrEqual(enhanced[0]!.worth / 2); // what rules.invest calls Enhanced
-        expect(enhanced[0]!.vested % INVEST_STEP).toBe(0);
-        expect(enhanced[0]!.apy).toBeGreaterThan(0);
-        const burnt = props.filter((p) => p.status_health === HEALTH.DISREPAIR);
-        expect(burnt).toHaveLength(1);
-        expect(burnt[0]).toMatchObject({ burns: 1, worth: Math.round(Math.round(burnt[0]!.details!.curmkttot! / 100) * BURNT_WORTH) });
-    });
-
-    test("3 for me, one each for the first 2 bots alphabetically, 5 on the market", () => {
-        expect(owned(props, "me")).toBe(3);
-        expect(owned(props, "bot-2")).toBe(1); // Adriana La Cerva
-        expect(owned(props, "bot-3")).toBe(1); // A.J. Soprano
-        expect(owned(props, "bot-1") + owned(props, "bot-4")).toBe(0);
-        const market = props.filter((p) => p.owned_by === null);
-        expect(market).toHaveLength(5);
-        // On the market since a time; dealt ones are starting properties.
-        expect(market.every((p) => !Number.isNaN(Date.parse(p.listed_at!)))).toBe(true);
-        expect(props.filter((p) => p.owned_by !== null).every((p) => p.listed_at === null)).toBe(true);
-        // I start with the Enhanced and the burnt one, so both states show.
-        expect(props.filter((p) => p.owned_by === "me").map((p) => p.status_health).sort()).toEqual([HEALTH.DISREPAIR, HEALTH.ENHANCED, HEALTH.INTACT].sort());
-    });
-
-    test("one bot: its share is dealt, the second bot's stays on the market (listed)", () => {
-        const one = loadProperties("me", bots("Silvio Dante"));
-        expect(owned(one, "bot-1")).toBe(1);
-        expect(one.filter((p) => p.owned_by === null)).toHaveLength(6);
-        expect(one.filter((p) => p.owned_by === null).every((p) => p.listed_at !== null)).toBe(true);
-    });
-
-    test("every address in the dev data (properties, sample news) is one of the 10 fixtures", () => {
-        const fixtures = devProperties().map((p) => p.address);
-        expect(new Set(fixtures).size).toBe(10);
-        expect(props.every((p) => fixtures.includes(p.address) && fixtures.includes(p.details!.Address))).toBe(true);
-        for (const n of SAMPLE_NEWS) {
-            const named = fixtures.filter((a) => n.text.includes(a));
-            // News about a property names one fixture; with it and the amounts taken out, no address is left.
-            expect(named.length).toBe(["sale", "auction", "transfer", "burn"].includes(n.kind) ? 1 : 0);
-            expect(named.reduce((t, a) => t.replace(a, ""), n.text).replace(/\$[\d,]+/g, "")).not.toMatch(/\d/);
-        }
-    });
-
-    test("every game gets its own objects", () => {
-        const a = loadProperties("me", []);
-        a[0]!.details!.Address = "changed";
-        expect(loadProperties("me", [])[0]!.details!.Address).not.toBe("changed");
+describe("sample news", () => {
+    test("names no address: a dev game's properties are random", () => {
+        expect(SAMPLE_NEWS.length).toBeGreaterThan(0);
+        expect(SAMPLE_NEWS.every((n) => !/\d/.test(n.text))).toBe(true);
     });
 });
 

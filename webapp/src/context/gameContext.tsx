@@ -1,8 +1,10 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Property } from "@/entities/property/property";
 import type { Player } from "@/entities/player/player";
 import type { NewsItem } from "@/data/sampleNews";
-import { loadClock, loadSettings, loadSetup, newGameState, startClockNow, type GameClock } from "@/game/setup";
+import { loadClock, loadDevProperties, loadSettings, loadSetup, newGameState, saveDevProperties, startClockNow, type GameClock } from "@/game/setup";
+import { cleanDevProperties, dealDevProperties } from "@/game/devDeal";
+import { api } from "@/online/api";
 import * as rules from "@/game/rules";
 import type { Crew, GameOver, GameState, Standing } from "@/game/rules";
 
@@ -52,6 +54,10 @@ export type GameContextValue = {
     // An invite from my crew to this player is waiting for their answer.
     crewInvitePending: (playerId: string) => boolean;
 
+    // Dev games: set while the game's properties are being fetched from the backend (error null) or
+    // couldn't be (error: why, with `retry`). Undefined once they're in, and in online games.
+    loadingProperties?: { error: string | null; retry: () => void };
+
     // TEMPORARY (the "Properties JSON" header tab): every property object as this mode has it.
     debugProperties: unknown[];
 
@@ -82,6 +88,11 @@ export type GameContextValue = {
 
 // Other players are simulated until the backend (and agents) exist: they accept crew invites after this long.
 const CREW_ANSWER_MS = 1500;
+// How many properties a dev game gets from the backend (GET /dev/properties).
+const DEV_PROPERTY_COUNT = 10;
+
+// Placeholder until real location: "close by" is the first ten properties on the map (with a parcel).
+const nearbyOf = (properties: Property[]) => new Set(properties.filter((p) => p.details != null).slice(0, 10).map((p) => p.id));
 
 export const GameContext = createContext<GameContextValue | null>(null);
 const NONE: Property[] = [];
@@ -92,8 +103,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
     // (endsAt null); they end only when you flip.
     const [clock, setClock] = useState(loadClock);
     // The game the menu set up (players, starting balance) with the user's name and icon; started
-    // if the stored clock says so (a reload of a started game).
-    const [state, setState] = useState<GameState>(() => ({ ...newGameState(loadSettings(), loadSetup()), started: clock.startedAt !== null }));
+    // if the stored clock says so (a reload of a started game). Its properties: the ones stored with
+    // this game (a reload), else none until they're fetched (below).
+    const [state, setState] = useState<GameState>(() => {
+        const s = newGameState(loadSettings(), loadSetup());
+        const stored = cleanDevProperties(loadDevProperties(), s.players.map((p) => p.id));
+        return { ...s, properties: stored ?? [], started: clock.startedAt !== null };
+    });
+    // Fetching the properties: "loading" until they're in ("ready"), or why they couldn't be.
+    const [propertiesLoad, setPropertiesLoad] = useState<{ status: "loading" | "ready" } | { status: "error"; error: string }>(() =>
+        state.properties.length ? { status: "ready" } : { status: "loading" },
+    );
     // "Clear" in Recent news (lives here so it survives collapsing the sidebar).
     const [newsClearedThrough, setNewsClearedThrough] = useState(0);
     const clearNews = useCallback(async (throughId: number): Promise<ActionResult> => {
@@ -117,11 +137,38 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setState((prev) => ({ ...prev, properties: prev.properties.map((p) => (p.id === id ? { ...p, ...changes } : p)) }));
     }, []);
 
-    // Placeholder until real location: the first ten properties on the map (a parcel, so coordinates).
-    // Nearby uses the original catalogue order, so it doesn't shift as entries change.
-    const nearbyIds = useMemo(
-        () => new Set(state.properties.filter((p) => p.details != null).slice(0, 10).map((p) => p.id)),
-        [],
+    // Placeholder until real location (nearbyOf). Set when the properties come in, in their dealt
+    // order, so it doesn't shift as entries change.
+    const [nearbyIds, setNearbyIds] = useState(() => nearbyOf(state.properties));
+
+    // A new dev game: random real parcels with random states from the backend, dealt to the players
+    // (game/devDeal.ts) and stored with the game. No backend, no properties: the map says so.
+    useEffect(() => {
+        if (propertiesLoad.status !== "loading") return;
+        let cancelled = false; // StrictMode's throwaway mount, or the provider unmounting
+        void api.devProperties(DEV_PROPERTY_COUNT).then((r) => {
+            if (cancelled) return;
+            if (!r.ok) {
+                setPropertiesLoad({ status: "error", error: r.status === 0 ? "Start the backend to load properties." : `Can't load properties: ${r.error}` });
+                return;
+            }
+            const { meId, players } = latest.current;
+            const properties = dealDevProperties(r.data, meId, players.filter((p) => p.id !== meId));
+            saveDevProperties(properties);
+            setNearbyIds(nearbyOf(properties));
+            setState((prev) => ({ ...prev, properties }));
+            setPropertiesLoad({ status: "ready" });
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [propertiesLoad.status]);
+    const loadingProperties = useMemo(
+        () =>
+            propertiesLoad.status === "ready"
+                ? undefined
+                : { error: propertiesLoad.status === "error" ? propertiesLoad.error : null, retry: () => setPropertiesLoad({ status: "loading" }) },
+        [propertiesLoad],
     );
 
     const actions = useMemo<GameContextValue["actions"]>(() => {
@@ -182,6 +229,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             newsClearedThrough,
             clearNews,
             debugProperties: state.properties,
+            loadingProperties,
             clock,
             over: state.over,
             crews: state.crews,
@@ -192,7 +240,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             },
             actions,
         };
-    }, [state, clock, updateProperty, actions, nearbyIds, newsClearedThrough, clearNews]);
+    }, [state, clock, updateProperty, actions, nearbyIds, newsClearedThrough, clearNews, loadingProperties]);
 
     return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
 }

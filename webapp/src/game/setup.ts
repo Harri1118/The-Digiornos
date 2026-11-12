@@ -1,5 +1,5 @@
 import { defaultPlayer, loadOtherPlayers, type Player } from "@/entities/player/player";
-import { loadProperties } from "@/entities/property/property";
+import type { Property } from "@/entities/property/property";
 import { SAMPLE_NEWS } from "@/data/sampleNews";
 import { PROFILE_ICONS } from "@/data/profileIcons";
 import type { GameState } from "./rules";
@@ -77,10 +77,10 @@ export function cleanClock(raw: unknown): GameClock | null {
     return Number.isFinite(r.startedAt) ? newClock(r.startedAt!) : null;
 }
 
-// The local game for these settings: me + the chosen bots, everyone with the starting balance.
-// Properties are dealt by loadProperties (3 to me, one each to the first 2 bots alphabetically, the rest
-// on the market), and sample news about bots who aren't playing is left out.
-export function newGameState(settings: UserSettings, setup: GameSetup): GameState {
+// The local game for these settings: me + the chosen bots, everyone with the starting balance, and
+// sample news about bots who aren't playing left out. Its properties come from the backend
+// (GameProvider: fetched and dealt by game/devDeal.ts, stored with the game): none until then.
+export function newGameState(settings: UserSettings, setup: GameSetup, properties: Property[] = []): GameState {
     const me: Player = { ...defaultPlayer(), name: settings.name, icon: settings.iconId, balance: setup.startingBalance };
     const bots = getRoster()
         .filter((b) => setup.botIds.includes(b.id))
@@ -89,7 +89,7 @@ export function newGameState(settings: UserSettings, setup: GameSetup): GameStat
     return {
         meId: me.id,
         players: [me, ...bots],
-        properties: loadProperties(me.id, bots),
+        properties,
         news: SAMPLE_NEWS.filter((n) => !absent.some((name) => n.text.includes(name))),
         // Everyone starts as an opponent: no crews yet.
         crews: [],
@@ -102,6 +102,7 @@ export function newGameState(settings: UserSettings, setup: GameSetup): GameStat
 const SETTINGS_KEY = "digiornos.settings";
 const SETUP_KEY = "digiornos.gameSetup";
 const CLOCK_KEY = "digiornos.gameClock";
+const DEV_PROPERTIES_KEY = "digiornos.devProperties";
 
 function read(key: string): unknown {
     try {
@@ -123,8 +124,20 @@ export const saveSettings = (s: UserSettings) => write(SETTINGS_KEY, s);
 export const loadSetup = () => cleanSetup(read(SETUP_KEY));
 export const saveSetup = (s: GameSetup) => write(SETUP_KEY, s);
 
-// Start game on the menu: a new game, not started yet (Offline until Play on /game).
-export const resetClock = () => write(CLOCK_KEY, newClock(null));
+// Start game on the menu: a new game, not started yet (Offline until Play on /game), with a new set
+// of properties (fetched when /game opens).
+export function resetClock() {
+    write(CLOCK_KEY, newClock(null));
+    try {
+        localStorage.removeItem(DEV_PROPERTIES_KEY);
+    } catch {
+        // storage blocked: nothing was stored
+    }
+}
+// The dev game's dealt properties (raw: game/devDeal.ts `cleanDevProperties` checks them), so a
+// reload of /game keeps the same ones.
+export const loadDevProperties = (): unknown => read(DEV_PROPERTIES_KEY);
+export const saveDevProperties = (properties: Property[]) => write(DEV_PROPERTIES_KEY, properties);
 // Play on /game: the game starts now.
 export function startClockNow(): GameClock {
     const clock = newClock(Date.now());

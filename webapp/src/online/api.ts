@@ -214,6 +214,10 @@ export type ServerActionResult = { message: string; player: ServerPlayer; proper
 // Live events carry it too, without the outline (`points` / `parts` absent) when that's large.
 export type Parcel = PropertyDetails;
 
+// GET /dev/properties: a random parcel with a random state, for a dev game (game/devDeal.ts deals it).
+// The snapshot's property fields (no game) + how it was dealt + the whole parcel.
+export type DevProperty = Omit<ServerProperty, "game_id"> & { state: "vacant" | "owned" | "destroyed"; parcel: Parcel };
+
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
 // ---- transport ----
@@ -320,4 +324,7 @@ export const api = {
   // These BBLs' parcel details (the parcel API's data, from the backend's store; BBLs not in the
   // game are skipped), at most 1000 per call.
   parcels: (t: string, g: string, bbls: number[]) => backend<Parcel[]>(`/games/${g}/parcels`, { method: "POST", body: bbls, token: t }),
+
+  // ---- dev games (no login) ----
+  devProperties: (amount = 10) => backend<DevProperty[]>(`/dev/properties?amount=${amount}`),
 };

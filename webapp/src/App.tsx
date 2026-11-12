@@ -2,8 +2,6 @@ import "@arcgis/core/assets/esri/themes/dark/main.css";
 import "./index.css";
 import MapView from "@arcgis/core/views/MapView";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import Graphic from "@arcgis/core/Graphic";
-import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer";
 import ArcGISMap from "@arcgis/core/Map";
 import { Braces, ChevronLeft, ChevronRight, LocateFixed, LogOut, Play, Trophy } from "lucide-react";
 import ElapsedTime, { TimeLeft } from "./components/elapsedTime";
@@ -23,11 +21,10 @@ import Transfer from "./components/ui/transfer";
 import Scoreboard from "./components/ui/scoreboard";
 import PropertiesJson from "./components/ui/propertiesJson";
 import Modal from "./components/ui/modal";
-import Point from "@arcgis/core/geometry/Point";
 import Extent from "@arcgis/core/geometry/Extent";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils";
 import * as reactiveUtils from "@arcgis/core/core/reactiveUtils";
-import SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";
+import { PropertyLayer } from "./map/propertyLayer";
 import type { Property } from "./entities/property/property";
 import { useGame, type ActionResult } from "./context/gameContext";
 import { UiActionsContext, type UiActions } from "./context/uiActions";
@@ -35,16 +32,14 @@ import { playerPicture } from "./data/pictures";
 import type { Player } from "./entities/player/player";
 
 const NO_SITDOWNS: Sitdown[] = [];
-const markerSymbol = new SimpleMarkerSymbol({ color: "#c62828", size: 10, outline: { color: "white", width: 1.5 } });
-const selectedSymbol = new SimpleMarkerSymbol({ color: "#0b57d0", size: 16, outline: { color: "white", width: 2 } });
 // The map stays on the NY–NJ–CT tri-state area (in Web Mercator, the basemap's projection).
 const TRI_STATE = webMercatorUtils.geographicToWebMercator(
   new Extent({ xmin: -75.4, ymin: 39.9, xmax: -71.8, ymax: 41.7, spatialReference: { wkid: 4326 } }),
 ) as Extent;
-// NYC: the view with no markers, and the start before fitting to them.
+// NYC: the view with no properties, and the start before fitting to them.
 const NYC_CENTER: [number, number] = [-73.94, 40.7];
 const NYC_ZOOM = 11;
-// How many zoom levels closer than "every marker fits" the home view is (the map snaps to whole levels).
+// How many zoom levels closer than "every property fits" the home view is (the map snaps to whole levels).
 const HOME_ZOOM_IN = 1;
 
 // ArcGIS only keeps the view's centre inside `constraints.geometry`, and a fixed min zoom shows more
@@ -75,15 +70,16 @@ function keepInTriState(view: MapView) {
 export function App() {
   const mapRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<MapView | null>(null);
-  const graphicsRef = useRef(new Map<number, Graphic>());
-  // The home view (markers fitted, then HOME_ZOOM_IN closer): where the map opens and Recenter goes.
-  const homeRef = useRef<{ center: Point; zoom: number } | null>(null);
+  // The game's properties on the map (map/propertyLayer.ts), kept in sync with the game below.
+  const propertyLayerRef = useRef<PropertyLayer | null>(null);
+  // The map opens on the home view once the first properties are on it.
+  const homedRef = useRef(false);
   const itemRefs = useRef(new Map<number, HTMLButtonElement>());
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const { me: player, others: otherPlayers, properties, getProperty, actions, clock, over, mode } = useGame();
+  const { me: player, others: otherPlayers, properties, getProperty, actions, clock, over, mode, loadingProperties } = useGame();
   const onlineApi = useOnline();
   // Online games run on the server: no Menu button (you leave by flipping).
   const online = mode === "online";
@@ -240,17 +236,41 @@ export function App() {
   const allWindowZ = [...chats, ...sitdownInvites, ...sitdowns, ...Object.values(sitdownWins), ...auctions, ...(transfer ? [transfer] : [])].map((w) => w.z);
   const stackIndex = (z: number) => 10 + allWindowZ.filter((other) => other < z).length;
 
-    useEffect(() => {
+  // What the map draws, for code set up once with the view (its first sync, the home view).
+  const latest = useRef({ properties, meId: player.id, selectedId });
+  latest.current = { properties, meId: player.id, selectedId };
+
+  // The home view: fitted to my properties (else everyone's; none yet: NYC), then HOME_ZOOM_IN levels
+  // closer (half the size per level), north-up. goTo keeps to the tri-state constraints.
+  const goHome = (animate: boolean) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const extent = propertyLayerRef.current?.homeExtent(latest.current.meId);
+    const target = extent
+      ? { target: extent.clone().expand(0.5 ** HOME_ZOOM_IN), rotation: 0 }
+      : { center: NYC_CENTER, zoom: NYC_ZOOM, rotation: 0 };
+    view.goTo(target, { animate }).catch(() => {});
+  };
+  // The map opens on NYC, then goes home once there's something to show (properties arrive after
+  // the map: fetched in dev games, with the snapshot's parcels online).
+  const homeOnce = () => {
+    const view = viewRef.current;
+    if (homedRef.current || !view || !propertyLayerRef.current?.homeExtent(latest.current.meId)) return;
+    homedRef.current = true;
+    view.when(() => goHome(false)).catch(() => {});
+  };
+
+  useEffect(() => {
     if (!mapRef.current) return;
     let view: MapView | undefined;
     // React StrictMode (dev only) mounts, unmounts, then remounts. Creating the view on the
     // next tick lets that throwaway first mount cancel the timer before any MapView exists,
     // so no basemap load gets aborted ("Failed to load basemap ... AbortError").
     const timer = setTimeout(() => {
-      const layer = new GraphicsLayer();
+      const layer = new PropertyLayer();
       const mapView = new MapView({
         container: mapRef.current!,
-        map: new ArcGISMap({ basemap: "dark-gray-vector", layers: [layer] }),
+        map: new ArcGISMap({ basemap: "dark-gray-vector", layers: [layer.shapes, layer.dots] }),
         center: NYC_CENTER,
         zoom: NYC_ZOOM,
         constraints: { maxZoom: 18 },
@@ -269,38 +289,26 @@ export function App() {
             if (box && !box.contains(mapView.center)) mapView.goTo(mapView.center).catch(() => {});
           },
         ),
+        // Each property is a shape or a dot depending on its size on screen.
+        reactiveUtils.watch(
+          () => mapView.resolution,
+          (resolution) => layer.setResolution(resolution),
+          { initial: true },
+        ),
       ]);
       view = mapView;
       viewRef.current = mapView;
-      // Dev games: a marker at each property's parcel point (online: none yet).
-      const graphics = (mode === "local" ? properties : []).flatMap((p) =>
-        p.details
-          ? [
-              new Graphic({
-                geometry: new Point({ latitude: p.details.Latitude, longitude: p.details.Longitude }),
-                symbol: markerSymbol,
-                attributes: { id: p.id },
-              }),
-            ]
-          : [],
-      );
-    for (const graphic of graphics) graphicsRef.current.set(graphic.attributes.id, graphic);
-    layer.addMany(graphics);
-    if (graphics.length)
-      mapView
-        .when(async () => {
-          await mapView.goTo(graphics, { animate: false });
-          await mapView.goTo({ zoom: mapView.zoom + HOME_ZOOM_IN }, { animate: false });
-          homeRef.current = { center: mapView.center.clone(), zoom: mapView.zoom };
-        })
-        .catch(() => {});
+      propertyLayerRef.current = layer;
+      const { properties, meId, selectedId } = latest.current;
+      layer.sync(properties, meId, selectedId);
+      homeOnce();
 
-      // Clicking a point selects its row too, so the list and map never disagree.
+      // Clicking a property (shape or dot) selects it, as clicking its row does.
       mapView.on("click", async (event) => {
-        const { results } = await mapView.hitTest(event, { include: [layer] });
+        const { results } = await mapView.hitTest(event, { include: [layer.dots, layer.shapes] });
         const hit = results.find((r) => r.type === "graphic");
-        if (hit?.type !== "graphic") return;
-        const id: number = hit.graphic.attributes.id;
+        const id = hit?.type === "graphic" ? PropertyLayer.bblOf(hit.graphic) : undefined;
+        if (id === undefined) return;
         setSelectedId(id);
         itemRefs.current.get(id)?.scrollIntoView({ block: "nearest" });
       });
@@ -310,23 +318,26 @@ export function App() {
       if (view) {
         view.destroy();
       }
-      // view.destroy();
       viewRef.current = null;
-      graphicsRef.current.clear();
+      propertyLayerRef.current?.destroy();
+      propertyLayerRef.current = null;
     };
   }, []);
+
+  // Keep the map in step with the game: new / removed properties, recolours, outlines arriving, the
+  // selection. The layer diffs by BBL, so a render that changed nothing redraws nothing.
+  useEffect(() => {
+    propertyLayerRef.current?.sync(properties, player.id, selectedId);
+    homeOnce();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [properties, player.id, selectedId]);
 
   const selectedProperty: Property | null = (selectedId === null ? undefined : getProperty(selectedId)) ?? null;
   const transferProperty = transfer ? getProperty(transfer.propertyId) : undefined;
 
-  // Undo any rotation, pan or zoom: north-up again, back to the home view (no markers: NYC).
-  // goTo keeps to the view's constraints, so this stays inside the tri-state bounds.
-  const recenter = () => {
-    const home = homeRef.current;
-    viewRef.current
-      ?.goTo(home ? { center: home.center, zoom: home.zoom, rotation: 0 } : { center: NYC_CENTER, zoom: NYC_ZOOM, rotation: 0 })
-      .catch(() => {});
-  };
+  // Undo any rotation, pan or zoom: north-up again, back to the home view (around my properties as
+  // they are now).
+  const recenter = () => goHome(true);
 
 
   return (
@@ -422,6 +433,17 @@ export function App() {
           <button type="button" className="map-recenter" onClick={recenter} aria-label="Recenter map" title="Recenter map">
             <LocateFixed size={18} />
           </button>
+          {/* Dev games: the properties come from the backend */}
+          {loadingProperties && (
+            <div className="map-note" role="status">
+              <p className="map-note-text">{loadingProperties.error ?? "Loading properties…"}</p>
+              {loadingProperties.error && (
+                <button type="button" className="site-btn" onClick={loadingProperties.retry}>
+                  Try again
+                </button>
+              )}
+            </div>
+          )}
           {chats.map((c) => (
             <div
               key={c.name}

@@ -1,6 +1,3 @@
-import { devProperties } from "@/data/devProperties";
-import { byName } from "@/lib/names";
-
 export enum HEALTH {
   INTACT = "Intact",
   ENHANCED = "Enhanced",
@@ -64,21 +61,3 @@ export type Property = {
 
 // Dev games are local: no server game id.
 export const DEV_GAME_ID = "dev";
-
-// Who starts with what in a dev game, by BBL (the properties are in data/devProperties.ts). Change these to
-// deal differently; a property not dealt here is on the market.
-const MY_START = [1011270113, 3011660001, 4007930069]; // you: a home, a walk-up (Enhanced), a mixed-use (burnt)
-// One each for the first bots alphabetically; the other bots start with none.
-const BOTS_START = [2045500012, 1012630011]; // an elevator building, an office
-
-export function loadProperties(meId: string, others: readonly { id: string; name: string }[]): Property[] {
-  const owner = new Map<number, string>(MY_START.map((bbl) => [bbl, meId]));
-  byName(others).slice(0, BOTS_START.length).forEach((bot, i) => owner.set(BOTS_START[i]!, bot.id));
-  return devProperties().map((p) => {
-    const owned_by = owner.get(p.id) ?? null;
-    // Dealt: a starting property. On the market since its listing time (now for a starting one nobody got,
-    // e.g. with a single bot).
-    const listed_at = owned_by ? null : p.listed_at ?? new Date().toISOString();
-    return { ...p, owned_by, listed_at };
-  });
-}
