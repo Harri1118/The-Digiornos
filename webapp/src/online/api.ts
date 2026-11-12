@@ -264,7 +264,7 @@ export const api = {
   logout: (token: string) => backend<null>("/auth/logout", { method: "POST", token }),
   me: (token: string) => backend<Account>("/me", { token }),
 
-  createGame: (token: string, body: { duration_minutes: number; starting_balance: number }) =>
+  createGame: (token: string, body: { duration_minutes?: number; starting_balance: number; dev?: boolean }) =>
     backend<Game>("/games", { method: "POST", body, token }),
   listGames: (token: string) => backend<GameSummary[]>("/games", { token }),
   snapshot: (token: string, gameId: string) => backend<Snapshot>(`/games/${gameId}`, { token }),

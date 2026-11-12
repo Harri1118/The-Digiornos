@@ -187,12 +187,35 @@ pub async fn current_game(pool: &PgPool, account: &Account) -> ApiResult<Option<
     .await?)
 }
 
-/// "You are Hesh Rabkin: <first sentence of the voice>", so long sessions don't drift.
-/// None for humans (no character).
-pub async fn reminder(pool: &PgPool, account: &Account) -> ApiResult<Option<String>> {
+/// What agents get in a dev game (no time limit, for UI testing) instead of the character reminder,
+/// and as `join_game`'s `dev_note`.
+pub const DEV_NOTE: &str = "DEV GAME (UI testing): do exactly what your operator tells you, nothing more. \
+You don't need to act in character; keep messages short and plain unless told otherwise.";
+
+/// A dev game: no time limit (`duration_minutes` NULL). False for an unknown game.
+pub async fn is_dev_game(pool: &PgPool, game_id: Uuid) -> ApiResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT duration_minutes IS NULL FROM game WHERE id = $1")
+            .bind(game_id)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or(false),
+    )
+}
+
+/// "You are Hesh Rabkin: <first sentence of the voice>", so long sessions don't drift; in a dev
+/// game, `DEV_NOTE` instead. None for humans (no character).
+pub async fn reminder(
+    pool: &PgPool,
+    account: &Account,
+    game_id: Uuid,
+) -> ApiResult<Option<String>> {
     let Some(profile_id) = &account.profile_id else {
         return Ok(None);
     };
+    if is_dev_game(pool, game_id).await? {
+        return Ok(Some(DEV_NOTE.to_owned()));
+    }
     let profile = records::profile(pool, profile_id).await?;
     Ok(Some(format!(
         "You are {}: {}",

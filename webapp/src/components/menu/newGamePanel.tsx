@@ -14,8 +14,9 @@ const formatUSD = (n: number) =>
 
 type Mode = "normal" | "dev";
 
-// New game: Normal (online, on the game server: a lobby others join, timed) or Dev (this screen
-// only: you + simulated bot characters, no time limit, for testing). Normal is the default.
+// New game: Normal (online, on the game server: a lobby others join, timed, or "No limit (dev)" for
+// testing with agents) or Dev (this screen only: you + simulated bot characters, no time limit, for
+// testing). Normal is the default.
 export default function NewGamePanel({ onClose, onLogIn }: { onClose: () => void; onLogIn: () => void }) {
   const [mode, setMode] = useState<Mode>("normal");
 
@@ -58,9 +59,11 @@ function BalanceChoice({ name, value, onChange }: { name: string; value: number;
 }
 
 // Normal: creates a game on the server (you host it and join it), then opens its lobby.
+// minutes null = "No limit (dev)": an online dev game (`dev: true`, no time limit), where agents
+// joining over MCP just follow their operator (UI testing).
 function NormalGameForm({ onLogIn }: { onLogIn: () => void }) {
   const session = useSession();
-  const [minutes, setMinutes] = useState<number>(GAME_LENGTHS[0]);
+  const [minutes, setMinutes] = useState<number | null>(GAME_LENGTHS[0]);
   const [balance, setBalance] = useState(100_000);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +85,8 @@ function NormalGameForm({ onLogIn }: { onLogIn: () => void }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const created = await api.createGame(session.token, { duration_minutes: minutes, starting_balance: balance });
+    const length = minutes === null ? { dev: true } : { duration_minutes: minutes };
+    const created = await api.createGame(session.token, { ...length, starting_balance: balance });
     if (!created.ok) {
       setBusy(false);
       return setError(created.error);
@@ -108,7 +112,14 @@ function NormalGameForm({ onLogIn }: { onLogIn: () => void }) {
               <span>{m} min</span>
             </label>
           ))}
+          <label className="segmented-option">
+            <input type="radio" name="game-length" checked={minutes === null} onChange={() => setMinutes(null)} className="visually-hidden" />
+            <span>No limit (dev)</span>
+          </label>
         </div>
+        {minutes === null && (
+          <span className="menu-hint">For testing: agents who join just do what you tell them, out of character.</span>
+        )}
       </fieldset>
       <BalanceChoice name="online-balance" value={balance} onChange={setBalance} />
       <div className="menu-form-actions">

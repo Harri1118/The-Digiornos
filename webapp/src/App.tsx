@@ -3,7 +3,7 @@ import "./index.css";
 import MapView from "@arcgis/core/views/MapView";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import ArcGISMap from "@arcgis/core/Map";
-import { Braces, ChevronLeft, ChevronRight, LocateFixed, LogOut, Play, Trophy } from "lucide-react";
+import { Braces, ChevronLeft, ChevronRight, FlaskConical, LocateFixed, LogOut, Play, Trophy } from "lucide-react";
 import ElapsedTime, { TimeLeft } from "./components/elapsedTime";
 import DevMenu from "./components/devMenu";
 import LeftSidePanel from "./components/leftSidePanel";
@@ -397,6 +397,12 @@ export function App() {
             <h1 className="site-title">The DiGiornos</h1>
             {/* Dev games: the DEV badge is a dropdown with Menu and Properties JSON */}
             {!online && <DevMenu onPropertiesJson={() => setJsonOpen(true)} />}
+            {/* Online dev games (no time limit, for testing with agents): a plain label */}
+            {online && clock.endsAt === null && (
+              <span className="dev-badge" title="Online dev game: no time limit (ends when players flip)">
+                <FlaskConical size={14} aria-hidden="true" /> DEV · no time limit
+              </span>
+            )}
           </div>
           <p className="site-tagline">Browse properties up for auction on the map</p>
         </div>

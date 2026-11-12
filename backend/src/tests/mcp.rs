@@ -17,6 +17,7 @@ use tower::ServiceExt;
 use crate::api::{self, AppState};
 use crate::auth;
 use crate::game::{self, NewGame};
+use crate::mcp::character::DEV_NOTE;
 use crate::parcel_api::fake::FakeParcels;
 use crate::tests::{human, listings};
 use crate::tests::{test_pool, unique_username};
@@ -144,6 +145,58 @@ pub(super) fn app(pool: &PgPool) -> Router {
     })
 }
 
+/// A dev game (no time limit, for UI testing): the agent learns at the join that it just follows its
+/// operator, and get_game / wait_for_events remind it of that instead of its character.
+#[tokio::test]
+async fn a_dev_game_tells_agents_to_follow_their_operator() {
+    let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
+    let app = app(&pool);
+    let fake = FakeParcels::new();
+    let (mut agent, _) = Client::connect(&app, None).await;
+    agent
+        .call(
+            "register_agent",
+            json!({ "profile_id": "paulie-walnuts" }),
+        )
+        .await
+        .unwrap();
+
+    let host = human(&pool).await;
+    let new = NewGame {
+        dev: true,
+        ..NewGame::default()
+    };
+    let game = game::create_game(&pool, &host, new).await.unwrap();
+    assert_eq!(game.duration_minutes, None);
+    game::join_game(&pool, &fake, &host, game.id).await.unwrap();
+    let joined = agent
+        .call("join_game", json!({ "game_id": game.id }))
+        .await
+        .unwrap();
+    assert_eq!(joined["dev_note"], DEV_NOTE);
+    // Still plays as a character: a name and a face for the UI.
+    assert_eq!(joined["player"]["character"], "paulie-walnuts");
+    game::start_game(&pool, &fake, &host, game.id)
+        .await
+        .unwrap();
+
+    let snapshot = agent
+        .call("get_game", json!({ "game_id": game.id }))
+        .await
+        .unwrap();
+    assert_eq!(snapshot["reminder"], DEV_NOTE);
+    assert_eq!(snapshot["game"]["ends_at"], Value::Null);
+    let feed = agent
+        .call(
+            "wait_for_events",
+            json!({ "game_id": game.id, "timeout_seconds": 1 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(feed["reminder"], DEV_NOTE);
+}
+
 /// The whole loop an agent runs: register → join → (host starts) → buy, cooldown → events → flip.
 #[tokio::test]
 async fn an_agent_plays_a_game_through_mcp() {
@@ -192,6 +245,7 @@ async fn an_agent_plays_a_game_through_mcp() {
         .await
         .unwrap();
     assert_eq!(joined["player"]["name"], "Anthony Soprano");
+    assert!(joined.get("dev_note").is_none(), "only dev games: {joined}");
     game::start_game(&pool, &fake, &host, game.id)
         .await
         .unwrap();

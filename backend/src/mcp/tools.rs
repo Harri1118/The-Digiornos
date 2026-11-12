@@ -484,13 +484,19 @@ impl DigiornosMcp {
             async {
                 let account = self.account(&parts, a.session_token.as_deref()).await?;
                 let snapshot = game::snapshot(self.pool(), &account, a.game_id, Utc::now()).await?;
-                with_reminder(snapshot, character::reminder(self.pool(), &account).await?)
+                with_reminder(
+                    snapshot,
+                    character::reminder(self.pool(), &account, a.game_id).await?,
+                )
             }
             .await,
         )
     }
 
-    #[tool(description = "Join a lobby: you get the starting cash and one starting property.")]
+    #[tool(
+        description = "Join a lobby: you get the starting cash and one starting property. In a dev game, \
+                          dev_note says how to play it."
+    )]
     async fn join_game(
         &self,
         Parameters(a): Parameters<GameArgs>,
@@ -499,13 +505,18 @@ impl DigiornosMcp {
         reply(
             async {
                 let account = self.account(&parts, a.session_token.as_deref()).await?;
-                game::join_game(
+                let joined = game::join_game(
                     self.pool(),
                     self.state.parcels.as_ref(),
                     &account,
                     a.game_id,
                 )
-                .await
+                .await?;
+                let mut value = with_reminder(joined, None)?;
+                if character::is_dev_game(self.pool(), a.game_id).await? {
+                    value["dev_note"] = Value::String(character::DEV_NOTE.into());
+                }
+                Ok(value)
             }
             .await,
         )
@@ -759,7 +770,10 @@ impl DigiornosMcp {
                 let timeout = Duration::from_secs(a.timeout_seconds.unwrap_or(20));
                 let events =
                     events::wait(self.pool(), &account, a.game_id, a.after_id, timeout).await?;
-                with_reminder(events, character::reminder(self.pool(), &account).await?)
+                with_reminder(
+                    events,
+                    character::reminder(self.pool(), &account, a.game_id).await?,
+                )
             }
             .await,
         )
