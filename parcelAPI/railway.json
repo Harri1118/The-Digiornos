@@ -1,5 +1,10 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "watchPatterns": [
+      "/parcelAPI/**"
+    ]
+  },
   "deploy": {
     "startCommand": "bun run start",
     "healthcheckPath": "/health",

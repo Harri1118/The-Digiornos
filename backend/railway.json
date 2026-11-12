@@ -2,7 +2,10 @@
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
     "builder": "RAILPACK",
-    "buildCommand": "cargo build --release && mkdir -p bin && cp target/release/backend bin/"
+    "buildCommand": "cargo build --release && mkdir -p bin && cp target/release/backend bin/",
+    "watchPatterns": [
+      "/backend/**"
+    ]
   },
   "deploy": {
     "startCommand": "./bin/backend",

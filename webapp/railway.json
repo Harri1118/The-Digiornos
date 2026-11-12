@@ -1,7 +1,10 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
-    "buildCommand": "bun run build"
+    "buildCommand": "bun run build",
+    "watchPatterns": [
+      "/webapp/**"
+    ]
   },
   "deploy": {
     "startCommand": "bun run start"
