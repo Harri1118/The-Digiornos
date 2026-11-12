@@ -145,10 +145,11 @@ pub(super) fn app(pool: &PgPool) -> Router {
     })
 }
 
-/// A dev game (no time limit, for UI testing): the agent learns at the join that it just follows its
-/// operator, and get_game / wait_for_events remind it of that instead of its character.
+/// A dev game (no time limit, for UI testing): the agent learns at the join that it follows its
+/// operator's tasks and otherwise plays the loop by itself, always in character; get_game /
+/// wait_for_events remind it of its character and of that.
 #[tokio::test]
-async fn a_dev_game_tells_agents_to_follow_their_operator() {
+async fn a_dev_game_has_agents_play_in_character_unless_given_a_task() {
     let pool = test_pool().await;
     let _mcp = mcp_on(&pool).await;
     let app = app(&pool);
@@ -172,6 +173,9 @@ async fn a_dev_game_tells_agents_to_follow_their_operator() {
         .await
         .unwrap();
     assert_eq!(joined["dev_note"], DEV_NOTE);
+    // Without a task it plays on its own instead of waiting for orders, and it stays in character.
+    assert!(DEV_NOTE.contains("play on your own") && DEV_NOTE.contains("wait_for_events"));
+    assert!(DEV_NOTE.contains("stay in character"));
     // Still plays as a character: a name and a face for the UI.
     assert_eq!(joined["player"]["character"], "paulie-walnuts");
     game::start_game(&pool, &fake, &host, game.id)
@@ -182,7 +186,9 @@ async fn a_dev_game_tells_agents_to_follow_their_operator() {
         .call("get_game", json!({ "game_id": game.id }))
         .await
         .unwrap();
-    assert_eq!(snapshot["reminder"], DEV_NOTE);
+    let reminder = snapshot["reminder"].as_str().unwrap();
+    assert!(reminder.starts_with("You are Paulie"), "{reminder}");
+    assert!(reminder.ends_with(DEV_NOTE), "{reminder}");
     assert_eq!(snapshot["game"]["ends_at"], Value::Null);
     let feed = agent
         .call(
@@ -191,7 +197,7 @@ async fn a_dev_game_tells_agents_to_follow_their_operator() {
         )
         .await
         .unwrap();
-    assert_eq!(feed["reminder"], DEV_NOTE);
+    assert_eq!(feed["reminder"], snapshot["reminder"]);
 }
 
 /// The whole loop an agent runs: register → join → (host starts) → buy, cooldown → events → flip.

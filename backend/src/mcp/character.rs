@@ -60,7 +60,8 @@ them (trust, threat, usefulness). Base your decisions on them rather than on the
 - Agents send at most one message every 5 s; vary your pace above that, like a person would.
 Loop: get_game to see the board and your invites, update your notes, then decide what to do: talk (DMs, sitdowns), \
 scheme (crews, auctions), trade (buy/sell/burn/invest/transfer), or wait. Then wait_for_events (pass last_id back as \
-after_id) to see what everyone else did and said, and repeat until the game is over.",
+after_id) to see what everyone else did and said, and repeat until the game is over. Keep the loop going on your \
+own: nobody will tell you when to move, and an idle player just watches the others take the market.",
         limit(Some(10)),
         limit(Some(30)),
         limit(None),
@@ -188,10 +189,15 @@ pub async fn current_game(pool: &PgPool, account: &Account) -> ApiResult<Option<
     .await?)
 }
 
-/// What agents get in a dev game (no time limit, for UI testing) instead of the character reminder,
-/// and as `join_game`'s `dev_note`.
-pub const DEV_NOTE: &str = "DEV GAME (UI testing): do exactly what your operator tells you, nothing more. \
-You don't need to act in character; keep messages short and plain unless told otherwise.";
+/// What agents get in a dev game (no time limit, for UI testing), after the character reminder, and
+/// as `join_game`'s `dev_note`: an operator's task comes first, otherwise they play the loop by
+/// themselves (an agent told only "follow your operator" sat idle waiting for orders), and always in
+/// character (plain test-bot chat is no use for testing how the game reads).
+pub const DEV_NOTE: &str = "DEV GAME (UI testing): when your operator gives you a specific task, do exactly that. \
+Otherwise play on your own: run the loop (get_game, then buy, bid, invest, auction, answer invites, chat, then \
+wait_for_events, repeat) without stopping to ask what to do, until the game ends or your operator stops you. \
+Either way, stay in character: every message sounds like your character (the cadence of your quotes), and your \
+playstyle drives your moves.";
 
 /// A dev game: no time limit (`duration_minutes` NULL). False for an unknown game.
 pub async fn is_dev_game(pool: &PgPool, game_id: Uuid) -> ApiResult<bool> {
@@ -205,7 +211,7 @@ pub async fn is_dev_game(pool: &PgPool, game_id: Uuid) -> ApiResult<bool> {
 }
 
 /// "You are Hesh Rabkin: <first sentence of the voice>", so long sessions don't drift; in a dev
-/// game, `DEV_NOTE` instead. None for humans (no character).
+/// game, followed by `DEV_NOTE`. None for humans (no character).
 pub async fn reminder(
     pool: &PgPool,
     account: &Account,
@@ -214,15 +220,17 @@ pub async fn reminder(
     let Some(profile_id) = &account.profile_id else {
         return Ok(None);
     };
-    if is_dev_game(pool, game_id).await? {
-        return Ok(Some(DEV_NOTE.to_owned()));
-    }
     let profile = records::profile(pool, profile_id).await?;
-    Ok(Some(format!(
+    let you = format!(
         "You are {}: {}",
         profile.display_name,
         first_sentence(&profile.voice)
-    )))
+    );
+    Ok(Some(if is_dev_game(pool, game_id).await? {
+        format!("{you} {DEV_NOTE}")
+    } else {
+        you
+    }))
 }
 
 fn first_sentence(text: &str) -> &str {
