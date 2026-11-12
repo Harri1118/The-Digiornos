@@ -15,7 +15,7 @@ const GAP = 2; // surface gap between slices
 
 const HEALTH_LABEL: Record<HEALTH, string> = {
     [HEALTH.INTACT]: "Intact",
-    [HEALTH.ENHANCED]: "Enhanced",
+    [HEALTH.ENHANCED]: "Renovated",
     [HEALTH.DISREPAIR]: "Burnt",
 };
 

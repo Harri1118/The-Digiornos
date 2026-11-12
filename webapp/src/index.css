@@ -2059,22 +2059,22 @@ a.site-btn {
 }
 
 /* Health highlight: outline (+ soft inner glow) and label colour per status; kept on hover.
-   Intact = green, Enhanced = gold, Disrepair = red */
+   Intact = yellow, Renovated (HEALTH.ENHANCED) = green, Disrepair = red (the user's call, 2026-11-11) */
 .player-property.is-intact {
-  border-color: var(--nearby-border);
+  border-color: var(--auction-border);
 }
 
 .player-property.is-intact .player-property-health {
-  color: var(--nearby-text);
+  color: var(--auction-text);
 }
 
 .player-property.is-enhanced {
-  border-color: var(--auction-border);
-  box-shadow: 0 0 0 1px var(--auction-bg) inset;
+  border-color: var(--nearby-border);
+  box-shadow: 0 0 0 1px var(--nearby-bg) inset;
 }
 
 .player-property.is-enhanced .player-property-health {
-  color: var(--auction-text);
+  color: var(--nearby-text);
 }
 
 .player-property.is-disrepair {

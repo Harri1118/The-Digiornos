@@ -381,7 +381,7 @@ function OtherPlayerItem({ player, variant, onOpenChat, onShowStats }: { player:
 // value) so the misspelt HEALTH.DISREPAIR value "Disrepear" never reaches the UI.
 const HEALTH_STYLE: Record<HEALTH, { className: string; label: string }> = {
     [HEALTH.INTACT]: { className: "is-intact", label: "Intact" },
-    [HEALTH.ENHANCED]: { className: "is-enhanced", label: "Enhanced" },
+    [HEALTH.ENHANCED]: { className: "is-enhanced", label: "Renovated" },
     [HEALTH.DISREPAIR]: { className: "is-disrepair", label: "Disrepair" },
 };
 
