@@ -113,9 +113,9 @@ describe("POST /startingProperties", () => {
 function dbWithInvalidRows() {
   const db = testDb();
   const insert = db.prepare("INSERT INTO properties VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)");
-  insert.run(101, "BROADWAY", 40.7, -74 + 1.5 / 52.4, 1, "4", 2000);         // no house number
-  insert.run(102, "38 STREET", 40.7, -74 + 5.5 / 52.4, 1, "4", 2000);        // a street, no house number
-  insert.run(103, "A AND B", 40.7, -74 + 12.5 / 52.4, 1, "4", 2000);         // an intersection
+  insert.run(101, "145", 40.7, -74 + 1.5 / 52.4, 1, "4", 2000);             // gibberish: no letters
+  insert.run(102, "   ", 40.7, -74 + 5.5 / 52.4, 1, "4", 2000);              // blank
+  insert.run(103, "-", 40.7, -74 + 12.5 / 52.4, 1, "4", 2000);               // gibberish
   insert.run(104, "560 SENECA AVENUE", null, null, 1, "4", 2000);            // no coordinates
   insert.run(105, "", 40.7, -74 + 18.5 / 52.4, 1, "4", 2000);                // empty
   return db;

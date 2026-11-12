@@ -31,3 +31,8 @@
 - **Rule:** a categorizer's categories are descriptions, not verdicts. When reusing one as a filter, list which categories drop data and confirm before building on it.
 - **Also:** `Object.values({ "01": …, "10": … })` lists "10"/"11" first (integer-like keys sort before others). Iterate sorted keys when order matters.
 - **Persistent volumes:** parcelAPI's DB survives deploys on Railway's volume, so schema changes need `SCHEMA_VERSION` (PRAGMA user_version) bumped in `preparedb.ts`; `rebuildReason()` then rebuilds on boot.
+
+## Validity rule loosened: what a filter costs in data (2026-11-11)
+- **What happened:** the "house number + street" rule (03ee20b) dropped ~27k real parcels named only by their street ("CARDER ROAD", "38 STREET", "PIER 9"), mostly vacant land, parking and open space. The user chose: valid = parcel data + an address with at least one letter + coordinates. Only blank, no-letter ("145") and no-coordinate parcels are dropped; intersections and relative locations are kept too.
+- **Rule:** before shipping a filter, report how many rows each reason drops, with examples, so the user can judge the cost. A rule change counts as a schema change: bump `SCHEMA_VERSION` and add a line to `SCHEMA_CHANGES` (preparedb.ts), which is what the rebuild log and /health show.
+- **Bun gotcha:** `describe.skipIf(cond)` still runs the describe body. Open files and DBs in `beforeAll`, never in the body, or a checkout without them errors.

@@ -1,8 +1,9 @@
 // One row of the `properties` table (see prepareDB/preparedb.ts and property_shape.md), exactly as
 // bun:sqlite returns it from `SELECT * FROM properties`: same field names, INTEGER/REAL -> number,
 // TEXT -> string, BLOB -> Uint8Array.
-// Non-null fields are guaranteed by the importer (parse.ts): BBL always exists, every parcel has a valid
-// street address (or PO box) and coordinates (parse/address.ts; invalid parcels are never inserted), a
+// Non-null fields are guaranteed by the importer (parse.ts): BBL always exists, every parcel has an
+// address with a letter in it (a street address, a street alone or a PO box) and coordinates
+// (parse/address.ts; invalid parcels are never inserted), a
 // ZipCode (filled in from neighbours when missing) and a PropertyType. Everything else is NULL when the
 // source has no value.
 import type { PropertyType, PropertyTypeSource } from "../parse/propertyType";
@@ -12,7 +13,7 @@ export interface PropertyDTO {
   BBL: number;                // borough(1) + block(5) + lot(4), e.g. 4002150015; = CSV parid
   BoroCode: number | null;    // 1 Manhattan, 2 Bronx, 3 Brooklyn, 4 Queens, 5 Staten Island
   Borough: string | null;     // MN, BX, BK, QN, SI
-  Address: string;            // house number + street name, e.g. "41-29 38 STREET"
+  Address: string;            // house number + street name, e.g. "41-29 38 STREET", or a street alone ("CARDER ROAD")
   ZipCode: number;            // from the ZIP file, or the most common ZIP within 1 mile in the same borough
 
   // Values

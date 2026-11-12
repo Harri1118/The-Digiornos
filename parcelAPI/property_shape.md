@@ -48,6 +48,6 @@ Example parcel: **41-29 38 STREET, Queens, NY 11101** (BBL `4002150015`).
 
 Point 5 repeats point 1, closing the ring.
 
-Every parcel in the database has a street address (house number + street, or a PO box) and coordinates; the importer drops the rest (`src/parse/address.ts`).
+Every parcel in the database has an address with at least one letter (house number + street, a street alone such as `CARDER ROAD`, or a PO box) and coordinates; the importer drops the rest: blank addresses, addresses with no letters (`145`) and parcels without coordinates (`src/parse/address.ts`).
 
 `-` in **CSV field**: no matching CSV column. `BoroCode` and `Borough` can be derived from the first digit of `parid`.

@@ -39,6 +39,27 @@ describe("addressProblem: PO boxes are kept", () => {
   });
 });
 
+describe("addressProblem: streets without a house number are kept", () => {
+  test.each([
+    "CARDER ROAD",
+    "PETER MINUIT PLAZA",
+    "PIER 9",
+    "EAST 4 STREET",
+    "BROADWAY",
+    "1 AVENUE",                   // 1st Avenue
+    "38 STREET",                  // 38th Street
+    "10 AVE.",
+    "3RD PLACE",                  // ordinal
+    "785EAST 34TH STREET",        // glued
+    "157STREET",
+    "12A 5",
+    "LIGHT FARMS WAY AND SWEETWATER WAY", // intersections and relative locations too: the rule only needs a letter
+    "7 MILES SW OF STERLING",
+  ])("%s", (address) => {
+    expect(addressProblem(address)).toBeNull();
+  });
+});
+
 describe("addressProblem: invalid, with the reason", () => {
   test.each([
     ["", "empty"],
@@ -47,25 +68,8 @@ describe("addressProblem: invalid, with the reason", () => {
     ["145", "gibberish"],
     [" , ", "gibberish"],
     ["5955", "gibberish"],
-    ["LIGHT FARMS WAY AND SWEETWATER WAY", "intersection"],
-    ["12 MAIN STREET & 5 AVENUE", "intersection"],
-    ["BROADWAY @ WALL STREET", "intersection"],
-    ["7 MILES SW OF STERLING", "relative-location"],
-    ["300 FT N OF 5 AVENUE", "relative-location"],
-    ["BROADWAY", "no-house-number"],
-    ["EAST 4 STREET", "no-house-number"],
-    ["PETER MINUIT PLAZA", "no-house-number"],
-    ["PIER 9", "no-house-number"],
-    ["-000 57 AVENUE", "no-house-number"],
-    ["3RD PLACE", "no-house-number"],          // an ordinal is a street, not a house number
-    ["785EAST 34TH STREET", "no-house-number"],
-    ["157STREET", "no-house-number"],
-    ["38 STREET", "no-house-number"],          // 38th Street, no house number
-    ["73 PLACE", "no-house-number"],
-    ["64 ROAD", "no-house-number"],
-    ["10 AVE.", "no-house-number"],
-    ["DFW AP TERM 3E", "no-house-number"],     // categorizer sample: a landmark
-    ["12A 5", "no-street-name"],               // letters only in the house number
+    ["-", "gibberish"],
+    ["148-34", "gibberish"],
   ] as const)("%p → %s", (address, reason) => {
     expect(addressProblem(address)).toBe(reason);
   });
@@ -78,7 +82,10 @@ describe("parcelProblem", () => {
     expect(parcelProblem({ ...parcel, Latitude: null })).toBe("no-coordinates");
     expect(parcelProblem({ ...parcel, Longitude: null })).toBe("no-coordinates");
   });
+  test("a street with no house number is valid", () => {
+    expect(parcelProblem({ ...parcel, Address: "CARDER ROAD" })).toBeNull();
+  });
   test("the address reason comes first", () => {
-    expect(parcelProblem({ Address: "BROADWAY", Latitude: null, Longitude: null })).toBe("no-house-number");
+    expect(parcelProblem({ Address: "145", Latitude: null, Longitude: null })).toBe("gibberish");
   });
 });

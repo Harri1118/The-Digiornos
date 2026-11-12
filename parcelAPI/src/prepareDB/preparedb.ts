@@ -54,11 +54,14 @@ CREATE TABLE properties (
 );
 `;
 
-// Bumped whenever the table changes; stamped as PRAGMA user_version. index.ts rebuilds a database whose
-// stamp is older or that lacks a REQUIRED_COLUMNS column (e.g. one built by an older deploy on the volume).
-//   0: the first schema (no stamp)
-//   1: + LandUse, BldgClass, NumFloors, UnitsRes, YearBuilt, PropertyType, PropertyTypeSource; invalid parcels dropped
-export const SCHEMA_VERSION = 1;
+// Bumped whenever the table or the rows it keeps change; stamped as PRAGMA user_version. index.ts rebuilds a
+// database whose stamp is older or that lacks a REQUIRED_COLUMNS column (e.g. one built by an older deploy on
+// the volume), logging what changed since its version. Version 0 is the first schema (no stamp).
+const SCHEMA_CHANGES: Record<number, string> = {
+    1: "property type columns added, invalid parcels dropped",
+    2: "validity rule changed: a parcel needs an address with a letter and coordinates, so streets without a house number are kept",
+};
+export const SCHEMA_VERSION = 2;
 export const REQUIRED_COLUMNS = ["LandUse", "BldgClass", "NumFloors", "UnitsRes", "YearBuilt", "PropertyType", "PropertyTypeSource"];
 
 // Why the database at `path` must be rebuilt, or null when it can be used as it is.
@@ -72,7 +75,9 @@ export function rebuildReason(path: string): string | null {
         if (columns.size === 0) return "the database has no properties table";
         const missing = REQUIRED_COLUMNS.filter((c) => !columns.has(c));
         if (version < SCHEMA_VERSION || missing.length) {
+            const changes = Object.entries(SCHEMA_CHANGES).filter(([v]) => Number(v) > version).map(([v, change]) => `v${v}: ${change}`);
             return `the database is schema version ${version}, this build needs ${SCHEMA_VERSION}` +
+                (changes.length ? ` (${changes.join("; ")})` : "") +
                 (missing.length ? ` (missing columns: ${missing.join(", ")})` : "");
         }
         return null;

@@ -14,7 +14,7 @@ const PROGRESS_EVERY = 100_000;
 const EXAMPLES_PER_REASON = 5;
 
 // Step 4a: read MapPLUTO (.shp + .dbf) straight out of the ZIP, record by record, and insert one
-// `properties` row per parcel that can be in the game: a street address (or PO box) and coordinates
+// `properties` row per parcel that can be in the game: an address with a letter in it and coordinates
 // (parse/address.ts). The rest are dropped and reported by reason. One transaction for the whole ZIP.
 export async function insertParcelsFromZip(dbPath: string, zipFile: string): Promise<void>{
   const label = basename(zipFile);
@@ -130,7 +130,7 @@ export async function insertParcelsFromZip(dbPath: string, zipFile: string): Pro
   console.log(
     `[${label}] Done: ${counts.inserted.toLocaleString()} parcels inserted; ${counts.deleted} deleted records skipped.` +
     ` Of those inserted: ${counts.noZip.toLocaleString()} without a ZIP code (filled in later), ${counts.noShape.toLocaleString()} without a shape.` +
-    ` Dropped ${droppedTotal.toLocaleString()} that aren't a street address with coordinates:`,
+    ` Dropped ${droppedTotal.toLocaleString()} without an address (blank or no letters) or coordinates:`,
   );
   for (const [reason, d] of dropped) {
     if (d.count) console.log(`[${label}]   ${reason}: ${d.count.toLocaleString()}, e.g. ${d.examples.join(", ")}`);
