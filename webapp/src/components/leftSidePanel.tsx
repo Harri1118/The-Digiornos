@@ -101,7 +101,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
             </CollapsibleSection>
 
             <CollapsibleSection title="On the market">
-                <PropertyList properties={marketProperties} emptyText="Nothing on the market right now." onSelect={onSelectProperty} />
+                <PropertyList properties={marketProperties} emptyText="Nothing on the market right now." onSelect={onSelectProperty} showInvested />
             </CollapsibleSection>
 
             <CollapsibleSection title="Close by properties">
@@ -386,7 +386,8 @@ const HEALTH_STYLE: Record<HEALTH, { className: string; label: string }> = {
 };
 
 // `onSelect`: clicking a row shows that property in the right panel.
-function PropertyList({ properties, emptyText, onSelect }: { properties: Property[]; emptyText: string; onSelect?: (id: number) => void }) {
+// `showInvested` (the market): a listing someone invested in shows how much, since its worth (price) includes it.
+function PropertyList({ properties, emptyText, onSelect, showInvested }: { properties: Property[]; emptyText: string; onSelect?: (id: number) => void; showInvested?: boolean }) {
     if (properties.length === 0) {
         return (
             <p className="panel-empty">
@@ -411,6 +412,9 @@ function PropertyList({ properties, emptyText, onSelect }: { properties: Propert
                             <span className="player-property-meta">
                                 <span className="player-property-worth">{formatUSD(item.worth)}</span>
                                 <span className="player-property-health">{health.label}</span>
+                                {showInvested && item.vested > 0 && (
+                                    <span className="player-property-invested">{formatUSD(item.vested)} invested</span>
+                                )}
                             </span>
                             <ChevronRight size={14} className="player-property-chevron" aria-hidden="true" />
                         </button>

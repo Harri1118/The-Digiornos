@@ -36,3 +36,11 @@ test("Burn is enabled once burnable_at has passed", () => {
     expect(button).not.toContain("disabled");
     expect(button).toContain('title="Collect 60% over its worth in insurance"');
 });
+
+test("a listing someone invested in says so; one nobody did doesn't", () => {
+    const note = "Previous owners invested $40,000 in it: worth includes that.";
+    expect(unescape(render(prop({ owned_by: null, vested: 40_000, worth: 119_000 })))).toContain(note);
+    expect(unescape(render(prop({ owned_by: null })))).not.toContain("Previous owners invested");
+    // My own invested property: no note (it's not a listing).
+    expect(unescape(render(prop({ vested: 40_000 })))).not.toContain("Previous owners invested");
+});

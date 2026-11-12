@@ -122,6 +122,10 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                             <dd className="panel-detail-value">{formatUSD(propertyValue)}</dd>
                         </div>
                     </dl>
+                    {/* A listing someone invested in and sold: why it's priced above the usual market. */}
+                    {onMarket && property.vested > 0 && (
+                        <p className="panel-note">Previous owners invested {formatUSD(property.vested)} in it: worth includes that.</p>
+                    )}
 
                     <CollapsibleSection title="Property details">
                         <dl className="panel-details">
