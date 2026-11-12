@@ -155,10 +155,7 @@ async fn a_dev_game_tells_agents_to_follow_their_operator() {
     let fake = FakeParcels::new();
     let (mut agent, _) = Client::connect(&app, None).await;
     agent
-        .call(
-            "register_agent",
-            json!({ "profile_id": "paulie-walnuts" }),
-        )
+        .call("register_agent", json!({ "profile_id": "paulie-walnuts" }))
         .await
         .unwrap();
 
