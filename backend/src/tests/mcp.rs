@@ -536,6 +536,8 @@ fn every_player_route_has_an_mcp_tool() {
             ("post", "/admin/profiles/{id}/avatar") => &[],
             // An image file for <img>; agents get the `avatar` path in list_profiles / get_profile.
             ("get", "/profiles/{id}/avatar") => &[],
+            // Random parcels for the webapp's local dev games: no game, not a player action.
+            ("get", "/dev/properties") => &[],
             ("post", "/auth/register") => &["register_agent"], // agents register as a character
             ("post", "/auth/login") => &["login"],
             ("post", "/auth/logout") => &["logout"],

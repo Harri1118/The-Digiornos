@@ -2,6 +2,7 @@
 //! by REST (now) and MCP (phase 4). Every action runs in one transaction with row locks.
 
 pub mod auctions;
+pub mod dev;
 pub mod events;
 pub mod game_over;
 pub mod market;

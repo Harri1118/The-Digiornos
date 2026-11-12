@@ -17,7 +17,7 @@ pub struct FakeParcels {
     pub starting_calls: Mutex<Vec<(Vec<i64>, Vec<i64>)>>,
     /// How many lookup calls reached the "parcel API" (to check what the parcel store answers itself).
     pub lookup_calls: AtomicUsize,
-    /// While true, lookups fail like an unreachable parcel API.
+    /// While true, lookups and random sets fail like an unreachable parcel API.
     pub down: AtomicBool,
 }
 
@@ -88,6 +88,11 @@ impl ParcelApi for FakeParcels {
         amount: usize,
         exclude: &'a [i64],
     ) -> ParcelResult<'a, Vec<Parcel>> {
+        if self.down.load(Ordering::SeqCst) {
+            return Box::pin(async {
+                Err("http://fake-parcels/generateRandomSet: connection refused".into())
+            });
+        }
         let mut left: Vec<Parcel> = self
             .parcels
             .iter()

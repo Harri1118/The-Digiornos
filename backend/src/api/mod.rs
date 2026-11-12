@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod admin;
 pub mod auctions;
+pub mod dev;
 pub mod games;
 pub mod live;
 pub mod profiles;
@@ -62,6 +63,8 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{id}/flip", post(games::flip))
         // the game's events over a WebSocket (api/live.rs)
         .route("/games/{id}/live", get(live::live))
+        // the webapp's dev games (local): random parcels with random states (api/dev.rs)
+        .route("/dev/properties", get(dev::properties))
         // the admin page (api/admin.rs): editing characters directly
         .route("/admin/profiles", get(admin::list).post(admin::create))
         .route(
