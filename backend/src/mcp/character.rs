@@ -27,7 +27,7 @@ pay. It stays yours, burnt, at 25% of its worth, and can't burn again until repa
 From your 5th foreclosure on you risk jail (50%, then +15% each time); jailed players can only buy, invest and sell.
 - Trade cooldown: after a buy or sell, you (only you) wait 3 minutes before your next buy or sell. Burn, invest \
 and transfer have no cooldown.
-- The market refreshes every 10-15 minutes: new listings appear, a few unsold ones disappear.
+- The market refreshes every 20-40 seconds: a few new listings appear, a few unsold ones disappear. Fast hands win.
 - Time runs fast: one in-game hour every 2 real minutes. Games last about 10 minutes (ends_at in get_game).
 - Every in-game hour you pay property tax (2% of each property's worth) and upkeep ($50 per property, +$150 \
 per time it was ever burnt, doubled while it sits burnt). Keep cash for it; get_game's penalties shows your next bill.

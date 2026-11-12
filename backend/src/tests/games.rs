@@ -107,7 +107,7 @@ async fn join_gives_each_player_one_starting_property_far_from_the_others() {
 }
 
 #[tokio::test]
-async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
+async fn market_refresh_removes_1_to_2_unsold_and_adds_2_to_6_new() {
     let pool = test_pool().await;
     let fake = FakeParcels::new();
     let (game_id, accounts) = lobby(&pool, &fake, 2).await;
@@ -115,7 +115,7 @@ async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
         .await
         .unwrap(); // first refresh
     let first = listings(&pool, game_id).await;
-    assert!((5..=15).contains(&first.len()), "{}", first.len());
+    assert!((5..=15).contains(&first.len()), "{}", first.len()); // an empty market: a restock
     market::refresh_game(&pool, &fake, game_id)
         .await
         .unwrap()
@@ -147,7 +147,7 @@ async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
         .unwrap();
 
     assert!(
-        (4..=5).contains(&refresh.removed.len()),
+        (1..=2).contains(&refresh.removed.len()),
         "removed {:?}",
         refresh.removed
     );
@@ -156,7 +156,7 @@ async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
         "only unsold listings are removed"
     );
     assert!(
-        (5..=15).contains(&refresh.added.len()),
+        (2..=6).contains(&refresh.added.len()),
         "added {:?}",
         refresh.added
     );
@@ -184,7 +184,7 @@ async fn market_refresh_removes_4_to_5_unsold_and_adds_5_to_15_new() {
     .await
     .unwrap();
     assert!(
-        (595.0..=900.0).contains(&next_in),
+        (15.0..=40.0).contains(&next_in),
         "next refresh in {next_in}s"
     );
     let news: String = sqlx::query_scalar("SELECT text FROM news_item WHERE game_id = $1 AND kind = 'market' ORDER BY id DESC LIMIT 1")

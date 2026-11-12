@@ -1,5 +1,8 @@
-//! The market refresh: every 10–15 minutes a running game gets 5–15 new listings from the parcel
-//! API, and 4–5 unsold ones are taken off (their rows deleted, so they can be dealt again later).
+//! The market refresh: every 20–40 seconds a running game gets 2–6 new listings from the parcel
+//! API (5–15 when its market is empty: the start, or everything bought; never more than
+//! MAX_LISTED unsold at once), and 1–2 unsold ones are taken off (their rows
+//! deleted, so they can be dealt again later). Fast, so there's always something to buy in a
+//! 10-minute game, even with a dozen players buying.
 
 use std::{sync::Arc, time::Duration};
 
@@ -13,10 +16,14 @@ use crate::game::{emit, find_game, lock_game, parcel_api_down, post_news};
 use crate::parcel_api::ParcelApi;
 
 /// How often the loop looks for games whose refresh is due.
-pub const TICK: Duration = Duration::from_secs(30);
-const ADD: std::ops::RangeInclusive<usize> = 5..=15;
-const REMOVE: std::ops::RangeInclusive<i64> = 4..=5;
-const NEXT_REFRESH_SECS: std::ops::RangeInclusive<i64> = 600..=900; // 10–15 min
+pub const TICK: Duration = Duration::from_secs(5);
+const ADD: std::ops::RangeInclusive<usize> = 2..=6;
+/// An empty market (the game's start, or everything bought) gets a bigger restock.
+const RESTOCK: std::ops::RangeInclusive<usize> = 5..=15;
+const REMOVE: std::ops::RangeInclusive<i64> = 1..=2;
+const NEXT_REFRESH_SECS: std::ops::RangeInclusive<i64> = 20..=40;
+/// At most this many unsold listings at once: a refresh adds only up to it.
+const MAX_LISTED: i64 = 30;
 
 /// The background task (spawned in main): refreshes every running game that's due.
 pub async fn run(pool: PgPool, parcels: Arc<dyn ParcelApi>) {
@@ -72,7 +79,15 @@ pub async fn refresh_game(
         .bind(game_id)
         .fetch_all(pool)
         .await?;
-    let amount = rand::random_range(ADD);
+    let listed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_property \
+         WHERE game_id = $1 AND owner_player_id IS NULL AND listed_at IS NOT NULL AND NOT foreclosed",
+    )
+    .bind(game_id)
+    .fetch_one(pool)
+    .await?;
+    let amount = rand::random_range(if listed == 0 { RESTOCK } else { ADD })
+        .min((MAX_LISTED - listed).max(0) as usize);
     let new = parcels
         .random_set(amount, &in_game)
         .await

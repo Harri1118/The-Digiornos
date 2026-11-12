@@ -179,7 +179,7 @@ The data comes from the parcel API's DB (`locations.sqlite`, 856,160 parcels), �
 | **Market listing** (`generateRandomSet`: uniform over all parcels) | $6,010 | $7,550 | $9,780 | $13,820 | $24,860 | ~$12.9k (≤ $100k), but 2% of listings are > $100k |
 | **Starting house** (`startingProperties`: cheapest class-1 within 1 mile; 240 simulated picks) | $308 | $617 | $960 | $1,630 | $2,020 | $1,230 |
 
-Starting balance: $50k / **$100k** / $250k. The market gets 5–15 listings at the start and every 10–15 min. So a $100k player can hold roughly 1 (start) + 0–8 listings.
+Starting balance: $50k / **$100k** / $250k. The market gets 5–15 listings at the start (and whenever it is empty), then 2–6 every 20–40 s (at most 30 unsold at once; 1–2 unsold ones dropped each time), so there is always something to buy in a 10-minute game.
 
 Per in-game hour, a property costs 2% of its worth + $50, i.e. ~2.5%/h on a median $9.8k listing (~$245). Scenarios, $100k start, no selling or burning (the worst case: passive holding):
 
