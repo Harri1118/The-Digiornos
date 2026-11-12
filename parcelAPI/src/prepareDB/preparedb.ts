@@ -60,8 +60,9 @@ CREATE TABLE properties (
 const SCHEMA_CHANGES: Record<number, string> = {
     1: "property type columns added, invalid parcels dropped",
     2: "validity rule changed: a parcel needs an address with a letter and coordinates, so streets without a house number are kept",
+    3: "the prices CSV must have every column the build reads (curtaxclass was missing from the deployed file)",
 };
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const REQUIRED_COLUMNS = ["LandUse", "BldgClass", "NumFloors", "UnitsRes", "YearBuilt", "PropertyType", "PropertyTypeSource"];
 
 // Why the database at `path` must be rebuilt, or null when it can be used as it is.

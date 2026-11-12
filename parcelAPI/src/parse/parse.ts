@@ -9,6 +9,10 @@ import { dbfNumber, dbfText, readDbf, readShp } from "./mappluto";
 import { PARCEL_PROBLEMS, parcelProblem, type ParcelProblem } from "./address";
 import { derivePropertyType, type PropertyTypeInput } from "./propertyType";
 
+// The prices CSV columns the build reads. A file without one is refused (the build fails and the old
+// database stays) rather than producing parcels with no tax class or price.
+export const PRICE_CSV_COLUMNS = ["parid", "easement", "housenum_lo", "street_name", "zip_code", "curmkttot", "curtaxclass"];
+
 const PROGRESS_EVERY = 100_000;
 
 const EXAMPLES_PER_REASON = 5;
@@ -156,7 +160,7 @@ export async function updatePricesFromCsv(dbPath: string, csv: Readable, label: 
   console.log(`[${label}] Matching CSV rows to parcels in ${basename(dbPath)}...`);
   db.run("BEGIN");
   try {
-    for await (const row of readCsvRows(csv)) {
+    for await (const row of readCsvRows(csv, PRICE_CSV_COLUMNS)) {
       counts.rows++;
       if (counts.rows % PROGRESS_EVERY === 0) console.log(`[${label}] Read ${counts.rows.toLocaleString()} CSV rows`);
 
