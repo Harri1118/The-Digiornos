@@ -18,6 +18,10 @@ export const JAIL_BASE_CHANCE = 0.5;      // ...each one has a 50% chance of jai
 export const JAIL_CHANCE_STEP = 0.15;     // +15% per foreclosure after that (65%, 80%, 95%, 100%)
 export const INVEST_STEP = 5000;      // Invest spends this much at a time...
 export const INVEST_RETURN = 1.25;    // ...and each $1 adds $1.25 to the property's worth
+// Insurance waiting period (backend rules.rs BURN_WAIT_GAME_HOURS): an owner can't burn a property until
+// they've held it this many in-game hours. The server sets `burnable_at`; dev games have no game hours,
+// so their properties have none and burn at once.
+export const BURN_WAIT_GAME_HOURS = 2;
 // Online only (the server pays it; backend rules.rs INCOME_RATE / INCOME_INTERVAL): every 30 s an
 // owner gets 1% of each unburnt property's worth.
 export const INCOME_RATE = 0.01;
@@ -64,6 +68,13 @@ export const sellPrice = (p: Property) => p.worth + Math.round((SELL_MARKUP - 1)
 // Insurance pays on the worth investments haven't added since the last burn: otherwise investing
 // $5,000 (+$6,250 worth) and burning would pay $10,000, doubling your money every cycle.
 export const burnPayout = (p: Property) => Math.round(Math.max(0, p.worth - p.uninsured) * BURN_MARKUP);
+// Why it can't be burnt yet (the server's message, with the real time left as m:ss, rounded up), or null.
+export function burnWaitError(p: Property, now: number): string | null {
+    const left = p.burnable_at ? Math.ceil((Date.parse(p.burnable_at) - now) / 1000) : 0;
+    if (left <= 0) return null;
+    const time = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    return `Insurance waiting period: you can burn ${p.address} in ${time} (owners must hold a property ${BURN_WAIT_GAME_HOURS} in-game hours first).`;
+}
 export const buyPrice = (p: Property, nearby: boolean) => Math.round(nearby ? p.worth * (1 - NEARBY_DISCOUNT) : p.worth);
 // Chance that burning this property (again) makes the bank foreclose on it.
 export const foreclosureChance = (p: Property) => (p.burns + 1 >= FORECLOSURE_FROM_BURN ? FORECLOSURE_CHANCE : 0);
@@ -136,12 +147,14 @@ export function sell(s: GameState, id: number): Result {
     return { ok: true, state: next, message: `Sold ${p.address} for ${usd(price)}.` };
 }
 
-export function burn(s: GameState, id: number, rng: Rng): Result {
+export function burn(s: GameState, id: number, rng: Rng, now = Date.now()): Result {
     const p = ownedByMeNotAuctioned(s, id);
     if (typeof p === "string") return fail(p);
     const owner = me(s);
     if (isJailed(owner)) return fail(JAIL_MESSAGE);
     if (p.status_health === HEALTH.DISREPAIR) return fail(`${p.address} is already burnt: invest to repair it first.`);
+    const wait = burnWaitError(p, now);
+    if (wait) return fail(wait);
     const burns = p.burns + 1;
 
     if (rng() < foreclosureChance(p)) {

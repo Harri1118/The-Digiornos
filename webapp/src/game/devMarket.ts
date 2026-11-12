@@ -52,7 +52,7 @@ export function marketTick(s: GameState, fetched: readonly DevProperty[], remove
         if (added.length >= room(listings.length, removed.length)) break;
         if (inGame.has(p.bbl)) continue;
         inGame.add(p.bbl);
-        added.push({ ...toProperty({ ...p, game_id: DEV_GAME_ID }, p.parcel), owned_by: null, listed_at: new Date(now).toISOString() });
+        added.push({ ...toProperty({ ...p, game_id: DEV_GAME_ID, acquired_at: null, burnable_at: null }, p.parcel), owned_by: null, listed_at: new Date(now).toISOString() });
     }
 
     const change = { added, removed };

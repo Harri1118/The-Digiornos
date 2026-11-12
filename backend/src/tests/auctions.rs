@@ -96,6 +96,15 @@ async fn news(pool: &PgPool, game_id: Uuid) -> Vec<String> {
         .unwrap()
 }
 
+async fn acquired_at(pool: &PgPool, game_id: Uuid, bbl: i64) -> DateTime<Utc> {
+    sqlx::query_scalar("SELECT acquired_at FROM game_property WHERE game_id = $1 AND bbl = $2")
+        .bind(game_id)
+        .bind(bbl)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
 async fn owner(pool: &PgPool, game_id: Uuid, bbl: i64) -> (Option<Uuid>, bool) {
     sqlx::query_as(
         "SELECT owner_player_id, on_auction FROM game_property WHERE game_id = $1 AND bbl = $2",
@@ -470,6 +479,12 @@ async fn an_auction_closes_when_everyone_has_passed() {
         ("sold", Some(ids[1]))
     );
     assert_eq!(owner(&pool, game_id, bbl).await, (Some(ids[1]), false));
+    // The winner starts the insurance waiting period (acquired_at: the settlement's time).
+    let won_at = acquired_at(&pool, game_id, bbl).await;
+    assert!(
+        (won_at - now).num_microseconds().unwrap().abs() < 1,
+        "{won_at}"
+    );
 
     // Nobody bids: everyone passes, the seller keeps it and can run another one.
     let again = auctions::start(&pool, &fake, b, game_id, bbl, now)
@@ -486,6 +501,11 @@ async fn an_auction_closes_when_everyone_has_passed() {
     let r = auctions::pass(&pool, d, game_id, again, now).await.unwrap();
     assert_eq!(r.auction.status, "no_bids");
     assert_eq!(owner(&pool, game_id, bbl).await, (Some(ids[1]), false));
+    assert_eq!(
+        acquired_at(&pool, game_id, bbl).await,
+        won_at,
+        "a seller who keeps it keeps their clock"
+    );
     assert!(
         news(&pool, game_id)
             .await

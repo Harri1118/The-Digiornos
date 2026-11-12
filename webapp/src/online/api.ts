@@ -86,6 +86,8 @@ export type ServerProperty = {
   burns: number;
   foreclosed: boolean;
   on_auction: boolean;
+  acquired_at: string | null; // when the current owner got it; null = no owner
+  burnable_at: string | null; // when its owner may burn it (the insurance waiting period); null = no owner
 };
 
 // One row of the final standings: last one standing is 1st, then the rest by net worth.
@@ -216,8 +218,8 @@ export type ServerActionResult = { message: string; player: ServerPlayer; proper
 export type Parcel = PropertyDetails;
 
 // GET /dev/properties: a random parcel with a random state, for a dev game (game/devDeal.ts deals it).
-// The snapshot's property fields (no game) + how it was dealt + the whole parcel.
-export type DevProperty = Omit<ServerProperty, "game_id"> & { state: "vacant" | "owned" | "destroyed"; parcel: Parcel };
+// The snapshot's property fields (no game, no owner clock: dev games have no burn wait) + how it was dealt + the whole parcel.
+export type DevProperty = Omit<ServerProperty, "game_id" | "acquired_at" | "burnable_at"> & { state: "vacant" | "owned" | "destroyed"; parcel: Parcel };
 
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 

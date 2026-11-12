@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { GameContext, type GameContextValue } from "@/context/gameContext";
+import { defaultPlayer, type Player } from "@/entities/player/player";
+import { HEALTH, type Property } from "@/entities/property/property";
+import RightSidePanel from "./rightSidePanel";
+
+const me: Player = { ...defaultPlayer(), id: "me", balance: 50_000 };
+const prop = (extra: Partial<Property> = {}): Property => ({
+    id: 1, game_id: "g", address: "1320 BROADWAY", owned_by: "me", worth: 20_000, status_health: HEALTH.INTACT,
+    details: null, listed_at: null, vested: 0, uninsured: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
+});
+
+const render = (property: Property) =>
+    renderToStaticMarkup(
+        <GameContext.Provider value={{ mode: "online", actions: {}, isNearby: () => false } as unknown as GameContextValue}>
+            <RightSidePanel property={property} me={me} players={[me]} onAuction={() => {}} onTransfer={() => {}} />
+        </GameContext.Provider>,
+    );
+
+const unescape = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+// The Burn button's opening tag (its disabled flag and tooltip).
+const burnButton = (html: string) => unescape(html).match(/<button[^>]*panel-btn-burn[^>]*>/)![0];
+
+test("Burn is disabled during the insurance waiting period, with the countdown as its reason", () => {
+    // 83.5 s left reads 1:24 (rounded up), as long as the render takes under half a second.
+    const button = burnButton(render(prop({ burnable_at: new Date(Date.now() + 83_500).toISOString() })));
+    expect(button).toContain("disabled");
+    expect(button).toContain(
+        'title="Insurance waiting period: you can burn 1320 BROADWAY in 1:24 (owners must hold a property 2 in-game hours first)."',
+    );
+});
+
+test("Burn is enabled once burnable_at has passed", () => {
+    const button = burnButton(render(prop({ burnable_at: new Date(Date.now() - 1000).toISOString() })));
+    expect(button).not.toContain("disabled");
+    expect(button).toContain('title="Collect 60% over its worth in insurance"');
+});

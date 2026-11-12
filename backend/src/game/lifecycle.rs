@@ -193,7 +193,8 @@ pub async fn join_game(
     )
     .await?;
     sqlx::query(
-        "INSERT INTO game_property (game_id, bbl, owner_player_id, worth) VALUES ($1, $2, $3, $4)",
+        // Held since the join for now; start_game resets it to the start.
+        "INSERT INTO game_property (game_id, bbl, owner_player_id, worth, acquired_at) VALUES ($1, $2, $3, $4, now())",
     )
     .bind(game_id)
     .bind(parcel.BBL)
@@ -300,6 +301,14 @@ pub async fn start_game(
     .bind(game_id)
     .execute(&mut *tx)
     .await?;
+    // Starting properties are held from the start (joins happen in the lobby): burnable
+    // BURN_WAIT_GAME_HOURS in. now() is the transaction's time, the same as started_at.
+    sqlx::query(
+        "UPDATE game_property SET acquired_at = now() WHERE game_id = $1 AND owner_player_id IS NOT NULL",
+    )
+    .bind(game_id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     tracing::info!(%game_id, players, "game started");
@@ -391,7 +400,11 @@ pub async fn snapshot(
         property_columns!(),
         " FROM game_property WHERE game_id = $1 ORDER BY bbl"
     );
-    let properties = sqlx::query_as(sql).bind(game_id).fetch_all(pool).await?;
+    let properties: Vec<Property> = sqlx::query_as(sql).bind(game_id).fetch_all(pool).await?;
+    let properties = properties
+        .into_iter()
+        .map(|p| rules::with_burnable_at(p, game.seconds_per_game_hour))
+        .collect();
     let mut conn = pool.acquire().await?;
     let standings = if game.status == ENDED {
         Some(game_over::standings(&mut conn, &game).await?)

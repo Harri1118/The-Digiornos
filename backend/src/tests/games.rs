@@ -422,6 +422,35 @@ async fn rest_game_flow_with_per_player_cooldown() {
     let (status, taken) = call(&app, Method::POST, &action(market[2], "buy"), Some(b), None).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{taken}");
 
+    // The insurance waiting period: A can't burn what they just bought (409, the rule's message);
+    // the response says when they can. Two in-game hours later, they can.
+    assert!(bought["property"]["burnable_at"].is_string(), "{bought}");
+    let (status, early) = call(
+        &app,
+        Method::POST,
+        &action(market[0], "burn"),
+        Some(a),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        early["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Insurance waiting period: you can burn "),
+        "{early}"
+    );
+    sqlx::query(
+        "UPDATE game_property SET acquired_at = acquired_at - interval '240 seconds' \
+         WHERE game_id = $1::uuid AND bbl = $2",
+    )
+    .bind(&id)
+    .bind(market[0])
+    .execute(&pool)
+    .await
+    .unwrap();
+
     // Burn and invest aren't trades: no cooldown. Sell waits for it.
     let (status, burnt) = call(
         &app,

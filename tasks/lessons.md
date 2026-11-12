@@ -65,3 +65,6 @@
 - Event payloads are stored once and shared by the WebSocket and `wait_for_events`. Trim agent-only noise (parcel outlines) in the MCP tool, never in `emit`: the map needs the outlines. `parcel_api::strip_outlines` does it; tests/live.rs checks both sides.
 - `game_property.listed_at` is history (when it was listed; null = a starting property), not a status: it stays set after a buy, and joins use `listed_at IS NULL` to find starts. "On the market" = no owner and not foreclosed. Don't clear it on acquisition.
 - Before reworking a tool's result because an agent "didn't get" a field, check what it already returns (start_auction already returned the whole auction); often the fix is the tool description.
+
+## Time-gated rules and tests (2026-11-11)
+- The insurance waiting period (economy.md §2e) means a property can't be burned for 2 game hours after its owner got it, starting properties included (held from the game's start). A test that burns right after `start_game` / a buy must act with a later `now` (`game::act(..., now)`; stay inside the 10-minute limit) or backdate `game_property.acquired_at`. Every new change of owner must set `acquired_at` (NULL when it leaves its owner).

@@ -237,6 +237,16 @@ When a player goes from ≥ $0 to < $0 (any cause), news (`debt`): `<name> is in
 
 ---
 
+## 2e. Insurance waiting period (user decision, 2026-11-11: closes the buy → burn loop)
+- **The exploit:** in a live test game the winner bought a listing and burned it at once, four times. A fresh listing has `uninsured` 0, so the burn paid 1.6 × its worth, and the property stayed theirs at 25%: about +85% of the price per 3-minute buy cooldown.
+- **The rule:** an owner can't burn a property until they've held it **`BURN_WAIT_GAME_HOURS` = 2 in-game hours** (`seconds_per_game_hour` each: 4 real minutes at the default 120 s; dev games use the same game-hour length). Checked after the jail and already-burnt checks.
+- **`game_property.acquired_at timestamptz`** (migration 39; NULL = no owner) = when the current owner got it. Set on every change of owner: join (the join time, then) **game start** (`start_game` resets every owned property to the start, in the start's transaction: joins only happen in the lobby, so starting properties can be burned 2 game hours in), buy and transfer (`game::act`, whenever the owner changes), auction win (settlement; a seller who keeps it on no bids keeps their clock). Cleared on sell, foreclosure and going back on the market (out player). A burn and an invest keep it. The migration sets it to the game's start (or now, in the lobby) on properties already owned.
+- **Refusal** (409, REST and MCP `burn`): `Insurance waiting period: you can burn <address> in <m:ss> (owners must hold a property 2 in-game hours first).` `m:ss` = real time left, rounded up to the second.
+- **Snapshot** (REST and MCP `get_game`) and action results: every property has `acquired_at` and `burnable_at` (= `acquired_at` + 2 game hours; null with no owner). The webapp disables Burn with the same message and a live countdown (`burnWaitError` in `webapp/src/game/rules.ts`); offline dev games have no game hours, so their properties have no `burnable_at` and no wait.
+- The MCP game guide and the `burn` tool description say so.
+
+---
+
 ## 3. Start rules
 
 ### `POST /games/{id}/start` (existing route): new error
@@ -328,6 +338,7 @@ Results are the same JSON as REST. Errors carry the same message text. The MCP g
 
 - **22 `out_players`**: `auction.status` CHECK + `cancelled`; `bid.voided_at timestamptz`; and `game_event.type` CHECK rebuilt with realtime's `presence` (20 had rewritten it without it).
 - Also in 20: `auction.address text` (the street address, stored at the start).
+- **39 `burn_wait`**: `game_property.acquired_at timestamptz` (§2e), backfilled to the game's start on owned properties.
 - **38 `burn_insurance`**: `game_property.uninsured bigint NOT NULL DEFAULT 0` (§2c; also excluded from the sale markup, §2d).
 - **37 `income`**: `game.income_ticks_paid int NOT NULL DEFAULT 0`; `ledger_entry_reason_check` + `income` (keeps every earlier reason).
 

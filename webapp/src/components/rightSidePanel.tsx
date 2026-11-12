@@ -1,11 +1,11 @@
 import { ArrowRightLeft, Flame, Gavel, MapPin, ShoppingCart, Tag, TrendingUp } from "lucide-react";
 import CollapsibleSection from "./collapsibleSection";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { HEALTH, type Property } from "@/entities/property/property";
 import { propertyPicture } from "@/data/propertyArt";
 import type { Player } from "@/entities/player/player";
 import { useGame, type ActionResult } from "@/context/gameContext";
-import { buyPrice, burnPayout, foreclosureChance, GAME_OVER_MESSAGE, incomePerTick, INCOME_INTERVAL_SECONDS, INCOME_RATE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
+import { buyPrice, burnPayout, burnWaitError, foreclosureChance, GAME_OVER_MESSAGE, incomePerTick, INCOME_INTERVAL_SECONDS, INCOME_RATE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
 
 type RightSidePanelProps = {
     property: Property | null;
@@ -41,6 +41,15 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
     const [investPresses, setInvestPresses] = useState(0);
     // The last action's result, shown under the buttons (only for the property it was about).
     const [feedback, setFeedback] = useState<{ propertyId: number; result: ActionResult } | null>(null);
+    // Ticks every second while the shown property's insurance waiting period runs (the Burn countdown).
+    const [now, setNow] = useState(Date.now);
+    const burnableAt = property?.burnable_at ? Date.parse(property.burnable_at) : 0;
+    useEffect(() => {
+        setNow(Date.now());
+        if (burnableAt <= Date.now()) return;
+        const id = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(id);
+    }, [burnableAt]);
 
     if (!property) {
         return (
@@ -70,7 +79,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
         auction: viewAuction ? null : !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
         invest: !mine ? notMine : auctioned ?? (me.balance < INVEST_STEP ? `Not enough money (${formatUSD(INVEST_STEP)})` : null),
         sell: !mine ? notMine : auctioned,
-        burn: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned ?? (burnt ? "Already burnt: invest to repair it first" : null),
+        burn: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned ?? (burnt ? "Already burnt: invest to repair it first" : burnWaitError(property, now)),
         transfer: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
     };
     // Async: online, the action is a server call. The result is shown for the property it was about.

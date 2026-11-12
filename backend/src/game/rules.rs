@@ -2,7 +2,7 @@
 //! Pure functions: each takes the acting player and the property and returns their next state
 //! (plus the money moved and the news), or the reason it's refused. The caller does the I/O.
 
-use chrono::Duration;
+use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
 use crate::entities::game::player::{JAILED, Player};
@@ -19,6 +19,10 @@ pub const JAIL_BASE_CHANCE: f64 = 0.5; // ...each one has a 50% chance of jail,
 pub const JAIL_CHANCE_STEP: f64 = 0.15; // +15% per foreclosure after that (65%, 80%, 95%, 100%)
 pub const INVEST_STEP: i64 = 5000; // Invest spends this much at a time...
 pub const INVEST_RETURN: f64 = 1.25; // ...and each $1 adds $1.25 to the property's worth
+/// Insurance waiting period: an owner can't burn a property until they've held it this many
+/// in-game hours (seconds_per_game_hour each: 4 real minutes at the default 120 s). Buying a listing
+/// and burning it at once paid +~85% of the price every 3-minute buy cooldown.
+pub const BURN_WAIT_GAME_HOURS: i32 = 2;
 
 pub const JAIL_MESSAGE: &str = "You're in jail: you can only buy, invest and sell.";
 
@@ -128,6 +132,18 @@ pub fn sell_price(p: &Property) -> i64 {
 /// $5,000 (+$6,250 worth) and burning would pay $10,000, doubling your money every cycle.
 pub fn burn_payout(p: &Property) -> i64 {
     js_round((p.worth - p.uninsured).max(0) as f64 * BURN_MARKUP)
+}
+/// When the current owner may burn it: `BURN_WAIT_GAME_HOURS` after they got it (None: no owner).
+pub fn burnable_at(p: &Property, seconds_per_game_hour: i32) -> Option<DateTime<Utc>> {
+    let wait = i64::from(seconds_per_game_hour) * i64::from(BURN_WAIT_GAME_HOURS);
+    p.acquired_at.map(|at| at + Duration::seconds(wait))
+}
+/// The property as clients see it: with `burnable_at` filled in.
+pub fn with_burnable_at(p: Property, seconds_per_game_hour: i32) -> Property {
+    Property {
+        burnable_at: burnable_at(&p, seconds_per_game_hour),
+        ..p
+    }
 }
 /// Chance that burning this property (again) makes the bank foreclose on it.
 pub fn foreclosure_chance(p: &Property) -> f64 {
@@ -248,7 +264,15 @@ pub fn sell(me: &Player, p: &Property, address: &str) -> RuleResult {
     })
 }
 
-pub fn burn(me: &Player, p: &Property, address: &str, rng: Rng) -> RuleResult {
+/// `seconds_per_game_hour` is the game's: the insurance waiting period is counted in game hours.
+pub fn burn(
+    me: &Player,
+    p: &Property,
+    address: &str,
+    now: DateTime<Utc>,
+    seconds_per_game_hour: i32,
+    rng: Rng,
+) -> RuleResult {
     owned_by_me_not_auctioned(me, p, address)?;
     if is_jailed(me) {
         return Err(JAIL_MESSAGE.into());
@@ -256,6 +280,15 @@ pub fn burn(me: &Player, p: &Property, address: &str, rng: Rng) -> RuleResult {
     if p.health == BURNT {
         return Err(format!(
             "{address} is already burnt: invest to repair it first."
+        ));
+    }
+    if let Some(at) = burnable_at(p, seconds_per_game_hour).filter(|at| *at > now) {
+        // Real time left, rounded up, as m:ss (the webapp's burnWaitError says the same).
+        let secs = ((at - now).num_microseconds().unwrap_or(i64::MAX) + 999_999) / 1_000_000;
+        return Err(format!(
+            "Insurance waiting period: you can burn {address} in {}:{:02} (owners must hold a property {BURN_WAIT_GAME_HOURS} in-game hours first).",
+            secs / 60,
+            secs % 60
         ));
     }
     let burns = p.burns + 1;
@@ -473,6 +506,8 @@ mod tests {
             burns: 0,
             foreclosed: false,
             on_auction: false,
+            acquired_at: None,
+            burnable_at: None,
         }
     }
 
@@ -577,6 +612,8 @@ mod tests {
             &twice.player,
             &twice.property,
             ADDRESS,
+            Utc::now(),
+            120,
             &mut rolls(&[0.99]),
         ))
         .property;
@@ -598,7 +635,14 @@ mod tests {
     #[test]
     fn burn_pays_1_6_keeps_it_burnt_at_25_percent_and_counts_the_burn() {
         let me = player("Antonio Alto");
-        let a = ok(burn(&me, &property(Some(&me)), ADDRESS, &mut rolls(&[0.0])));
+        let a = ok(burn(
+            &me,
+            &property(Some(&me)),
+            ADDRESS,
+            Utc::now(),
+            120,
+            &mut rolls(&[0.0]),
+        ));
         assert_eq!(a.player.balance, 132_000);
         assert_eq!(a.property.owner_player_id, Some(me.id));
         assert_eq!(
@@ -619,7 +663,17 @@ mod tests {
             health: BURNT.into(),
             ..property(Some(&me))
         };
-        assert!(err(burn(&me, &burnt, ADDRESS, &mut rolls(&[0.0]))).contains("already burnt"));
+        assert!(
+            err(burn(
+                &me,
+                &burnt,
+                ADDRESS,
+                Utc::now(),
+                120,
+                &mut rolls(&[0.0])
+            ))
+            .contains("already burnt")
+        );
     }
 
     #[test]
@@ -630,7 +684,7 @@ mod tests {
             ..property(Some(&me))
         };
         assert!(
-            !ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.0])))
+            !ok(burn(&me, &p, ADDRESS, Utc::now(), 120, &mut rolls(&[0.0])))
                 .property
                 .foreclosed
         );
@@ -644,11 +698,18 @@ mod tests {
             ..property(Some(&me))
         };
         assert!(
-            !ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.5])))
+            !ok(burn(&me, &p, ADDRESS, Utc::now(), 120, &mut rolls(&[0.5])))
                 .property
                 .foreclosed
         );
-        let seized = ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.49, 0.99])));
+        let seized = ok(burn(
+            &me,
+            &p,
+            ADDRESS,
+            Utc::now(),
+            120,
+            &mut rolls(&[0.49, 0.99]),
+        ));
         assert_eq!(seized.property.owner_player_id, None);
         assert!(seized.property.foreclosed);
         assert_eq!(seized.property.burns, 4);
@@ -667,7 +728,14 @@ mod tests {
             ..player("Antonio Alto")
         };
         assert_eq!(
-            err(burn(&me, &property(Some(&me)), ADDRESS, &mut rolls(&[0.0]))),
+            err(burn(
+                &me,
+                &property(Some(&me)),
+                ADDRESS,
+                Utc::now(),
+                120,
+                &mut rolls(&[0.0])
+            )),
             JAIL_MESSAGE
         );
     }
@@ -694,12 +762,26 @@ mod tests {
             burns: 3,
             ..property(Some(&me))
         };
-        let free = ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.0, 0.5])));
+        let free = ok(burn(
+            &me,
+            &p,
+            ADDRESS,
+            Utc::now(),
+            120,
+            &mut rolls(&[0.0, 0.5]),
+        ));
         assert_eq!(
             (free.player.foreclosures, free.player.status.as_str()),
             (5, "active")
         );
-        let jailed = ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.0, 0.49])));
+        let jailed = ok(burn(
+            &me,
+            &p,
+            ADDRESS,
+            Utc::now(),
+            120,
+            &mut rolls(&[0.0, 0.49]),
+        ));
         assert_eq!(jailed.player.status, JAILED);
         assert_eq!(jailed.news.last().unwrap().kind, "jail");
         assert!(jailed.message.ends_with("You're going to jail."));
@@ -793,6 +875,8 @@ mod tests {
             &twice.player,
             &twice.property,
             ADDRESS,
+            Utc::now(),
+            120,
             &mut rolls(&[0.99]),
         ));
         assert_eq!(burnt.cash, Some((16_000, "burn_payout")));
@@ -810,10 +894,42 @@ mod tests {
             &repaired.player,
             &repaired.property,
             ADDRESS,
+            Utc::now(),
+            120,
             &mut rolls(&[0.99]),
         ));
         assert_eq!(again.cash, Some((9_000, "burn_payout")));
         assert_eq!(again.property.uninsured, 0);
+    }
+
+    /// The insurance waiting period: the owner must hold it BURN_WAIT_GAME_HOURS in-game hours
+    /// (2 x 120 s = 4 real minutes) before burning; the message counts down in m:ss of real time.
+    #[test]
+    fn burn_waits_two_game_hours_after_the_owner_got_it() {
+        let me = player("Antonio Alto");
+        let bought = Utc::now();
+        let p = Property {
+            acquired_at: Some(bought),
+            ..property(Some(&me))
+        };
+        assert_eq!(burnable_at(&p, 120), Some(bought + Duration::seconds(240)));
+        assert_eq!(burnable_at(&property(None), 120), None);
+        let at = |secs| bought + Duration::seconds(secs);
+        assert_eq!(
+            err(burn(&me, &p, ADDRESS, at(156), 120, &mut rolls(&[0.0]))),
+            "Insurance waiting period: you can burn 1 Test St in 1:24 (owners must hold a property 2 in-game hours first)."
+        );
+        // Rounded up to the second: 0.5 s left still reads 0:01.
+        let almost = bought + Duration::milliseconds(239_500);
+        assert!(err(burn(&me, &p, ADDRESS, almost, 120, &mut rolls(&[0.0]))).contains("in 0:01 "));
+        // The wait follows the game's hour length: 60 s hours wait 2 minutes.
+        assert!(
+            ok(burn(&me, &p, ADDRESS, at(120), 60, &mut rolls(&[0.0])))
+                .cash
+                .is_some()
+        );
+        let burnt = ok(burn(&me, &p, ADDRESS, at(240), 120, &mut rolls(&[0.0])));
+        assert_eq!(burnt.cash, Some((32_000, "burn_payout")));
     }
 
     #[test]
@@ -824,7 +940,14 @@ mod tests {
             uninsured: 6_250,
             ..property(Some(&me))
         };
-        let seized = ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.0, 0.99])));
+        let seized = ok(burn(
+            &me,
+            &p,
+            ADDRESS,
+            Utc::now(),
+            120,
+            &mut rolls(&[0.0, 0.99]),
+        ));
         assert!(seized.property.foreclosed);
         assert_eq!(seized.property.uninsured, 0);
     }
@@ -860,7 +983,7 @@ mod tests {
         };
         assert_eq!(burn_payout(&p), 0);
         assert_eq!(
-            ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.99]))).cash,
+            ok(burn(&me, &p, ADDRESS, Utc::now(), 120, &mut rolls(&[0.99]))).cash,
             Some((0, "burn_payout"))
         );
     }
@@ -891,7 +1014,10 @@ mod tests {
             ..property(Some(&me))
         };
         assert!(err(sell(&me, &p, ADDRESS)).contains("up for auction"));
-        assert!(err(burn(&me, &p, ADDRESS, &mut rolls(&[0.0]))).contains("up for auction"));
+        assert!(
+            err(burn(&me, &p, ADDRESS, Utc::now(), 120, &mut rolls(&[0.0])))
+                .contains("up for auction")
+        );
         assert!(err(transfer(&me, &p, ADDRESS, Some(&tony))).contains("up for auction"));
         assert!(err(invest(&me, &p, ADDRESS)).contains("up for auction"));
     }

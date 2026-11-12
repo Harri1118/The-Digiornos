@@ -58,6 +58,7 @@ export function toProperty(p: ServerProperty, parcel: Parcel | undefined): Prope
     burns: p.burns,
     foreclosed: p.foreclosed,
     on_auction: p.on_auction,
+    burnable_at: p.burnable_at,
   };
 }
 

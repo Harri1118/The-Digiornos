@@ -456,6 +456,8 @@ mod tests {
             burns: 0,
             foreclosed: false,
             on_auction: false,
+            acquired_at: None,
+            burnable_at: None,
         }
     }
 

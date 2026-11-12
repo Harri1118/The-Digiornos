@@ -86,10 +86,17 @@ pub async fn act(
         ));
     }
 
-    let outcome = match action {
+    let mut outcome = match action {
         Action::Buy => rules::buy(&me, &property, &address),
         Action::Sell => rules::sell(&me, &property, &address),
-        Action::Burn => rules::burn(&me, &property, &address, &mut || rand::random::<f64>()),
+        Action::Burn => rules::burn(
+            &me,
+            &property,
+            &address,
+            now,
+            game.seconds_per_game_hour,
+            &mut || rand::random::<f64>(),
+        ),
         Action::Invest => rules::invest(&me, &property, &address),
         Action::Transfer { to_player_id } => {
             let sql = concat!(
@@ -110,6 +117,10 @@ pub async fn act(
         }
     }
     .map_err(ApiError::conflict)?;
+    // A new owner (buy, transfer) starts the insurance waiting period; no owner (sold, foreclosed) clears it.
+    if outcome.property.owner_player_id != property.owner_player_id {
+        outcome.property.acquired_at = outcome.property.owner_player_id.map(|_| now);
+    }
 
     let cooldown = trades.then(|| now + TRADE_COOLDOWN);
     write_outcome(&mut tx, &outcome, cooldown, now).await?;
@@ -134,7 +145,7 @@ pub async fn act(
     Ok(ActionResult {
         message: outcome.message,
         player,
-        property: outcome.property,
+        property: rules::with_burnable_at(outcome.property, game.seconds_per_game_hour),
     })
 }
 
@@ -147,7 +158,7 @@ async fn write_outcome(
     let (p, me) = (&o.property, &o.player);
     sqlx::query(
         "UPDATE game_property SET owner_player_id = $3, worth = $4, health = $5, vested = $6, burns = $7, \
-         foreclosed = $8, uninsured = $9 WHERE game_id = $1 AND bbl = $2",
+         foreclosed = $8, uninsured = $9, acquired_at = $10 WHERE game_id = $1 AND bbl = $2",
     )
     .bind(p.game_id)
     .bind(p.bbl)
@@ -158,6 +169,7 @@ async fn write_outcome(
     .bind(p.burns)
     .bind(p.foreclosed)
     .bind(p.uninsured)
+    .bind(p.acquired_at)
     .execute(&mut *tx)
     .await?;
     sqlx::query(

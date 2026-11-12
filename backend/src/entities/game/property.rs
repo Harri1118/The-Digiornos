@@ -20,6 +20,11 @@ pub struct Property {
     pub burns: i32,
     pub foreclosed: bool,
     pub on_auction: bool,
+    pub acquired_at: Option<DateTime<Utc>>, // when the current owner got it; None = no owner
+    /// When its owner may burn it (acquired_at + the insurance waiting period, `rules::burnable_at`).
+    /// Not stored: filled in for the snapshot and action results (`with_burnable_at`), else None.
+    #[sqlx(default)]
+    pub burnable_at: Option<DateTime<Utc>>,
 }
 
 pub const INTACT: &str = "intact";
@@ -30,7 +35,7 @@ pub const BURNT: &str = "burnt";
 macro_rules! property_columns {
     () => {
         "game_id, bbl, owner_player_id, worth, health, listed_at, vested, uninsured, apy::float8 AS apy, burns, \
-         foreclosed, on_auction"
+         foreclosed, on_auction, acquired_at"
     };
 }
 pub(crate) use property_columns;

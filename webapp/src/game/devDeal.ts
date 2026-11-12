@@ -18,7 +18,7 @@ export function dealDevProperties(list: readonly DevProperty[], meId: string, bo
     const owned_by = owner.get(p.bbl) ?? null;
     // A starting property is never listed; a leftover is listed now; a vacant one since the server says.
     const listed_at = owned_by ? null : p.state === "vacant" ? (p.listed_at ?? new Date(now).toISOString()) : new Date(now).toISOString();
-    return { ...toProperty({ ...p, game_id: DEV_GAME_ID }, p.parcel), owned_by, listed_at };
+    return { ...toProperty({ ...p, game_id: DEV_GAME_ID, acquired_at: null, burnable_at: null }, p.parcel), owned_by, listed_at };
   });
 }
 

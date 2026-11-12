@@ -58,6 +58,9 @@ export type Property = {
   burns: number;  // times it has been burnt; from the 4th burn on, the bank may foreclose
   foreclosed: boolean; // seized by the bank: no owner and off the market for good
   on_auction: boolean; // an auction is running: can't be sold, burnt or transferred until it closes
+  // Online: when its owner may burn it (the server's insurance waiting period, BURN_WAIT_GAME_HOURS after
+  // they got it). Absent / null: no wait (no owner, or a dev game: local games have no game hours).
+  burnable_at?: string | null;
 };
 
 // Dev games are local: no server game id.

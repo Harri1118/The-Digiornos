@@ -157,6 +157,25 @@ describe("jail", () => {
 
 // The exploit: invest everything, burn, repeat doubled your money. Investment since the last burn isn't
 // insured; the right panel's "Burn (Collect Insurance)" quote is burnPayout, so it must match the payout.
+describe("insurance waiting period", () => {
+    // The server sets burnable_at (BURN_WAIT_GAME_HOURS after the owner got it); same message as rules.rs.
+    const NOW = Date.parse("2026-11-11T20:00:00Z");
+    const at = (secs: number) => new Date(NOW + secs * 1000).toISOString();
+    test("refused until burnable_at, with the real time left as m:ss (rounded up), then allowed", () => {
+        const s = game([property(1, ME, { burnable_at: at(84) })]);
+        expect(err(rules.burn(s, 1, rolls(0.99), NOW))).toBe(
+            "Insurance waiting period: you can burn 1 Test St in 1:24 (owners must hold a property 2 in-game hours first).",
+        );
+        expect(err(rules.burn(s, 1, rolls(0.99), NOW + 83_500))).toContain(" in 0:01 ");
+        expect(meOf(ok(rules.burn(s, 1, rolls(0.99), NOW + 84_000))).balance).toBe(132_000);
+    });
+    test("no burnable_at (dev games, no game hours): no wait", () => {
+        expect(rules.burnWaitError(property(1, ME), NOW)).toBeNull();
+        expect(rules.burnWaitError(property(1, ME, { burnable_at: null }), NOW)).toBeNull();
+        expect(ok(rules.burn(game([property(1, ME)]), 1, rolls(0.99), NOW))).toBeDefined();
+    });
+});
+
 describe("burn insurance", () => {
     const quoteThenBurn = (s: GameState) => {
         const quote = rules.burnPayout(prop(s, 1));

@@ -2,7 +2,7 @@
 //! then burn through game::act pays on the worth before the investments, selling marks up only that
 //! worth, and the uninsured worth stays with the property when it's given away.
 
-use chrono::Utc;
+use chrono::{Duration, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -52,7 +52,8 @@ async fn invest_then_burn_only_insures_the_worth_from_before_the_investments() {
         .execute(&pool)
         .await
         .unwrap();
-    let now = Utc::now();
+    // Past the insurance waiting period of the starting property (held since the start).
+    let now = Utc::now() + Duration::seconds(250);
     let act = |action| game::act(&pool, &fake, a, game_id, home, action, now);
 
     let (start, ..) = state(&pool, game_id, a_id, home).await;
@@ -84,7 +85,9 @@ async fn invest_then_burn_only_insures_the_worth_from_before_the_investments() {
     // Giving it away doesn't launder it: B's burn pays on the insured part too.
     act(Action::Transfer { to_player_id: b_id }).await.unwrap();
     let (b_start, ..) = state(&pool, game_id, b_id, home).await;
-    game::act(&pool, &fake, b, game_id, home, Action::Burn, now)
+    // (B waits out the insurance waiting period first: tests/burn_wait.rs.)
+    let later = now + Duration::seconds(250);
+    game::act(&pool, &fake, b, game_id, home, Action::Burn, later)
         .await
         .unwrap();
     assert_eq!(

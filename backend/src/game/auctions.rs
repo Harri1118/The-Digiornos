@@ -577,11 +577,15 @@ async fn settle(tx: &mut PgConnection, row: &Row, now: DateTime<Utc>) -> ApiResu
     };
     let owner = winner.unwrap_or(row.seller_player_id);
     sqlx::query(
-        "UPDATE game_property SET owner_player_id = $3, on_auction = false WHERE game_id = $1 AND bbl = $2",
+        // The winner starts the insurance waiting period; a seller who keeps it (no bids) doesn't.
+        "UPDATE game_property SET owner_player_id = $3, on_auction = false, \
+         acquired_at = CASE WHEN owner_player_id IS DISTINCT FROM $3 THEN $4 ELSE acquired_at END \
+         WHERE game_id = $1 AND bbl = $2",
     )
     .bind(row.game_id)
     .bind(row.bbl)
     .bind(owner)
+    .bind(now)
     .execute(&mut *tx)
     .await?;
     let sql = concat!(
@@ -811,7 +815,7 @@ pub(crate) async fn release_out_player(
     }
     // Their properties: back on the market as listings, as they are.
     let released: Vec<i64> = sqlx::query_scalar(
-        "UPDATE game_property SET owner_player_id = NULL, on_auction = false, listed_at = $3 \
+        "UPDATE game_property SET owner_player_id = NULL, on_auction = false, listed_at = $3, acquired_at = NULL \
          WHERE game_id = $1 AND owner_player_id = $2 AND NOT foreclosed RETURNING bbl",
     )
     .bind(game_id)
