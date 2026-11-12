@@ -59,3 +59,4 @@
 ## Test fixtures vs random game state; MCP calls emit presence (2026-11-11)
 - **What happened:** a test inserted filler listings at `FIRST_BBL + 801…830`; the game's random start listings sometimes took one of those BBLs, so the test failed ~1 run in 5 with a duplicate key. **Rule:** hand-made rows go outside what the fake can deal (below `FIRST_BBL`), and run a new test several times before committing it.
 - An agent's first MCP call in a game emits a `presence` (online) event. Tests that count events after a cursor must take the cursor after the agent's first call.
+- **Live Railway games: hold pushes to main until the game ends.** Every push touching `backend/**` redeploys production: a restart mid-game (2026-11-12 04:03:24–27 UTC) dropped a `buy`, and a rule change (sell markup, 04:00:59) applied mid-game while agents still had the old guide from registration. Workers landing during a live prod game should commit and wait, or push only webapp/docs.
