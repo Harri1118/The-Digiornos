@@ -1,10 +1,8 @@
 import { ArrowRightLeft, Flame, Gavel, MapPin, ShoppingCart, Tag, TrendingUp } from "lucide-react";
 import CollapsibleSection from "./collapsibleSection";
 import { useState } from "react";
-import houseImg from "@/assets/house.svg";
-import houseBurntImg from "@/assets/house-burnt.svg";
-import houseEnhancedImg from "@/assets/house-enhanced.svg";
 import { HEALTH, type Property } from "@/entities/property/property";
+import { propertyPicture } from "@/data/propertyArt";
 import type { Player } from "@/entities/player/player";
 import { useGame, type ActionResult } from "@/context/gameContext";
 import { buyPrice, burnPayout, foreclosureChance, GAME_OVER_MESSAGE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
@@ -63,12 +61,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
     const viewAuction = mode === "online" && property.on_auction;
     const price = buyPrice(property, nearby);
     const burnt = property.status_health === HEALTH.DISREPAIR;
-    // The house picture: burnt wins, then Enhanced (renovated), else the plain house.
-    const picture = burnt
-        ? { src: houseBurntImg, alt: "Pixel art of the house, burnt down" }
-        : property.status_health === HEALTH.ENHANCED
-            ? { src: houseEnhancedImg, alt: "Pixel art of the house, renovated and upgraded" }
-            : { src: houseImg, alt: "Pixel art of the house, intact" };
+    const picture = propertyPicture(property);
     const risk = foreclosureChance(property);
     const reasons = over ? allOver : {
         buy: property.foreclosed ? "Foreclosed: off the market for good" : mine ? "You already own it" : !onMarket ? "Not on the market" : me.balance < price ? `Not enough money (${formatUSD(price)})` : null,
