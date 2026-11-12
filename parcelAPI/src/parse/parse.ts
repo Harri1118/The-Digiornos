@@ -223,22 +223,29 @@ export function updatePropertyTypes(dbPath: string): void{
 
 // Step 4 with a raw CSV: transaction 1 inserts the parcels from the ZIP, transaction 2 fills in the CSV
 // fields, then the property types are finished, and transaction 3 fills whatever is still missing.
-export async function constructRowsRawCSV(dbPath: string, zipFile: string, csv: string){
+// `onPhase` is told each step as it starts (/health shows it during a build).
+export async function constructRowsRawCSV(dbPath: string, zipFile: string, csv: string, onPhase: (phase: string) => void = () => {}){
+  onPhase("importing parcels");
   await insertParcelsFromZip(dbPath, zipFile);
+  onPhase("matching prices");
   await updatePricesFromCsv(dbPath, createReadStream(csv), basename(csv));
+  onPhase("property types");
   updatePropertyTypes(dbPath);
-  fillMissingValues(dbPath);
+  fillMissingValues(dbPath, (step) => onPhase(`filling missing values: ${step}`));
 }
 
 // Step 4 with a zipped CSV: same, the CSV is streamed out of its ZIP.
-export async function constructRows(dbPath: string, zipFile: string, csvZip: string){
+export async function constructRows(dbPath: string, zipFile: string, csvZip: string, onPhase: (phase: string) => void = () => {}){
+  onPhase("importing parcels");
   await insertParcelsFromZip(dbPath, zipFile);
+  onPhase("matching prices");
   const zip = await openZip(csvZip);
   const member = findEntry(zip.names, ".csv");
   if (!member) throw new Error(`${basename(csvZip)}: no .csv file inside`);
   await updatePricesFromCsv(dbPath, await zip.stream(member), `${basename(csvZip)}:${member}`);
+  onPhase("property types");
   updatePropertyTypes(dbPath);
-  fillMissingValues(dbPath);
+  fillMissingValues(dbPath, (step) => onPhase(`filling missing values: ${step}`));
 }
 
 //export async function* yieldCSV(csvPath: string):

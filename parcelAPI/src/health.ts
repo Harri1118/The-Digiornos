@@ -87,11 +87,14 @@ export class Health {
   error: string | null = null;
   parcels: number | null = null;
   buildReason: string | null = null; // why the database is being (re)built, e.g. an older schema
+  phase: string | null = null;       // the build's current step, e.g. "matching prices"
+  phaseSince: Date | null = null;
   sources: SourceCheck[] = [];
   constructor(readonly dbPath: string) {}
 
   building(reason: string) { this.status = "building"; this.buildReason = reason; }
-  ready(parcels: number) { this.status = "ready"; this.parcels = parcels; this.readyAt = new Date(); }
+  setPhase(phase: string) { this.phase = phase; this.phaseSince = new Date(); }
+  ready(parcels: number) { this.status = "ready"; this.parcels = parcels; this.readyAt = new Date(); this.phase = null; this.phaseSince = null; }
   fail(message: string) { this.status = "error"; this.error = message; console.error(`[health] error: ${message}`); }
 
   // 200 only when the API can serve requests; 503 while starting, building or after an error.
@@ -102,7 +105,7 @@ export class Health {
         error: this.error,
         startedAt: this.startedAt,
         readyAt: this.readyAt,
-        database: { path: this.dbPath, parcels: this.parcels, buildReason: this.buildReason },
+        database: { path: this.dbPath, parcels: this.parcels, buildReason: this.buildReason, phase: this.phase, phaseSince: this.phaseSince },
         s3: s3Settings(),
         sources: this.sources,
       },

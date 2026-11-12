@@ -98,28 +98,48 @@ const SEARCH_MILES = [0.25, 1, 3, 10];
 
 // Step 4c (transaction 3): complete the table. Fills missing ZIP codes from the parcels around them,
 // then gives every parcel still without a price an estimate from comparable priced parcels nearby.
-// Speed doesn't matter much (the database is built once and then only read), but a temporary index
-// on Latitude keeps each neighbor search to a narrow band instead of the whole table.
-export function fillMissingValues(dbPath: string): void{
+// A temporary index on Latitude keeps each neighbor search to a narrow band instead of the whole table. It
+// also holds every column the searches read, so a candidate in the band never needs its table row: a 1-mile
+// band is ~50k parcels per target, and fetching each row (with its shape BLOB) was ~95% of this step's time
+// (124 s -> 17 s locally, far more on Railway's network volume).
+// `onStep` is told each step as it starts (the build's /health phase); every step is logged with its time.
+export function fillMissingValues(dbPath: string, onStep: (step: string) => void = () => {}): void{
   const label = basename(dbPath);
   const db = new Database(dbPath);
   db.run("PRAGMA synchronous = OFF");
   console.log(`[${label}] Filling in missing ZIP codes and prices...`);
+  const started = performance.now();
+  // Runs one step, logging what it did and how long it took.
+  const step = <T>(name: string, run: () => T, result: (value: T) => string): T => {
+    onStep(name);
+    const t = performance.now();
+    const value = run();
+    console.log(`[${label}]   ${name}: ${result(value)} in ${((performance.now() - t) / 1000).toFixed(1)} s`);
+    return value;
+  };
   const counts = { zips: 0, zipsLeft: 0, missing: 0, estimated: [] as number[], left: 0 };
   const countWhere = (where: string) => (db.query(`SELECT COUNT(*) AS n FROM properties WHERE ${where}`).get() as { n: number }).n;
   db.run("BEGIN");
   try {
-    db.run("CREATE INDEX properties_latitude ON properties (Latitude)");
+    step("latitude index", () => db.run(`
+      CREATE INDEX properties_latitude
+      ON properties (Latitude, Longitude, BoroCode, ZipCode, curmkttot, AssessTot, AssessLand, curtaxclass)`), () => "built");
     const noZip = countWhere("ZipCode IS NULL");
     const fillZip = db.prepare(FILL_ZIP);
-    for (const miles of ZIP_SEARCH_MILES) fillZip.run({ ":miles": miles });
+    for (const miles of ZIP_SEARCH_MILES) {
+      // .changes counts every row the UPDATE touched, including those left without a ZIP: count what's filled.
+      const before = countWhere("ZipCode IS NULL");
+      step(`ZIP pass within ${miles} mi`, () => fillZip.run({ ":miles": miles }), () => `${(before - countWhere("ZipCode IS NULL")).toLocaleString()} filled`);
+    }
     counts.zipsLeft = countWhere("ZipCode IS NULL");
     counts.zips = noZip - counts.zipsLeft;
 
     db.run("CREATE TEMP TABLE missing (BBL INTEGER PRIMARY KEY)");
     counts.missing = db.run("INSERT INTO missing SELECT BBL FROM properties WHERE curmkttot IS NULL OR curmkttot = 0").changes;
     const pass = db.prepare(ESTIMATE_PASS);
-    for (const miles of SEARCH_MILES) counts.estimated.push(pass.run({ ":miles": miles }).changes);
+    for (const miles of SEARCH_MILES) {
+      counts.estimated.push(step(`price pass within ${miles} mi`, () => pass.run({ ":miles": miles }).changes, (n) => `${n.toLocaleString()} estimated`));
+    }
     counts.left = countWhere("curmkttot IS NULL OR curmkttot = 0");
 
     db.run("DROP TABLE missing");
@@ -135,6 +155,6 @@ export function fillMissingValues(dbPath: string): void{
   console.log(
     `[${label}] Done: ${counts.zips.toLocaleString()} ZIP codes filled in (${counts.zipsLeft.toLocaleString()} left).` +
     ` Estimated ${counts.estimated.reduce((a, b) => a + b, 0).toLocaleString()} of ${counts.missing.toLocaleString()} missing prices (${perPass});` +
-    ` ${counts.left.toLocaleString()} still without a price.`,
+    ` ${counts.left.toLocaleString()} still without a price. Took ${((performance.now() - started) / 1000).toFixed(1)} s.`,
   );
 }
