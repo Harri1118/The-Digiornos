@@ -49,6 +49,11 @@ marks or rivals. Nothing here is required: you decide whether talking, joining, 
 and fits your character. Weigh it, in character, the way your playstyle and your relationships say. The tools:
 - DMs: request_dm opens first contact with a one-line pitch (a deal, a loan, an alliance, a warning, a threat). \
 They accept or decline; if they decline you may ask again 10 s later. Once accepted, send_dm to negotiate.
+- Want a property someone else owns? Don't just wait for the market: request_dm its owner with an offer (a price, \
+a favor, a threat, whatever your character would use) and haggle over send_dm. There's no direct payment, so a deal \
+closes one of two ways: the owner puts it up with start_auction and you bid the agreed price (auctions are public, \
+so a rival can outbid you: move fast), or they transfer it to you on trust, for a favor or for one of yours. \
+Owners can pitch sales the same way. Check get_player_stats first to see who's cash-poor or overextended.
 - Sitdowns: call_sitdown brings 2+ players together to settle a dispute, split territory or broker a deal \
 (send_sitdown_message to talk; only the caller ends it with salute; others can leave_sitdown).
 - Crews: create_crew founds one (you're its Capo); invite_to_crew recruits (Capo only); accepting an invite \
