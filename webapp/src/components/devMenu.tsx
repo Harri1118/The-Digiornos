@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Braces, ChevronDown, FlaskConical, House } from "lucide-react";
+import { Braces, ChevronDown, FlaskConical, House, RefreshCw, Repeat } from "lucide-react";
 import { navigate } from "@/lib/navigation";
+import type { GameContextValue } from "@/context/gameContext";
+import { DEV_MARKET } from "@/game/devMarket";
 
 // Dev games: the "DEV · no time limit" badge next to the title, as a dropdown with the dev-only
-// header items (Menu, and the temporary Properties JSON). Closes on an outside click, Esc, or a pick;
-// arrow keys move between items, and focus goes back to the button on Esc.
-export default function DevMenu({ onPropertiesJson }: { onPropertiesJson: () => void }) {
+// header items (Menu, the market loop's switch and "Refresh market now", and the temporary
+// Properties JSON). Closes on an outside click, Esc, or a pick; arrow keys move between items, and
+// focus goes back to the button on Esc. "Refresh market now" is greyed out (aria-disabled, so arrow
+// keys still reach it) until the game is in progress.
+export default function DevMenu({ onPropertiesJson, market }: { onPropertiesJson: () => void; market: NonNullable<GameContextValue["devMarket"]> }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const items = () => [...(wrapRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+  const items = () => [...(wrapRef.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [])];
 
   useEffect(() => {
     if (!open) return;
@@ -66,6 +70,26 @@ export default function DevMenu({ onPropertiesJson }: { onPropertiesJson: () => 
         <div className="dev-menu-list" id="dev-menu-list" role="menu" aria-label="Dev game">
           <button type="button" role="menuitem" className="dev-menu-item" onClick={() => pick(() => navigate("/"))}>
             <House size={15} aria-hidden="true" /> Menu
+          </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={market.on}
+            className="dev-menu-item"
+            title={`New listings every ${DEV_MARKET.TICK_MS / 1000} s while the game is in progress`}
+            onClick={() => pick(() => market.setOn(!market.on))}
+          >
+            <Repeat size={15} aria-hidden="true" /> Market loop: {market.on ? "on" : "off"}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="dev-menu-item"
+            aria-disabled={!market.canTick}
+            title={market.canTick ? "Run one market tick now" : "The game isn't in progress"}
+            onClick={() => market.canTick && pick(market.refresh)}
+          >
+            <RefreshCw size={15} aria-hidden="true" /> Refresh market now
           </button>
           {/* TEMPORARY: the property objects as JSON, until the map shows the parcels */}
           <button type="button" role="menuitem" className="dev-menu-item" onClick={() => pick(onPropertiesJson)}>

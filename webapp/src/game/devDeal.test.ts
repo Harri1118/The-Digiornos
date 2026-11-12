@@ -27,19 +27,52 @@ const BOTS = [
   { id: "p-paulie", name: "Paulie Walnuts" },
 ];
 
-describe("dealDevProperties", () => {
-  const dealt = dealDevProperties(LIST, "me", BOTS);
-  const ownerOf = (bbl: number) => dealt.find((p) => p.id === bbl)!.owned_by;
+const NOW = Date.parse("2026-11-11T12:00:00Z");
+const NOW_ISO = new Date(NOW).toISOString();
 
-  test("every third dealt one to me, owned ones first; the rest round-robin across the bots alphabetically", () => {
-    // Dealt order: owned 2, 4, 7, 10, then destroyed 1, 5, 8.
-    expect([2, 4, 7, 10, 1, 5, 8].map(ownerOf)).toEqual(["me", "p-adriana", "p-aj", "me", "p-paulie", "p-silvio", "me"]);
-    expect(dealt.filter((p) => p.owned_by === "me")).toHaveLength(3); // about a third of 7
+describe("dealDevProperties: one starting property each", () => {
+  const dealt = dealDevProperties(LIST, "me", BOTS, NOW);
+  const ownerOf = (bbl: number) => dealt.find((p) => p.id === bbl)!.owned_by;
+  const ownedBy = (deal: typeof dealt, id: string) => deal.filter((p) => p.owned_by === id);
+
+  test("me: exactly one, an intact (owned) one even when a burnt one comes first in the list", () => {
+    expect(ownedBy(dealt, "me").map((p) => p.id)).toEqual([2]);
+    expect(ownedBy(dealt, "me")[0]!.status_health).toBe(HEALTH.INTACT);
   });
 
-  test("vacant ones stay on the market since their listing time; dealt ones are starting properties", () => {
+  test("bots: one each, alphabetically, owned ones before destroyed ones", () => {
+    // Starts: owned 2, 4, 7, 10, then destroyed 1, 5, 8. Me, then Adriana, A.J., Paulie, Silvio.
+    expect([4, 7, 10, 1].map(ownerOf)).toEqual(["p-adriana", "p-aj", "p-paulie", "p-silvio"]);
+    for (const bot of BOTS) expect(ownedBy(dealt, bot.id)).toHaveLength(1);
+    expect(dealt.find((p) => p.id === 1)).toMatchObject({ owned_by: "p-silvio", status_health: HEALTH.DISREPAIR }); // bots can start burnt
+  });
+
+  test("leftover starts go on the market now, unowned, keeping their health (burnt stays burnt)", () => {
+    for (const bbl of [5, 8]) {
+      expect(dealt.find((p) => p.id === bbl)).toMatchObject({ owned_by: null, listed_at: NOW_ISO, status_health: HEALTH.DISREPAIR, burns: 1 });
+    }
+  });
+
+  test("vacant ones stay on the market since their listing time; starting properties are never listed", () => {
     for (const bbl of [3, 6, 9]) expect(dealt.find((p) => p.id === bbl)).toMatchObject({ owned_by: null, listed_at: LISTED });
     expect(dealt.filter((p) => p.owned_by !== null).every((p) => p.listed_at === null)).toBe(true);
+  });
+
+  test("fewer starts than players: the last bots (alphabetically) start with none", () => {
+    const few = dealDevProperties([dev(1, "destroyed"), dev(2, "vacant"), dev(3, "owned")], "me", BOTS, NOW);
+    expect(few.map((p) => p.owned_by)).toEqual(["p-adriana", null, "me"]);
+  });
+
+  test("only burnt ones to start with: I get one of those", () => {
+    const burnt = dealDevProperties([dev(1, "destroyed"), dev(2, "destroyed")], "me", BOTS, NOW);
+    expect(burnt.map((p) => p.owned_by)).toEqual(["me", "p-adriana"]);
+  });
+
+  test("one bot: one each, the other five starts on the market", () => {
+    const one = dealDevProperties(LIST, "me", [BOTS[0]!], NOW);
+    expect(ownedBy(one, "me")).toHaveLength(1);
+    expect(ownedBy(one, "p-silvio")).toHaveLength(1);
+    expect(one.filter((p) => p.owned_by === null && p.listed_at === NOW_ISO)).toHaveLength(5);
   });
 
   test("mapped like an online property: the dev game id, the parcel as details, burnt = Disrepair", () => {
@@ -48,16 +81,10 @@ describe("dealDevProperties", () => {
     expect(burnt).toMatchObject({ game_id: "dev", address: "1 TEST STREET", status_health: HEALTH.DISREPAIR, burns: 1, worth: 10_000 });
     expect(burnt.details).toBe(LIST[0]!.parcel);
   });
-
-  test("one bot: it gets every dealt property that isn't mine", () => {
-    const one = dealDevProperties(LIST, "me", [BOTS[0]!]);
-    expect(one.filter((p) => p.owned_by === "p-silvio")).toHaveLength(4);
-    expect(one.filter((p) => p.owned_by === "me")).toHaveLength(3);
-  });
 });
 
 describe("cleanDevProperties (the deal stored with the game)", () => {
-  const dealt = dealDevProperties(LIST, "me", BOTS);
+  const dealt = dealDevProperties(LIST, "me", BOTS, NOW);
   const ids = ["me", ...BOTS.map((b) => b.id)];
 
   test("kept when every owner is playing", () => {
@@ -70,6 +97,12 @@ describe("cleanDevProperties (the deal stored with the game)", () => {
     expect(cleanDevProperties([], ids)).toBeNull();
     expect(cleanDevProperties(null, ids)).toBeNull();
     expect(cleanDevProperties("garbage", ids)).toBeNull();
+  });
+
+  test("dropped when a player owns more than one: a deal from the old every-third rule is re-dealt", () => {
+    const old = dealt.map((p) => (p.id === 3 || p.id === 6 ? { ...p, owned_by: "me", listed_at: null } : p));
+    expect(cleanDevProperties(old, ids)).toBeNull();
+    expect(cleanDevProperties(dealt.map((p) => (p.id === 5 ? { ...p, owned_by: "p-aj" } : p)), ids)).toBeNull();
   });
 
   test("stored with the game; Start game on the menu clears it (a new set is fetched)", () => {

@@ -45,3 +45,12 @@
 ## Local parcel API from parcelAPI/data/ (2026-11-11)
 - The parcel API always **downloads** its sources (`ZIP_LINK`, `CSV_RAW_LINK`) before a build, even when the files are already in `DATA_DIR`, and refuses to build if a link's HEAD check fails (the NYC Open Data CSV link times out often). To build from the main checkout's `parcelAPI/data/` without touching it: clone the files (`cp -c`) into your own dir, serve them with a tiny `Bun.serve` on a spare port, point `ZIP_LINK` / `CSV_RAW_LINK` at it, and give the API its own `DATA_DIR` (a different dir: the download renames into it) and `DB_PATH`. Build ≈ 35 s.
 - Turning MCP on for a live run on your own DB: `INSERT INTO server_setting (key, value) VALUES ('mcp_enabled', 'true'::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value` (no admin account needed).
+
+## Dev shortcuts must keep the real game's rules (2026-11-11)
+- **What happened:** the dev deal gave me "every third dealt property" (1–3), and the user saw two starting properties: the real rule is ONE starting property per player. **Rule:** a dev-only feature may change pace (the 10 s market loop) but not the game's rules; check `tasks/backend-plan.md` Decisions before inventing a dev rule.
+
+## Headless map measurements (2026-11-11)
+- `view.stationary` (ArcGIS 5.x) also waits for the render stage, which SwiftShader can keep busy for a long time: wait for `!view.animation` in scripts.
+- Pointer-drift checks: Playwright moves the mouse to whole pixels, so anchor `view.toMap` at the same integer point (`x = Math.round(left + …)`, `sx = x - left`); a sub-pixel anchor reads as ~2.7 px of fake drift after 4 wheel steps in (it scales with zoom), 0.000 px once fixed.
+- `innerText` of anything inside a closed `<details>` is "": open the section before reading a list (a reload re-collapses it).
+- `page.waitForResponse` registered after the click can miss a fast response: create the promise before clicking.

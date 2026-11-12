@@ -326,5 +326,7 @@ export const api = {
   parcels: (t: string, g: string, bbls: number[]) => backend<Parcel[]>(`/games/${g}/parcels`, { method: "POST", body: bbls, token: t }),
 
   // ---- dev games (no login) ----
-  devProperties: (amount = 10) => backend<DevProperty[]>(`/dev/properties?amount=${amount}`),
+  // `state`: only that state (the dev market loop asks for vacant ones: new listings); omitted, a random mix.
+  devProperties: (amount = 10, state?: DevProperty["state"]) =>
+    backend<DevProperty[]>(`/dev/properties?amount=${amount}${state ? `&state=${state}` : ""}`),
 };

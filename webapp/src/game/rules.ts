@@ -78,7 +78,7 @@ const setPlayer = (s: GameState, id: string, changes: Partial<Player> | ((p: Pla
     ...s,
     players: s.players.map((p) => (p.id === id ? { ...p, ...(typeof changes === "function" ? changes(p) : changes) } : p)),
 });
-const addNews = (s: GameState, kind: NewsKind, text: string): GameState => ({
+export const addNews = (s: GameState, kind: NewsKind, text: string): GameState => ({
     ...s,
     news: [...s.news, { id: (s.news.at(-1)?.id ?? 0) + 1, kind, text, at: Date.now() }],
 });

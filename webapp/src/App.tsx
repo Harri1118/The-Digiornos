@@ -44,6 +44,11 @@ const HOME_MARGIN_PX = 40;
 // Metres per pixel at zoom level z, from the view's own zoom and resolution (each level halves it; the
 // vector basemap numbers its levels one off the 256-px tiling scheme, so don't hard-code that).
 const zoomResolution = (view: MapView, z: number) => view.resolution * 2 ** (view.zoom - z);
+// A property picked in the sidebar: the view centres on it, its outline expanded by this much, and at
+// least at street zoom (scale 1:4,514, ~1.2 m/px: a few blocks; a scale, since this basemap's zoom
+// numbers are one off the 256-px scheme): a house shows with its street, a big lot whole.
+const PROPERTY_PADDING = 1.5;
+const STREET_SCALE = 4514;
 
 // ArcGIS only keeps the view's centre inside `constraints.geometry`, and a fixed min zoom shows more
 // of the world on a bigger window. So, from the view's size and rotation: minScale stops zooming out
@@ -91,6 +96,13 @@ function limitCentre(view: MapView, at = { resolution: view.resolution, rotation
   if (!(current instanceof Extent) || !box.equals(current)) view.constraints.geometry = box;
 }
 
+// Where the view goes for a property (its outline's extent, or its point's tiny one): its centre, at the
+// scale that fits the padded extent, but never closer than street zoom. Ignores rotation (rare here).
+function propertyView(view: MapView, extent: Extent) {
+  const fit = Math.max(extent.width / view.width, extent.height / view.height) * PROPERTY_PADDING * (view.scale / view.resolution);
+  return { center: extent.center!, scale: Math.max(STREET_SCALE, fit) };
+}
+
 export function App() {
   const mapRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<MapView | null>(null);
@@ -103,7 +115,7 @@ export function App() {
   const [announcement, setAnnouncement] = useState("");
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const { me: player, others: otherPlayers, properties, getProperty, actions, clock, over, mode, loadingProperties } = useGame();
+  const { me: player, others: otherPlayers, properties, getProperty, actions, clock, over, mode, loadingProperties, devMarket } = useGame();
   const onlineApi = useOnline();
   // Online games run on the server: no Menu button (you leave by flipping).
   const online = mode === "online";
@@ -344,14 +356,18 @@ export function App() {
       layer.sync(properties, meId, selectedId);
       homeOnce();
 
-      // Clicking a property (shape or dot) selects it, as clicking its row does.
+      // Clicking a property (shape or dot) selects it, as clicking its row does; clicking where there's
+      // none (blank map) deselects. Neither moves the view. ArcGIS's `click` never fires for a drag, so
+      // panning keeps the selection. Esc while the map has focus deselects too.
       mapView.on("click", async (event) => {
         const { results } = await mapView.hitTest(event, { include: [layer.dots, layer.shapes] });
         const hit = results.find((r) => r.type === "graphic");
         const id = hit?.type === "graphic" ? PropertyLayer.bblOf(hit.graphic) : undefined;
-        if (id === undefined) return;
-        setSelectedId(id);
-        itemRefs.current.get(id)?.scrollIntoView({ block: "nearest" });
+        setSelectedId(id ?? null);
+        if (id !== undefined) itemRefs.current.get(id)?.scrollIntoView({ block: "nearest" });
+      });
+      mapView.on("key-down", (event) => {
+        if (event.key === "Escape") setSelectedId(null);
       });
     });
     return () => {
@@ -375,6 +391,20 @@ export function App() {
 
   const selectedProperty: Property | null = (selectedId === null ? undefined : getProperty(selectedId)) ?? null;
   const transferProperty = transfer ? getProperty(transfer.propertyId) : undefined;
+
+  // A row in the sidebar's lists: select it and bring it into view (a click on the map selects without
+  // moving it). Each goTo interrupts the last one (rapid clicks), which rejects it with an AbortError.
+  // goTo keeps to the tri-state constraints; no animation if the user prefers reduced motion.
+  const selectFromList = (id: number) => {
+    setSelectedId(id);
+    const view = viewRef.current;
+    const extent = propertyLayerRef.current?.extentOf(id);
+    if (!view || !extent || !view.width || !view.resolution) return;
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    view.goTo(propertyView(view, extent), { animate }).catch((err: unknown) => {
+      if ((err as Error | undefined)?.name !== "AbortError") console.warn("Can't zoom to the property.", err);
+    });
+  };
 
   // Undo any rotation, pan or zoom: north-up again, back to the home view (around my properties as
   // they are now).
@@ -419,8 +449,8 @@ export function App() {
         <div>
           <div className="site-title-row">
             <h1 className="site-title">The DiGiornos</h1>
-            {/* Dev games: the DEV badge is a dropdown with Menu and Properties JSON */}
-            {!online && <DevMenu onPropertiesJson={() => setJsonOpen(true)} />}
+            {/* Dev games: the DEV badge is a dropdown with Menu, the market loop and Properties JSON */}
+            {!online && devMarket && <DevMenu onPropertiesJson={() => setJsonOpen(true)} market={devMarket} />}
             {/* Online dev games (no time limit, for testing with agents): a plain label */}
             {online && clock.endsAt === null && (
               <span className="dev-badge" title="Online dev game: no time limit (ends when players flip)">
@@ -475,7 +505,7 @@ export function App() {
           </button>
           {leftOpen && 
             <div className="sidebar-content">
-              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} onSelectProperty={setSelectedId} />
+              <LeftSidePanel player={player} onOpenChat={openChat} onCallSitdown={callSitdown} onSelectProperty={selectFromList} />
             </div>}
         </aside>
         <div className="map-wrapper">

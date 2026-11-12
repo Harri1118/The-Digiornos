@@ -156,10 +156,8 @@ export class PropertyLayer {
     const ids = (mine.length ? mine : this.last.properties).map((p) => p.id);
     let extent: Extent | null = null;
     for (const id of ids) {
-      const entry = this.entries.get(id);
-      if (!entry) continue;
-      const part = entry.shape?.geometry?.extent ?? pointExtent(entry.dot.geometry as Point);
-      extent = extent ? extent.union(part) : part.clone();
+      const part = this.extentOf(id);
+      if (part) extent = extent ? extent.union(part) : part;
     }
     if (!extent) return null;
     // A single house would zoom in all the way: keep a neighbourhood around it.
@@ -167,6 +165,15 @@ export class PropertyLayer {
     const halfWidth = Math.max(extent.width, MIN_HOME_SIZE) / 2;
     const halfHeight = Math.max(extent.height, MIN_HOME_SIZE) / 2;
     return new Extent({ xmin: x - halfWidth, ymin: y - halfHeight, xmax: x + halfWidth, ymax: y + halfHeight, spatialReference: extent.spatialReference });
+  }
+
+  // Where a property is on the map (Web Mercator): its outline's extent (the projected outline,
+  // cached by BBL), or a tiny extent at its point while it has no outline yet. Null when it isn't
+  // on the map (no parcel yet, or not in the game). A copy: the caller may expand it.
+  extentOf(bbl: number): Extent | null {
+    const entry = this.entries.get(bbl);
+    if (!entry) return null;
+    return entry.shape?.geometry?.extent?.clone() ?? pointExtent(entry.dot.geometry as Point);
   }
 
   destroy() {

@@ -1284,6 +1284,11 @@ a.menu-btn {
   color: var(--text-muted);
 }
 
+.dev-menu-item[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
 /* A dev game that hasn't started: Offline (neutral grey, no pulse) and a timer that isn't counting */
 .site-status.is-offline {
   color: var(--text-muted);

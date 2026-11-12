@@ -4,6 +4,7 @@ import type SimpleFillSymbol from "@arcgis/core/symbols/SimpleFillSymbol";
 import type SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";
 import { DEV_GAME_ID, HEALTH, type Property, type PropertyDetails } from "@/entities/property/property";
 import { MAP_COLORS, SELECTED_COLOR } from "./colors";
+import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils";
 import { loadProjection } from "./projection";
 import { MIN_SHAPE_PX, PropertyLayer } from "./propertyLayer";
 import PARCELS from "./testParcels.json";
@@ -113,5 +114,35 @@ describe("homeExtent: my properties, else everyone's", () => {
     expect(home.width).toBeGreaterThanOrEqual(1_500);
     const all = layer.homeExtent("nobody")!;
     for (const g of layer.shapes.graphics.toArray()) expect(all.contains(g.geometry!.extent!)).toBe(true);
+  });
+});
+
+describe("extentOf: where a property is, for zooming to it", () => {
+  test("its projected outline's extent; its point while it has no outline; null when it isn't on the map", () => {
+    const layer = new PropertyLayer();
+    const a = property(0);
+    const b = property(1);
+    const bNoOutline = { ...b, details: { ...b.details!, points: null, parts: null } };
+    expect(layer.extentOf(a.id)).toBeNull();
+    layer.sync([a, bNoOutline], "me", null);
+
+    const shape = layer.shapes.graphics.find((g) => PropertyLayer.bblOf(g) === a.id)!.geometry!.extent!;
+    const ea = layer.extentOf(a.id)!;
+    expect([ea.xmin, ea.ymin, ea.xmax, ea.ymax]).toEqual([shape.xmin, shape.ymin, shape.xmax, shape.ymax]);
+    // A copy: expanding it doesn't move the graphic.
+    ea.expand(3);
+    expect(layer.extentOf(a.id)!.width).toBe(shape.width);
+
+    const [x, y] = webMercatorUtils.lngLatToXY(b.details!.Longitude, b.details!.Latitude);
+    const eb = layer.extentOf(b.id)!;
+    expect(eb.width).toBeLessThan(5);
+    expect(eb.center!.x).toBeCloseTo(x, 3);
+    expect(eb.center!.y).toBeCloseTo(y, 3);
+
+    // The outline arrives: now its extent. Gone from the game: null.
+    layer.sync([a, b], "me", null);
+    expect(layer.extentOf(b.id)!.width).toBeGreaterThan(5);
+    layer.sync([a], "me", null);
+    expect(layer.extentOf(b.id)).toBeNull();
   });
 });

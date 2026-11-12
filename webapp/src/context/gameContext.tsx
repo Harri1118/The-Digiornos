@@ -4,7 +4,8 @@ import type { Player } from "@/entities/player/player";
 import type { NewsItem } from "@/data/sampleNews";
 import { loadClock, loadDevProperties, loadSettings, loadSetup, newGameState, saveDevProperties, startClockNow, type GameClock } from "@/game/setup";
 import { cleanDevProperties, dealDevProperties } from "@/game/devDeal";
-import { api } from "@/online/api";
+import { applyMarketChange, DEV_MARKET, marketCanTick, marketTick, planTick } from "@/game/devMarket";
+import { api, type DevProperty } from "@/online/api";
 import * as rules from "@/game/rules";
 import type { Crew, GameOver, GameState, Standing } from "@/game/rules";
 
@@ -57,6 +58,10 @@ export type GameContextValue = {
     // Dev games: set while the game's properties are being fetched from the backend (error null) or
     // couldn't be (error: why, with `retry`). Undefined once they're in, and in online games.
     loadingProperties?: { error: string | null; retry: () => void };
+
+    // Dev games only (the DEV menu): the fast market loop (game/devMarket.ts), on by default. `canTick`:
+    // the game is in progress (after Play, not over), when the loop runs and "Refresh market now" works.
+    devMarket?: { on: boolean; setOn: (on: boolean) => void; refresh: () => void; canTick: boolean };
 
     // TEMPORARY (the "Properties JSON" header tab): every property object as this mode has it.
     debugProperties: unknown[];
@@ -163,6 +168,58 @@ export function GameProvider({ children }: { children: ReactNode }) {
             cancelled = true;
         };
     }, [propertiesLoad.status]);
+    // The dev market loop: every DEV_MARKET.TICK_MS while the game is in progress (and the properties
+    // are in), new unowned listings from the backend and the oldest unsold ones off the market. Each
+    // tick also changes the stored deal, so a reload keeps the market. No backend: the tick is skipped
+    // (one console warning per outage). Late results are dropped once the tick was cancelled (toggled
+    // off, Offline, game over) or the provider unmounted, so nothing is written after leaving /game.
+    const [marketOn, setMarketOn] = useState(true);
+    const alive = useRef(false);
+    useEffect(() => {
+        alive.current = true;
+        return () => {
+            alive.current = false;
+        };
+    }, []);
+    const marketWarned = useRef(false);
+    const tickMarket = useCallback(async (cancelled: () => boolean) => {
+        const stale = () => cancelled() || !alive.current || !marketCanTick(latest.current);
+        if (stale()) return;
+        const plan = planTick(latest.current.properties, Math.random);
+        let fetched: DevProperty[] = [];
+        if (plan.fetch > 0) {
+            const r = await api.devProperties(plan.fetch, "vacant");
+            if (stale()) return;
+            if (!r.ok) {
+                if (!marketWarned.current) console.warn(`Dev market loop: skipping ticks until the backend answers (${r.error}).`);
+                marketWarned.current = true;
+                return;
+            }
+            marketWarned.current = false;
+            fetched = r.data;
+        }
+        const { state: next, change } = marketTick(latest.current, fetched, plan.remove, Date.now());
+        latest.current = next;
+        setState(next);
+        const stored = cleanDevProperties(loadDevProperties(), next.players.map((p) => p.id));
+        if (stored) saveDevProperties(applyMarketChange(stored, change));
+    }, []);
+    const marketRuns = marketOn && propertiesLoad.status === "ready" && marketCanTick(state);
+    useEffect(() => {
+        if (!marketRuns) return;
+        let cancelled = false;
+        const timer = setInterval(() => void tickMarket(() => cancelled), DEV_MARKET.TICK_MS);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [marketRuns, tickMarket]);
+    const canTick = propertiesLoad.status === "ready" && marketCanTick(state);
+    const devMarket = useMemo(
+        () => ({ on: marketOn, setOn: setMarketOn, refresh: () => void tickMarket(() => false), canTick }),
+        [marketOn, tickMarket, canTick],
+    );
+
     const loadingProperties = useMemo(
         () =>
             propertiesLoad.status === "ready"
@@ -230,6 +287,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             clearNews,
             debugProperties: state.properties,
             loadingProperties,
+            devMarket,
             clock,
             over: state.over,
             crews: state.crews,
@@ -240,7 +298,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             },
             actions,
         };
-    }, [state, clock, updateProperty, actions, nearbyIds, newsClearedThrough, clearNews, loadingProperties]);
+    }, [state, clock, updateProperty, actions, nearbyIds, newsClearedThrough, clearNews, loadingProperties, devMarket]);
 
     return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
 }
