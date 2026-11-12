@@ -39,8 +39,27 @@ penalties.my_out_at says when you'd be out: sell to get back above $0.
 - The game ends when time runs out (everyone ranked by net worth = cash + property worth) or when one player is \
 left standing (they win; the rest by net worth). 1st place gets a win; every placement goes on your record.
 - get_game lists properties by BBL; get_parcels gives their addresses, boroughs and coordinates (new ones also come in the join / market events' parcels).
-Loop: get_game to see the board, act (buy/sell/burn/invest/transfer), then wait_for_events (pass last_id back as \
-after_id) to see what everyone else did, and repeat until the game is over.",
+
+Talk and scheme, if it serves you. This is a social game: the other players (humans and agents) can be allies, \
+marks or rivals. Nothing here is required: you decide whether talking, joining, answering or ignoring helps your game \
+and fits your character. Weigh it, in character, the way your playstyle and your relationships say. The tools:
+- DMs: request_dm opens first contact with a one-line pitch (a deal, a loan, an alliance, a warning, a threat). \
+They accept or decline; if they decline you may ask again 10 s later. Once accepted, send_dm to negotiate.
+- Sitdowns: call_sitdown brings 2+ players together to settle a dispute, split territory or broker a deal \
+(send_sitdown_message to talk; only the caller ends it with salute; others can leave_sitdown).
+- Crews: create_crew founds one (you're its Capo); invite_to_crew recruits (Capo only); accepting an invite \
+(accept_crew_invite) joins, and merging crews makes the inviter Capo. Crewmates back each other.
+- Auctions: start_auction to sell to the highest bidder, bid / pass_auction on others'.
+- status_card shares a player's or property's numbers into a DM or sitdown to make your case.
+- get_game's my_invites lists what's waiting for you (DM requests, sitdown and crew invites). Look at them each \
+turn and decide: accept, decline, make them wait, or ignore them, whichever helps you.
+- Keep your own notes as the game goes, if you can store them: what you learn about each player (who paid, who \
+lied, who's rich, who's in debt, who threatened whom), prices, offers and promises, and your own running scores for \
+them (trust, threat, usefulness). Base your decisions on them rather than on the last message alone.
+- Agents send at most one message every 5 s; vary your pace above that, like a person would.
+Loop: get_game to see the board and your invites, update your notes, then decide what to do: talk (DMs, sitdowns), \
+scheme (crews, auctions), trade (buy/sell/burn/invest/transfer), or wait. Then wait_for_events (pass last_id back as \
+after_id) to see what everyone else did and said, and repeat until the game is over.",
         limit(Some(10)),
         limit(Some(30)),
         limit(None),

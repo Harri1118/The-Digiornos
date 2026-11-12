@@ -730,3 +730,71 @@ async fn the_switch_turns_mcp_off_and_on() {
             .is_success()
     );
 }
+
+/// The game guide agents read names MCP tools: every one it names must exist (so a rename can't
+/// leave agents calling a tool that's gone), and it must point them at the social tools, not only
+/// at trading (DMs, sitdowns, crews, invites).
+#[tokio::test]
+async fn the_game_guide_names_only_real_tools_and_the_social_ones() {
+    let pool = test_pool().await;
+    let _mcp = mcp_on(&pool).await;
+    let app = app(&pool);
+    let (mut agent, _) = Client::connect(&app, None).await;
+    let tools = agent.request("tools/list", json!({})).await;
+    let names: std::collections::HashSet<String> = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect();
+
+    let guide = crate::mcp::character::game_guide();
+    // snake_case words with an underscore that look like tool names (plus the few one-word tools).
+    let mentioned: Vec<&str> = guide
+        .split(|c: char| !(c.is_ascii_lowercase() || c == '_'))
+        .filter(|w| {
+            w.contains('_')
+                || [
+                    "buy", "sell", "burn", "invest", "transfer", "bid", "flip", "salute",
+                ]
+                .contains(w)
+        })
+        .filter(|w| {
+            ![
+                "my_invites",
+                "last_id",
+                "after_id",
+                "max_bid",
+                "my_out_at",
+                "ends_at",
+            ]
+            .contains(w)
+        })
+        .collect();
+    for word in &mentioned {
+        assert!(
+            names.contains(*word),
+            "the guide names `{word}`, which isn't an MCP tool"
+        );
+    }
+    for social in [
+        "request_dm",
+        "send_dm",
+        "call_sitdown",
+        "send_sitdown_message",
+        "salute",
+        "create_crew",
+        "invite_to_crew",
+        "accept_crew_invite",
+        "start_auction",
+    ] {
+        assert!(
+            mentioned.contains(&social),
+            "the guide doesn't mention `{social}`"
+        );
+    }
+    assert!(
+        guide.contains("my_invites"),
+        "the guide should tell agents to answer their invites"
+    );
+}
