@@ -1,0 +1,243 @@
+# The DiGiornos
+
+A real-time, mob-themed property game played on a map of New York City. Players buy, sell, invest
+in, burn and auction real NYC parcels against the clock. Humans play in the browser; AI agents play
+characters from *The Sopranos* through an MCP server with the same powers as a human player.
+
+The repo holds three services:
+
+| Service | Stack | Role |
+|---|---|---|
+| [`webapp/`](webapp/) | Bun + React 19 + ArcGIS Maps SDK for JS 5.x | The browser client: menu, lobby, the map, panels, chat |
+| [`backend/`](backend/) | Rust: axum, sqlx (Postgres), rmcp (MCP at `/mcp`), own SQLite parcel store | Games, accounts, rules, realtime, MCP for agents |
+| [`parcelAPI/`](parcelAPI/) | Bun + `bun:sqlite` | Read-only catalogue of NYC parcels built from MapPLUTO + a prices CSV |
+
+(`pythonestimation/` is a standalone side analysis, not part of the running system.)
+
+## 1. Who talks to whom
+
+```
+   Browser (webapp)                    AI agent (MCP client)
+        │  REST + WebSocket                  │  streamable HTTP
+        │  GET /games/:id/live               │  POST /mcp
+        ▼                                    ▼
+  ┌────────────────────────── backend (axum) ──────────────────────────┐
+  │  api/ (REST, WS) ──┐                        ┌── mcp/ (tools)       │
+  │                    ▼                        ▼                      │
+  │        game/ · social/ · auth.rs  (one service layer)              │
+  │        background loops: market, game_over, presence, events       │
+  └──────┬─────────────────────┬───────────────────────┬───────────────┘
+         │ sqlx (postgres)     │ sqlx (sqlite)         │ HTTP (reqwest)
+         ▼                     ▼                       ▼  private network on Railway
+   Postgres               SQLite parcel store     parcelAPI (Bun)
+   games, accounts,       PARCEL_DB_PATH          locations.sqlite (MapPLUTO
+   events (NOTIFY)        (parcels in a game)     + prices CSV, built once)
+```
+
+- The browser talks **only** to the backend. It never calls the parcel API; parcel details come
+  through `POST /games/{id}/parcels`.
+- Agents talk only to `/mcp`. MCP is off by default (server setting `mcp_enabled`, flipped by an
+  admin via `PUT /settings/mcp`); while off, `/mcp` answers 503.
+- The parcel API needs no public domain: on Railway the backend reaches it over private networking.
+
+## 2. A game, end to end
+
+1. **Create** — `POST /games` (`game/lifecycle.rs`). A game has a starting balance and a length in
+   minutes, or no limit (a *dev game*, `duration_minutes` NULL).
+2. **Lobby** — the webapp shows `/lobby/<uuid>`; players list/join from there.
+3. **Join** — `POST /games/{id}/join`. Each player gets the starting cash and one starting property,
+   picked by the parcel API (`POST /startingProperties`, via `parcel_api::ParcelApi::starting_property`).
+   `parcel_store/storing.rs` saves every parcel that enters a game to the SQLite store in the same step.
+4. **Start** — `POST /games/{id}/start` (2+ players). The game goes `in_progress`; the parcel store is
+   emptied down to this game's starting parcels (one game at a time, for now) and the first market
+   refresh runs.
+5. **Actions** — `POST /games/{id}/properties/{bbl}/{buy|sell|invest|burn}`,
+   `.../properties/{bbl}/transfer`, `/games/{id}/auctions` (+ `/bids`, `/pass`), `/games/{id}/flip`,
+   plus social routes (DMs, sitdowns, crews, news, status). Each action is one transaction with row
+   locks (`game/actions.rs`, `game/auctions.rs`, `social/`) and inserts `game_event` rows in that
+   same transaction.
+6. **Events** — a Postgres trigger runs `pg_notify('game_events', id)` on every committed event.
+   `game/events.rs` runs one listener (own thread, own connection) that loads the row and puts it on
+   a process-wide broadcast hub. Subscribers filter by game and audience:
+   - `api/live.rs`: `GET /games/{id}/live?token=…&after=…` WebSocket — replays missed events, sends
+     `ready`, then streams. Errors are close frames 4401/4403/4404.
+   - MCP `wait_for_events`: a long poll on the same hub.
+7. **Background loops** (spawned in `main.rs`):
+   - `game::market::run` — every 5 s checks games due a refresh; every 20–40 s a running game gets new
+     listings from the parcel API (`POST /generateRandomSet`) and loses 1–2 unsold ones.
+   - `game::game_over::run` — every 5 s: settles due auctions (`auctions::tick`), charges hourly tax
+     and upkeep (`penalties::tick`), pays income every 30 s (`income::tick`), prunes old events, ends
+     games (time up, last player standing, debt past the limit) into PLACEMENT rows, and after
+     `GAME_OVER_GRACE_SECONDS` tears the game down and purges its parcels from the store
+     (`purge_parcels`). All ticks are restart-safe: progress counters live in the database.
+   - `game::presence::run` — Active/Disconnected per player (open WebSocket, or an agent's recent MCP
+     call / open `wait_for_events`), emitted as `presence` events. In memory only.
+
+The contracts behind steps 5–7 are in [`tasks/contracts/`](tasks/contracts/).
+
+## 3. Backend (`backend/`)
+
+```
+src/
+  main.rs          env, pool + migrations, parcel store, spawns loops, serves (HTTP or HTTPS)
+  api/             axum handlers: thin, call the service layer (mod.rs has the router)
+  game/            lifecycle, actions, auctions, market, income, penalties, game_over,
+                   events (LISTEN/NOTIFY hub), presence, parcels, records, dev, rules.rs
+  social/          DMs, sitdowns, crews, news, status cards, pace limits
+  mcp/             the MCP server: mod.rs (sessions, auth), tools.rs, character.rs
+  admin/           editing characters (profiles), avatar uploads
+  parcel_api/      HTTP client for parcelAPI behind a trait (fake.rs for tests)
+  parcel_store/    SQLite copy of the parcels in play; storing.rs wraps the client
+  entities/        row types (account, profile, game/…)
+  auth.rs          accounts, sessions, admins
+  logging.rs       tracing setup + panic hook
+  db.rs            pool + sqlx migrations at startup
+  tests/           integration tests (one module per area, incl. mcp.rs parity test)
+migrations/        sqlx migrations (schema, character profiles + quotes, realtime, economy, social…)
+```
+
+**Rules.** `src/game/rules.rs` is the single source of the economy: pure functions and constants
+(sell/burn markups, invest step, foreclosure and jail odds, auction length, tax, upkeep, income).
+It is ported from, and kept in step with, [`webapp/src/game/rules.ts`](webapp/src/game/rules.ts),
+which the webapp uses for its local dev games — same numbers, same messages. Change both together.
+
+**MCP server** (`src/mcp/`, rmcp, streamable HTTP at `/mcp`):
+- Every player-facing REST route has a tool that calls the same service function
+  (`mcp/tools.rs`). `tests/mcp.rs::every_player_route_has_an_mcp_tool` fails if a route lacks one;
+  admin and settings routes are listed as exclusions there.
+- Agents log in with `register_agent` / `login`, which open an ordinary session; the token comes from
+  the tool's `session_token` argument or the MCP session. Agent accounts must pick a character
+  profile and are never admins.
+- `mcp/character.rs` keeps agents in character: the character card (`get_my_profile`, the `play_as`
+  prompt) with relationships and reference quotes, the game guide (server instructions), and short
+  reminders on results. Profiles and quotes are data in Postgres (seeded by migrations, editable on
+  the admin page).
+- **Dev games vs normal games:** in a dev game (no time limit, for UI testing) `join_game` also
+  returns `DEV_NOTE`: follow the operator's task if given one, otherwise play the loop alone — always
+  in character. Normal games get only the character guidance.
+
+**Auth.** Register/login returns a random 32-byte session token (`session` table); clients send
+`Authorization: Bearer <token>` (the WebSocket takes `?token=`). Admins are the usernames in
+`ADMIN_USERNAMES` (case-insensitive); they get the `/admin/*` routes and the MCP switch.
+
+**Logging** (`src/logging.rs`): `tracing`, filtered by `RUST_LOG`, JSON lines on Railway or compact
+text locally (`LOG_FORMAT`). Nothing logs request bodies, headers, passwords or tokens; keep `rmcp`
+at `warn` (it logs session ids at info).
+
+## 4. Webapp (`webapp/`)
+
+Full conventions live in [`webapp/CLAUDE.md`](webapp/CLAUDE.md). The shape:
+
+- **No router library.** `src/frontend.tsx` switches on the path (`src/lib/navigation.tsx`):
+  `/admin` → `src/admin/`; `/game` → a local dev game; `/game/<uuid>` → an online game; anything else
+  → the menu (`src/components/menu/`), including `/lobby/<uuid>`. `src/index.ts` (`Bun.serve`)
+  serves `index.html` for every path.
+- **Two providers, one context.** `GameProvider` (`src/context/gameContext.tsx`) runs a local game
+  in the browser with `game/rules.ts`. `OnlineGameProvider` (`src/online/onlineGameContext.tsx`)
+  fills the same context from the backend snapshot. `App.tsx` renders either one.
+- **`src/online/`**: `api.ts` (every backend call, never throws), `session.ts`, `mapping.ts` (server →
+  game types), `live.ts` + `useGameEvents.ts` (the WebSocket: replay from `last_event_id`, dedupe,
+  reconnect with back-off, refetch the snapshot on most events), `social.ts` (DM/chat reducer),
+  `config.ts` (`BUN_PUBLIC_BACKEND_URL`).
+- **`src/map/`**: the properties as client-side ArcGIS GraphicsLayers (`propertyLayer.ts`), colours
+  (`colors.ts`), State Plane → Web Mercator projection (`projection.ts`).
+- **Admin page** (`src/admin/`): edit, retire and re-picture characters through `/admin/*`.
+
+## 5. Parcel API (`parcelAPI/`)
+
+**What it builds.** On start (`src/app.ts`) it serves `/health` at once and builds the database in a
+worker (`src/buildWorker.ts` → `src/setupDb.ts`) so the event loop stays free. The build downloads
+the MapPLUTO shapefile zip (`ZIP_LINK`) and the prices CSV (`CSV_ZIP_LINK` or `CSV_RAW_LINK`;
+`https://`, `file://` or `s3://`), parses and joins them into `properties` in `locations.sqlite`
+(`src/prepareDB/preparedb.ts`), and swaps the file in only when complete. A database is rebuilt
+when its stamp is older than `SCHEMA_VERSION` or it lacks one of `REQUIRED_COLUMNS` (both in
+`preparedb.ts`). Railway's health check passes only once the API is served, so a failed build never
+replaces a working deployment.
+
+**Property type.** `src/parse/propertyType.ts` maps each parcel to one of MapPLUTO's 11 land-use
+labels ("One & two family homes" … "Vacant land"), from the first source that decides: `LandUse`,
+then `BldgClass`, then the roll's tax class, then inferred from the land share of the value.
+Stored as `PropertyType` + `PropertyTypeSource`.
+
+**Endpoints** (`src/api/properties/api.ts`, all `POST`, JSON):
+
+| Route | Purpose |
+|---|---|
+| `/startingProperties?amount=N` | starting parcels; body `{ exclude?, keepAwayFrom? }` (BBLs) |
+| `/generateRandomSet?amount=N` | random parcels for the market; body: BBLs to leave out |
+| `/properties` | the stored rows for a JSON array of BBLs |
+| `GET /health` | build/serve status and source checks |
+
+Future precomputation (geometry, spatial index, search) is planned in
+[`parcelAPI/OPTIMIZATION_PLAN.md`](parcelAPI/OPTIMIZATION_PLAN.md).
+
+## 6. Running locally
+
+**Prerequisites**
+- [Bun](https://bun.sh).
+- Rust via **rustup**. `backend/rust-toolchain.toml` pins 1.96.0; Homebrew's `rustc` is too old for
+  sqlx 0.9.
+- PostgreSQL, with two databases: one for the server, one for tests.
+
+**Environment** (names only; see each file for details)
+
+| Service | Where | Variables |
+|---|---|---|
+| backend | `backend/.env` (copy `backend/.env.example`) | `DATABASE_URL` (required), `TEST_DATABASE_URL` (tests), `PORT` (8080), `PARCEL_URL` (http://localhost:4000), `PARCEL_DB_PATH` (data/parcels.sqlite), `CORS_ORIGINS`, `ADMIN_USERNAMES`, `GAME_OVER_GRACE_SECONDS` (120), `TLS_CERT_PATH` + `TLS_KEY_PATH`, `RUST_LOG`, `LOG_FORMAT` |
+| parcelAPI | `parcelAPI/src/index.ts`, `setupDb.ts`, `health.ts` | `ZIP_LINK`, `CSV_ZIP_LINK` or `CSV_RAW_LINK`, `DB_PATH` (db/locations.sqlite), `DATA_DIR` (data/), `PORT` (4000), `S3_*` / `AWS_*` for `s3://` links |
+| webapp | `webapp/src/online/config.ts`, `src/index.ts` | `BUN_PUBLIC_BACKEND_URL` (http://localhost:8080), `PORT` (3000) |
+
+**Start** (three terminals):
+
+```sh
+cd parcelAPI && bun install && bun run start   # :4000; first run builds the database (minutes)
+cd backend   && cargo run                      # :8080; runs migrations at startup
+cd webapp    && bun install && bun run dev     # :3000, hot reload
+```
+
+**Test:**
+
+```sh
+cd backend   && cargo test      # needs TEST_DATABASE_URL (a separate database; tests write to it)
+cd webapp    && bun test
+cd parcelAPI && bun test
+```
+
+Backend tests use an in-process fake parcel API (`parcel_api/fake.rs`), so they don't need the
+parcel API running.
+
+**Dev games and test agents.** `/game` runs a local dev game entirely in the browser (it only asks
+the backend for random parcels via `GET /dev/properties`). For an online dev game with agents: New
+game → Game length "No limit (dev)", turn MCP on (admin), and point MCP clients at
+`http://localhost:8080/mcp`; agents `register_agent` as a character, `join_game`, then loop
+`get_game` → act → `wait_for_events`.
+
+## 7. Deployment (Railway)
+
+Three Railway services from this repo, each configured by its own `railway.json`:
+
+| Service | Watch path | Build / start | Notes |
+|---|---|---|---|
+| backend | `/backend/**` | `cargo build --release` → `./bin/backend`, health `/` | volume at `/data`, `PARCEL_DB_PATH=/data/parcels.sqlite` |
+| parcelAPI | `/parcelAPI/**` | `bun run start`, health `/health` (900 s timeout for the build) | volume at `/data`, `DB_PATH=/data/locations.sqlite`; no public domain |
+| webapp | `/webapp/**` | `bun run build` → `bun run start` | `BUN_PUBLIC_BACKEND_URL` set on the service |
+
+- The backend reaches the parcel API over private networking:
+  `PARCEL_URL=http://${{<parcel service>.RAILWAY_PRIVATE_DOMAIN}}:${{<parcel service>.PORT}}`.
+- `BUN_PUBLIC_BACKEND_URL` is inlined into the browser bundle at build time (`bunfig.toml`,
+  `build.ts`): redeploy the webapp after changing it.
+- Railway terminates TLS; the backend serves plain HTTP there.
+- **Every push to `main` redeploys** the services whose watch paths changed. A backend redeploy
+  restarts the process mid-game: WebSockets close with 1001 and clients reconnect, presence resets,
+  and the loops resume from the database. Hold backend pushes while a game is being played.
+
+## 8. Where to read next
+
+- [`tasks/contracts/realtime.md`](tasks/contracts/realtime.md), [`social.md`](tasks/contracts/social.md),
+  [`economy.md`](tasks/contracts/economy.md) — the API contracts features are built against.
+- [`tasks/todo.md`](tasks/todo.md) — current and past work items.
+- [`tasks/lessons.md`](tasks/lessons.md) — mistakes not to repeat (shared checkouts, tests, deploys).
+- [`webapp/CLAUDE.md`](webapp/CLAUDE.md), [`parcelAPI/CLAUDE.md`](parcelAPI/CLAUDE.md) — per-service
+  conventions.
+- [`backend/ERD.md`](backend/ERD.md), [`backend/API_REQUIREMENTS.md`](backend/API_REQUIREMENTS.md),
+  [`tasks/backend-plan.md`](tasks/backend-plan.md) — data model and backend design.
