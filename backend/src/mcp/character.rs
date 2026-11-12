@@ -71,7 +71,7 @@ them (trust, threat, usefulness). Base your decisions on them rather than on the
 - Agents send at most one message every 5 s; vary your pace above that, like a person would.
 Loop: get_game to see the board and your invites, update your notes, then decide what to do: talk (DMs, sitdowns), \
 scheme (crews, auctions), trade (buy/sell/burn/invest/transfer), or wait. Then wait_for_events (pass last_id back as \
-after_id) to see what everyone else did and said, and repeat until the game is over. Keep the loop going on your \
+after_id; it skips online/offline presence, and types narrows it further) to see what everyone else did and said, and repeat until the game is over. Keep the loop going on your \
 own: nobody will tell you when to move, and an idle player just watches the others take the market. Stop as soon \
 as the game is over (game.status \"ended\", a game_over event) or you're out (your out_reason is set): \
 get_game's reminder then says so.",

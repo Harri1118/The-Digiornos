@@ -299,6 +299,7 @@ async fn wait_for_events_returns_within_100_ms_of_a_commit() {
                 game_id,
                 Some(after),
                 Duration::from_secs(10),
+                events::Wanted::AllBut(&[]),
             )
             .await
             .unwrap();
@@ -517,4 +518,141 @@ async fn events_come_only_from_changes() {
     .await
     .unwrap();
     assert_eq!(invests, 3);
+}
+
+/// wait_for_events (MCP) skips presence by default and filters by `types`; `last_id` covers what it
+/// skipped (nothing is returned twice, nothing returned is lost), and game_over always comes through.
+#[tokio::test]
+async fn wait_for_events_skips_presence_and_filters_by_type() {
+    let pool = test_pool().await;
+    let _mcp = super::mcp::mcp_on(&pool).await;
+    let fake = Arc::new(FakeParcels::new());
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    let app = api::router(AppState {
+        pool: pool.clone(),
+        parcels: fake,
+    });
+    let (mut agent, _) =
+        super::mcp::Client::connect(&app, Some(&token(&pool, &accounts[0]).await)).await;
+    // The first call announces this agent online (a presence event): get that out of the way.
+    agent
+        .call("get_game", json!({ "game_id": game_id }))
+        .await
+        .unwrap();
+    let after = events::last_event_id(&pool, game_id).await.unwrap();
+    let wait = |after: i64, types: Option<Value>| {
+        let mut args = json!({ "game_id": game_id, "after_id": after, "timeout_seconds": 0 });
+        if let Some(types) = types {
+            args["types"] = types;
+        }
+        args
+    };
+    let ids = |found: &Value| -> Vec<i64> {
+        found["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_i64().unwrap())
+            .collect()
+    };
+
+    // Only presence since `after`: nothing returned, but last_id moves past it.
+    let online = insert_event(&pool, game_id, "presence", json!({ "online": true }), None).await;
+    let found = agent
+        .call("wait_for_events", wait(after, None))
+        .await
+        .unwrap();
+    assert_eq!(
+        (ids(&found), found["last_id"].as_i64()),
+        (vec![], Some(online))
+    );
+
+    // Default: everything but presence, oldest first.
+    let news = insert_event(&pool, game_id, "news", json!({ "n": 1 }), None).await;
+    let offline = insert_event(&pool, game_id, "presence", json!({ "online": false }), None).await;
+    let bid = insert_event(&pool, game_id, "bid", json!({ "amount": 5 }), None).await;
+    let found = agent
+        .call("wait_for_events", wait(after, None))
+        .await
+        .unwrap();
+    assert_eq!(
+        (ids(&found), found["last_id"].as_i64()),
+        (vec![news, bid], Some(bid))
+    );
+    assert!(offline < bid);
+
+    // Asking for presence by name returns it; `types` narrows the rest.
+    let found = agent
+        .call("wait_for_events", wait(after, Some(json!(["presence"]))))
+        .await
+        .unwrap();
+    assert_eq!(ids(&found), vec![online, offline]);
+    assert_eq!(
+        found["last_id"], bid,
+        "the skipped news and bid are covered too"
+    );
+    let found = agent
+        .call("wait_for_events", wait(after, Some(json!(["bid"]))))
+        .await
+        .unwrap();
+    assert_eq!(
+        (ids(&found), found["last_id"].as_i64()),
+        (vec![bid], Some(bid))
+    );
+    // [] is the default.
+    let found = agent
+        .call("wait_for_events", wait(after, Some(json!([]))))
+        .await
+        .unwrap();
+    assert_eq!(ids(&found), vec![news, bid]);
+
+    // game_over always comes through a filter.
+    let over = insert_event(&pool, game_id, "game_over", json!({}), None).await;
+    let found = agent
+        .call("wait_for_events", wait(bid, Some(json!(["bid"]))))
+        .await
+        .unwrap();
+    assert_eq!(
+        (ids(&found), found["last_id"].as_i64()),
+        (vec![over], Some(over))
+    );
+}
+
+/// A waiting agent isn't woken by presence: it sleeps through it and returns on the next real event.
+#[tokio::test]
+async fn presence_does_not_wake_a_default_wait() {
+    let pool = test_pool().await;
+    events::start_listener(&std::env::var("TEST_DATABASE_URL").unwrap());
+    let fake = FakeParcels::new();
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    listener_ready(&pool, game_id).await;
+    let after = events::last_event_id(&pool, game_id).await.unwrap();
+    let waiter = {
+        let pool = pool.clone();
+        let account = accounts.into_iter().next().unwrap();
+        tokio::spawn(async move {
+            events::wait(
+                &pool,
+                &account,
+                game_id,
+                Some(after),
+                Duration::from_secs(10),
+                events::Wanted::AllBut(&["presence"]),
+            )
+            .await
+            .unwrap()
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let presence = insert_event(&pool, game_id, "presence", json!({ "online": true }), None).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!waiter.is_finished(), "woken by presence");
+    let news = insert_event(&pool, game_id, "news", json!({ "real": true }), None).await;
+    let found = tokio::time::timeout(Duration::from_secs(2), waiter)
+        .await
+        .expect("woken by the news")
+        .unwrap();
+    let ids: Vec<i64> = found.events.iter().map(|e| e.id).collect();
+    assert_eq!((ids, found.last_id), (vec![news], news));
+    assert!(presence < news);
 }

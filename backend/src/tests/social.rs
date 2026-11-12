@@ -574,9 +574,16 @@ async fn a_third_player_never_sees_a_dm_or_its_events() {
         assert!(!payload.to_string().contains("the secret"));
     }
     // through the event feed too
-    let feed = game::events::wait(&g.pool, &c.account, g.id, None, std::time::Duration::ZERO)
-        .await
-        .unwrap();
+    let feed = game::events::wait(
+        &g.pool,
+        &c.account,
+        g.id,
+        None,
+        std::time::Duration::ZERO,
+        game::events::Wanted::AllBut(&[]),
+    )
+    .await
+    .unwrap();
     assert!(
         feed.events
             .iter()

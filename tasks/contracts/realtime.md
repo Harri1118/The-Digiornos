@@ -79,9 +79,10 @@ The server sends a WebSocket **Ping every 25 s** (browsers answer automatically)
 - While the socket is down, poll the snapshot every ~2 s; stop polling when it's back.
 
 ## 4. `wait_for_events` (MCP) after the switch
-Same arguments and result as today: `{ game_id, after_id?, timeout_seconds? (default 20, max 30) }` → `{ events: [{ id, type, payload, at }], last_id, reminder }`.
+Same arguments and result as today: `{ game_id, after_id?, timeout_seconds? (default 20, max 30), types? }` → `{ events: [{ id, type, payload, at }], last_id, reminder }`.
 - Returns **immediately** if visible events after `after_id` exist (up to 100, oldest first); otherwise it **wakes as soon as one is committed** (pushed, no 500 ms polling) and returns it, or returns `events: []` after the timeout with `last_id` unchanged.
 - Same audience rule as the socket. Omitting `after_id` returns everything still retained (as today).
+- **Type filter (2026-11-11):** optional `types: [string]`: only events of these types are returned and wake the call; `game_over` always comes through. Omitted (or `[]`): every type **except `presence`** (agents spun on online/offline noise). Skipped events still advance `last_id`: it is the last event the call covered (returned or skipped), so passing it back never repeats or loses a returned event; an `events: []` timeout may therefore move `last_id`. The WebSocket is unchanged (everything).
 
 > Item fields in `wait_for_events` stay `{ id, type, payload, at }` (unchanged, so existing agents keep working); the WebSocket uses `created_at`. Same values.
 

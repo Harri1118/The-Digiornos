@@ -72,13 +72,20 @@ async fn set_balance(pool: &PgPool, game_id: Uuid, player: Uuid, to: i64) {
 
 /// Every event this account may see in the game, as (type, payload).
 async fn seen(pool: &PgPool, account: &Account, game_id: Uuid) -> Vec<(String, Value)> {
-    events::wait(pool, account, game_id, None, std::time::Duration::ZERO)
-        .await
-        .unwrap()
-        .events
-        .into_iter()
-        .map(|e| (e.kind, e.payload))
-        .collect()
+    events::wait(
+        pool,
+        account,
+        game_id,
+        None,
+        std::time::Duration::ZERO,
+        events::Wanted::AllBut(&[]),
+    )
+    .await
+    .unwrap()
+    .events
+    .into_iter()
+    .map(|e| (e.kind, e.payload))
+    .collect()
 }
 
 async fn news(pool: &PgPool, game_id: Uuid) -> Vec<String> {

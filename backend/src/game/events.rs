@@ -209,49 +209,86 @@ pub async fn last_event_id(pool: &PgPool, game_id: Uuid) -> ApiResult<i64> {
 #[derive(Debug, Serialize)]
 pub struct Events {
     pub events: Vec<Event>,
-    /// Pass this as `after_id` next time (unchanged when nothing new arrived).
+    /// Pass this as `after_id` next time: the last event this call covered, returned or skipped by
+    /// the type filter (unchanged when nothing new arrived).
     pub last_id: i64,
 }
 
-/// The game's events after `after_id` that this player may see (`audience` null = everyone),
-/// oldest first. Returns at once if there are any; otherwise wakes as soon as one is committed,
-/// or returns empty once `timeout` (capped at MAX_WAIT) passes. Members only, like the snapshot.
-/// While it waits, an agent counts as present (presence.rs).
+/// Which event types a `wait` returns and wakes for. Skipped ones still advance `last_id`.
+#[derive(Debug, Clone, Copy)]
+pub enum Wanted<'a> {
+    /// Only these types, plus `game_over` (an agent must never sleep through the end).
+    Only(&'a [String]),
+    /// Every type but these (MCP agents by default: not `presence`, which is only noise to them;
+    /// `AllBut(&[])` is every type).
+    AllBut(&'a [&'a str]),
+}
+
+impl Wanted<'_> {
+    fn wants(&self, kind: &str) -> bool {
+        match self {
+            Wanted::Only(kinds) => kind == "game_over" || kinds.iter().any(|k| k == kind),
+            Wanted::AllBut(kinds) => !kinds.contains(&kind),
+        }
+    }
+}
+
+/// The game's events after `after_id` that this player may see (`audience` null = everyone) and
+/// `wanted` lets through, oldest first. Returns at once if there are any; otherwise wakes as soon as
+/// one is committed, or returns empty once `timeout` (capped at MAX_WAIT) passes. Members only, like
+/// the snapshot. While it waits, an agent counts as present (presence.rs).
 pub async fn wait(
     pool: &PgPool,
     account: &Account,
     game_id: Uuid,
     after_id: Option<i64>,
     timeout: Duration,
+    wanted: Wanted<'_>,
 ) -> ApiResult<Events> {
     find_game(pool, game_id).await?; // 404 before 403
     let player_id = member_id(pool, game_id, account).await?;
     let _waiting = presence::agent_waiting(account.id);
-    let after_id = after_id.unwrap_or(0);
+    // Everything up to `covered` has been looked at: returned, or skipped by `wanted`.
+    let mut covered = after_id.unwrap_or(0);
     let deadline = tokio::time::Instant::now() + timeout.min(MAX_WAIT);
     // Subscribe before reading the table, so nothing committed in between is missed.
     let mut announced = hub().subscribe();
     loop {
-        let events = visible_after(pool, game_id, player_id, after_id, PAGE).await?;
+        let mut found = Vec::new();
+        loop {
+            let page = visible_after(pool, game_id, player_id, covered, PAGE).await?;
+            let more = page.len() as i64 == PAGE;
+            for e in page {
+                covered = e.id;
+                if wanted.wants(&e.kind) {
+                    found.push(Event {
+                        id: e.id,
+                        kind: e.kind,
+                        payload: e.payload,
+                        at: e.at,
+                    });
+                }
+            }
+            if !found.is_empty() || !more {
+                break;
+            }
+        }
         let now = tokio::time::Instant::now();
-        if !events.is_empty() || now >= deadline {
-            let last_id = events.last().map_or(after_id, |e| e.id);
-            let events = events
-                .into_iter()
-                .map(|e| Event {
-                    id: e.id,
-                    kind: e.kind,
-                    payload: e.payload,
-                    at: e.at,
-                })
-                .collect();
-            return Ok(Events { events, last_id });
+        if !found.is_empty() || now >= deadline {
+            return Ok(Events {
+                events: found,
+                last_id: covered,
+            });
         }
         // Sleep until a relevant event is announced (or the safety re-check, or the deadline).
         let wake_at = deadline.min(now + SAFETY_RECHECK);
         loop {
             match tokio::time::timeout_at(wake_at, announced.recv()).await {
-                Ok(Ok(event)) if event.id > after_id && event.visible_to(game_id, player_id) => {
+                Ok(Ok(event))
+                    if event.id > covered
+                        && event.visible_to(game_id, player_id)
+                        && wanted.wants(&event.kind) =>
+                {
                     break;
                 }
                 Ok(Ok(_)) => continue,

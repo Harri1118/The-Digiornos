@@ -116,6 +116,9 @@ pub struct WaitArgs {
     pub after_id: Option<i64>,
     /// How long to wait for something new (default 20, max 30).
     pub timeout_seconds: Option<u64>,
+    /// Only return and wake for these event types (e.g. ["chat", "dm_request", "auction", "bid"]);
+    /// game_over always comes through. Omit (or []) for every type except presence.
+    pub types: Option<Vec<String>>,
     #[schemars(description = SESSION_TOKEN_DOC)]
     pub session_token: Option<String>,
 }
@@ -766,7 +769,9 @@ impl DigiornosMcp {
     #[tool(
         description = "Wait for what happens next in a game (other players' moves, news, the end). Returns the \
                           new events (oldest first) as soon as there are any, or none after timeout_seconds \
-                          (max 30). Pass last_id back as after_id next time."
+                          (max 30). Presence (online/offline) events are skipped unless you list \"presence\" in \
+                          types; types narrows it further (game_over always comes through). Pass last_id back as \
+                          after_id next time: it also covers the events skipped, so nothing is lost or repeated."
     )]
     async fn wait_for_events(
         &self,
@@ -777,8 +782,19 @@ impl DigiornosMcp {
             async {
                 let account = self.account(&parts, a.session_token.as_deref()).await?;
                 let timeout = Duration::from_secs(a.timeout_seconds.unwrap_or(20));
-                let events =
-                    events::wait(self.pool(), &account, a.game_id, a.after_id, timeout).await?;
+                let wanted = match a.types.as_deref() {
+                    Some(types) if !types.is_empty() => events::Wanted::Only(types),
+                    _ => events::Wanted::AllBut(&["presence"]),
+                };
+                let events = events::wait(
+                    self.pool(),
+                    &account,
+                    a.game_id,
+                    a.after_id,
+                    timeout,
+                    wanted,
+                )
+                .await?;
                 with_reminder(
                     events,
                     character::reminder(self.pool(), &account, a.game_id).await?,

@@ -180,10 +180,17 @@ async fn a_flip_puts_their_properties_back_on_the_market_and_voids_their_auction
     assert_eq!(owner, Some(ids[2]));
 
     // News + events, everyone sees them.
-    let seen = events::wait(&pool, b, game_id, None, std::time::Duration::ZERO)
-        .await
-        .unwrap()
-        .events;
+    let seen = events::wait(
+        &pool,
+        b,
+        game_id,
+        None,
+        std::time::Duration::ZERO,
+        events::Wanted::AllBut(&[]),
+    )
+    .await
+    .unwrap()
+    .events;
     assert!(
         seen.iter()
             .any(|e| e.kind == "auction" && e.payload["action"] == "cancelled")
