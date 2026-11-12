@@ -1,7 +1,3 @@
-import { checkIfLinkIsCsv } from "./helpers";
-import { downloadCsv } from "./injest/CSV";
-import { downloadZip } from "./injest/ZIP";
-import { prepareDb } from "./prepareDB/preparedb";
 import { resolve } from "node:path";
 import { startApp } from "./app";
 //Parcels - ZIP file: MapPLUTO 26v2 shapefile (NYC Department of City Planning)
