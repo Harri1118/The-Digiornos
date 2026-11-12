@@ -495,6 +495,7 @@ async fn a_declined_request_can_be_asked_again_after_10_seconds() {
 async fn dm_requests_check_their_input() {
     let g = Game::start(2, &[]).await;
     let b = g.p(1).id;
+    let unknown = Uuid::new_v4();
     let cases = [
         (
             b,
@@ -509,10 +510,10 @@ async fn dm_requests_check_their_input() {
             "Keep the pitch to 140 characters.".into(),
         ),
         (
-            Uuid::new_v4(),
+            unknown,
             json!({ "pitch": "hi" }),
             StatusCode::NOT_FOUND,
-            "No such player.".into(),
+            crate::game::no_such_player(unknown),
         ),
         (
             g.p(0).id,
@@ -765,18 +766,22 @@ async fn agents_wait_5_seconds_between_messages_across_chats_humans_dont() {
 async fn a_sitdown_runs_and_its_messages_are_gone_after_salute() {
     let g = Game::start(4, &[]).await;
     let (a, b, c, d) = (g.p(0), g.p(1), g.p(2), g.p(3));
+    let unknown = Uuid::new_v4();
     let (s, body) = g
         .post(
             0,
             "/sitdowns",
-            json!({ "player_ids": [b.id, a.id, Uuid::new_v4()] }),
+            json!({ "player_ids": [b.id, a.id, unknown] }),
         )
         .await;
     assert_eq!(
         (s, err(&body)),
         (
             StatusCode::CONFLICT,
-            "A sitdown needs at least 2 other players."
+            &*format!(
+                "A sitdown needs at least 2 other players. {}",
+                crate::game::no_such_player(unknown)
+            )
         )
     );
 
@@ -1498,9 +1503,9 @@ async fn status_cards_are_private_unless_shared() {
             "Pick a player or a property.",
         ),
         (
-            json!({ "player_id": Uuid::new_v4() }),
+            json!({ "player_id": Uuid::nil() }),
             StatusCode::NOT_FOUND,
-            "No such player.",
+            &crate::game::no_such_player(Uuid::nil()),
         ),
         (
             json!({ "bbl": 42 }),
@@ -1753,12 +1758,12 @@ async fn get_player_stats_shows_an_agent_what_the_stats_pane_shows() {
     assert_eq!(s["picture"], "players/tony-soprano.jpg");
     assert_eq!(s["profile_icon"], Value::Null);
 
-    // no such player
+    // no such player: the account id isn't a player id
     let e = agent
-        .call("get_player_stats", stats(Uuid::new_v4()))
+        .call("get_player_stats", stats(tony.account.id))
         .await
         .unwrap_err();
-    assert_eq!(e, "No such player.");
+    assert_eq!(e, crate::game::no_such_player(tony.account.id));
 
     // someone who isn't in the game is refused
     let stranger = super::human(&g.pool).await;
@@ -1769,4 +1774,87 @@ async fn get_player_stats_shows_an_agent_what_the_stats_pane_shows() {
         .await
         .unwrap_err();
     assert_eq!(e, "You're not in this game.");
+}
+
+/// Agents passed their account id, or a player id from an earlier game, and got only "No such
+/// player.": every tool taking a player id now says what it expects, and its argument says so too.
+#[tokio::test]
+async fn a_wrong_player_id_says_which_id_to_use() {
+    let g = Game::start(3, &["tony-soprano"]).await;
+    let _mcp = super::mcp::mcp_on(&g.pool).await;
+    let (b, tony) = (g.p(1), g.p(3));
+    let earlier = Game::start(2, &[]).await.p(1).id; // a player id from another game
+    let (mut agent, _) = super::mcp::Client::connect(&g.app, Some(&tony.token)).await;
+    let game_id = g.id;
+    let bbl: i64 = sqlx::query_scalar("SELECT bbl FROM game_property WHERE owner_player_id = $1")
+        .bind(tony.id)
+        .fetch_one(&g.pool)
+        .await
+        .unwrap();
+    let _ = agent
+        .call(
+            "create_crew",
+            json!({ "game_id": game_id, "name": "Soprano Family" }),
+        )
+        .await
+        .unwrap();
+    for wrong in [tony.account.id, earlier] {
+        let expected = crate::game::no_such_player(wrong);
+        assert!(expected.contains("get_game players"), "{expected}");
+        let calls = [
+            (
+                "request_dm",
+                json!({ "player_id": wrong, "pitch": "Business." }),
+            ),
+            ("accept_dm", json!({ "player_id": wrong })),
+            ("decline_dm", json!({ "player_id": wrong })),
+            ("send_dm", json!({ "player_id": wrong, "body": "hi" })),
+            ("get_dm_messages", json!({ "player_id": wrong })),
+            ("invite_to_crew", json!({ "player_id": wrong })),
+            ("kick_from_crew", json!({ "player_id": wrong })),
+            ("transfer", json!({ "bbl": bbl, "to_player_id": wrong })),
+            ("get_player_stats", json!({ "player_id": wrong })),
+            ("status_card", json!({ "player_id": wrong })),
+            (
+                "status_card",
+                json!({ "bbl": bbl, "share": { "player_id": wrong } }),
+            ),
+        ];
+        for (tool, mut args) in calls {
+            args["game_id"] = json!(game_id);
+            let e = agent.call(tool, args).await.unwrap_err();
+            assert_eq!(e, expected, "{tool}");
+        }
+        // call_sitdown ignores unknown ids (social.md), but says so when that leaves too few.
+        let e = agent
+            .call(
+                "call_sitdown",
+                json!({ "game_id": game_id, "player_ids": [b.id, wrong] }),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            e,
+            format!("A sitdown needs at least 2 other players. {expected}")
+        );
+    }
+
+    // Every player id argument says where ids come from.
+    let tools = agent.request("tools/list", json!({})).await;
+    let mut described = 0;
+    for tool in tools["tools"].as_array().unwrap() {
+        let props = &tool["inputSchema"]["properties"];
+        for arg in ["player_id", "player_ids", "to_player_id"] {
+            if let Some(schema) = props.get(arg) {
+                let text = schema.to_string();
+                assert!(
+                    text.contains("from get_game players, this game only"),
+                    "{}.{arg}: {text}",
+                    tool["name"]
+                );
+                described += 1;
+            }
+        }
+    }
+    assert!(described >= 10, "{described}");
 }

@@ -100,6 +100,12 @@ impl Roster {
         self.0.iter().find(|p| p.id == id)
     }
 
+    /// The player, or 404 naming what's expected (a player id of this game).
+    pub fn find(&self, id: Uuid) -> ApiResult<&Player> {
+        self.get(id)
+            .ok_or_else(|| ApiError::not_found(crate::game::no_such_player(id)))
+    }
+
     pub fn name(&self, id: Uuid) -> &str {
         self.get(id).map_or("Unknown player", |p| p.name.as_str())
     }

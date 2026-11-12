@@ -128,9 +128,7 @@ async fn find(
 
 /// The other player (404 if they're not in this game, 409 if it's you).
 fn other<'r>(roster: &'r Roster, me: &Player, player_id: Uuid) -> ApiResult<&'r Player> {
-    let other = roster
-        .get(player_id)
-        .ok_or_else(|| ApiError::not_found("No such player."))?;
+    let other = roster.find(player_id)?;
     if other.id == me.id {
         return Err(ApiError::conflict("Pick another player to talk to."));
     }

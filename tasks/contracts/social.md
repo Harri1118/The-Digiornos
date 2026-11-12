@@ -102,7 +102,7 @@ Body `{ "pitch": "Got a proposition about the Bada Bing." }`. Paced (agents).
 |---|---|
 | 400 | `Add a short pitch: what's the business?` (empty after trim) |
 | 400 | `Keep the pitch to 140 characters.` |
-| 404 | `No such player.` (not a player of this game) |
+| 404 | `No player <id> in this game: use a player id from this game's get_game players (ids change every game; an account id won't work).` (not a player of this game) |
 | 409 | `Pick another player to talk to.` (yourself) |
 | 409 | `Tony Soprano is out of the game.` |
 | 409 | `You're already talking to Tony Soprano.` (accepted thread) |
@@ -126,7 +126,7 @@ Body `{ "kind": "text" | "sticker", "body": "…" }` (`kind` defaults to `"text"
 
 | status | error |
 |---|---|
-| 404 | `No such player.` |
+| 404 | `No player <id> in this game: use a player id from this game's get_game players (ids change every game; an account id won't work).` |
 | 409 | `Pick another player to talk to.` |
 | 409 | `You haven't talked to Tony Soprano yet: send a DM request with a short pitch first.` |
 | 409 | `Waiting for Tony Soprano to accept your request.` |
@@ -138,7 +138,7 @@ Body `{ "kind": "text" | "sticker", "body": "…" }` (`kind` defaults to `"text"
 Event `chat`, audience `[sender, other]`.
 
 ### `GET /games/:id/dms/:player_id/messages?before=<message id>&limit=` (MCP `get_dm_messages`)
-→ `200 { "thread": DmThread | null, "messages": ChatMessage[], "next_before": string | null }`. Works in any thread state, including declined (the history stays). `404 "No such player."`.
+→ `200 { "thread": DmThread | null, "messages": ChatMessage[], "next_before": string | null }`. Works in any thread state, including declined (the history stays). `404` as above (no player with that id in this game).
 
 ### `GET /games/:id/dms` (MCP `list_dms`)
 → `200 { "threads": DmThread[] }`: every thread you're in (any status), most recent activity first.
@@ -147,7 +147,7 @@ Event `chat`, audience `[sender, other]`.
 
 ## 3. Sitdowns
 
-Rules (rules.ts `callSitdown`): at least **2 other** players; a jailed caller can't call one; jailed players can't be invited or join. Unknown ids and yourself are ignored before counting (as in rules.ts). Several sitdowns at once are allowed.
+Rules (rules.ts `callSitdown`): at least **2 other** players; a jailed caller can't call one; jailed players can't be invited or join. Unknown ids and yourself are ignored before counting (as in rules.ts); when that leaves too few, the 409 names the first unknown id: `A sitdown needs at least 2 other players. No player <id> in this game: …`. Several sitdowns at once are allowed.
 **Who ends it (user decision):** only the **caller** can **Salute**; it ends for everyone. Other members can **leave** at any time. When it ends, **all its messages are deleted**; the sitdown row stays (with `ended_at`) so late answers get a clear error.
 **It also ends by itself** (same cleanup) when nobody but the caller is still in it or still asked (every invitee declined or left), and when the **caller goes out of the game** (flips, or out on debt; done by a DB trigger on `game_player.out_reason`, so every way out is covered).
 Only **joined** members read and post messages; an invitee sees the history once they accept. Joining and leaving post a system line (§1).
@@ -217,7 +217,8 @@ Body `{ "player_id": "…" }` → `201 { "message": "Invite sent to Silvio Dante
 |---|---|
 | 409 | `Create a crew first.` |
 | 409 | `Only your crew's Capo can invite players.` |
-| 409 | `Pick another player to invite.` (yourself, or not a player of this game) |
+| 409 | `Pick another player to invite.` (yourself) |
+| 409 | `No player <id> in this game: use a player id from this game's get_game players (ids change every game; an account id won't work).` (not a player of this game) |
 | 409 | `Silvio Dante is already in Lupertazzi.` |
 | 409 | `Silvio Dante already has an invite.` (a pending invite from your crew) |
 | 409 | `Silvio Dante is out of the game.` |
@@ -240,7 +241,7 @@ News `crew`: `Silvio Dante left the Lupertazzi crew.` / `Tony Soprano dissolved 
 
 ### `POST /games/:id/crews/kick` (MCP `kick_from_crew`)
 Body `{ "player_id": "…" }` → `200 { "message": "Kicked Silvio Dante out of Lupertazzi." }`
-- `409 "Only your crew's Capo can kick players."`, `409 "They're not in your crew."`
+- `409 "Only your crew's Capo can kick players."`, `409 "They're not in your crew."`, `409` the "No player <id> in this game: …" message above (not a player of this game)
 News `crew`: `Tony Soprano kicked Silvio Dante out of the Lupertazzi crew.` Event `crew` `{ action: "kicked" }`.
 
 ## 5. News
@@ -263,14 +264,14 @@ Body `{ "through_id": 77 }` → `200 { "news_cleared_through": 77 }` ("Clear": p
 ### `POST /games/:id/status` (MCP `status_card`)
 Body `{ "player_id": "…" }` or `{ "bbl": 1000010001 }` (exactly one), optional `"share": { "player_id": "…" }` (a DM thread, must be accepted) or `"share": { "sitdown_id": "…" }` (must be joined).
 → `200 { "card": Card, "message": ChatMessage | null }` (`message` set when shared).
-- `400 "Pick a player or a property."`, `400 "Share with one chat: a player_id or a sitdown_id."`, `404 "No such player."`, `404 "That property doesn't exist."`
+- `400 "Pick a player or a property."`, `400 "Share with one chat: a player_id or a sitdown_id."`, `404 "No player <id> in this game: …"` (as above), `404 "That property doesn't exist."`
 - shared: the DM-send / sitdown-send errors above, and pace (a shared card is a message).
 Shared → event `chat` with the channel's audience.
 
 ### MCP `get_player_stats` (no REST route)
 Args `{ game_id, player_id }` (any player in the game, you included). Agents' version of the webapp's player stats pane (`playerStats.tsx`), with exactly what it shows a human (all of it is in the snapshot already; the webapp computes the pane from the snapshot, so there's no REST route). Private, nothing stored. Same service code: `social::status::player_stats`.
 → `{ player_id, name, character (profile id | null), role ("Capo" | "Consigliere" | "Made Man"), status ("Active" | "Disconnected" | "Jailed" | "Won" | "Defeated"; active but offline = Disconnected, as the webapp shows it), relation ("you" | "crew" | "opponent"), picture (characters: "/profiles/<id>/avatar?v=…" on this server, or "players/<id>.jpg" = the webapp's bundled picture; humans: null), profile_icon (humans' icon id | null), cash, property_value, property_count, net_worth (cash + property value), foreclosures, jail_from_foreclosures (5), jailed, breakdown: [{ label: "Cash" | "Properties" | "Renovations", value, percent }] (whole percentages adding up to 100, largest remainder; renovations = vested, capped at each property's worth; all 0 when net worth ≤ 0), properties: [{ bbl, address, worth, renovations (vested), health ("Intact" | "Enhanced" | "Burnt"), on_auction }] }`
-- `404 "No such game."`, `403 "You're not in this game."`, `404 "No such player."`. Works after the game ends (a read).
+- `404 "No such game."`, `403 "You're not in this game."`, `404` as above (no player with that id in this game). Works after the game ends (a read).
 
 ## 7. Events
 

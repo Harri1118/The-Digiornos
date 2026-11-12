@@ -104,7 +104,7 @@ impl Client {
     }
 
     /// A request; returns its `result` (panics on a JSON-RPC error).
-    async fn request(&mut self, method: &str, params: Value) -> Value {
+    pub(super) async fn request(&mut self, method: &str, params: Value) -> Value {
         self.next_id += 1;
         let id = self.next_id;
         let replies = self

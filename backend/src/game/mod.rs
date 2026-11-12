@@ -72,6 +72,15 @@ pub(crate) async fn member_id(pool: &PgPool, game_id: Uuid, account: &Account) -
         })
 }
 
+/// Why a player id given by the caller isn't usable: it isn't a player of this game. Agents passed
+/// their account id, or a player id from an earlier game; this names the fix.
+pub(crate) fn no_such_player(player_id: Uuid) -> String {
+    format!(
+        "No player {player_id} in this game: use a player id from this game's get_game players \
+         (ids change every game; an account id won't work)."
+    )
+}
+
 pub(crate) async fn load_player(
     tx: &mut PgConnection,
     player_id: Uuid,

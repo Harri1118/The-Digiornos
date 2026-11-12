@@ -102,6 +102,9 @@ pub async fn act(
                 .bind(game_id)
                 .fetch_optional(&mut *tx)
                 .await?;
+            if to.is_none() {
+                return Err(ApiError::conflict(super::no_such_player(to_player_id)));
+            }
             rules::transfer(&me, &property, &address, to.as_ref())
         }
     }

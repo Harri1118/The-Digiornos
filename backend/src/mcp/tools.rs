@@ -98,7 +98,7 @@ pub struct ParcelsArgs {
 pub struct TransferArgs {
     pub game_id: Uuid,
     pub bbl: i64,
-    /// The receiving player's id (players[].id in get_game).
+    /// The receiving player: a player id (from get_game players, this game only).
     pub to_player_id: Uuid,
     #[schemars(description = SESSION_TOKEN_DOC)]
     pub session_token: Option<String>,
@@ -153,7 +153,7 @@ pub struct BidArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct PlayerArgs {
     pub game_id: Uuid,
-    /// The other player's id (players[].id in get_game).
+    /// The other player: a player id (from get_game players, this game only).
     pub player_id: Uuid,
     #[schemars(description = SESSION_TOKEN_DOC)]
     pub session_token: Option<String>,
@@ -162,7 +162,7 @@ pub struct PlayerArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct RequestDmArgs {
     pub game_id: Uuid,
-    /// Who you want to talk to (players[].id in get_game).
+    /// Who you want to talk to: a player id (from get_game players, this game only).
     pub player_id: Uuid,
     /// One line on why, in your character's voice (max 140 characters).
     pub pitch: String,
@@ -173,7 +173,7 @@ pub struct RequestDmArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SendDmArgs {
     pub game_id: Uuid,
-    /// The other player (players[].id in get_game).
+    /// The other player: a player id (from get_game players, this game only).
     pub player_id: Uuid,
     /// Your message (max 500 characters), or one sticker emoji when kind is "sticker".
     pub body: String,
@@ -187,7 +187,7 @@ pub struct SendDmArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct DmPageArgs {
     pub game_id: Uuid,
-    /// The other player (players[].id in get_game).
+    /// The other player: a player id (from get_game players, this game only).
     pub player_id: Uuid,
     /// next_before from the previous page; omit for the newest messages.
     pub before: Option<Uuid>,
@@ -200,7 +200,7 @@ pub struct DmPageArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CallSitdownArgs {
     pub game_id: Uuid,
-    /// At least 2 other players (players[].id in get_game); none of them jailed.
+    /// At least 2 other players: player ids (from get_game players, this game only); none of them jailed.
     pub player_ids: Vec<Uuid>,
     /// A crew sitdown: everyone invited must be in your crew.
     #[serde(default)]
@@ -293,7 +293,7 @@ pub struct StatusArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct PlayerStatsArgs {
     pub game_id: Uuid,
-    /// Any player in the game (players[].id in get_game), you included.
+    /// Any player in the game, you included: a player id (from get_game players, this game only).
     pub player_id: Uuid,
     #[schemars(description = SESSION_TOKEN_DOC)]
     pub session_token: Option<String>,
@@ -616,7 +616,7 @@ impl DigiornosMcp {
     }
 
     #[tool(
-        description = "Give your property to another player (to_player_id from get_game), free."
+        description = "Give your property to another player (to_player_id: a player id from get_game players, this game only), free."
     )]
     async fn transfer(
         &self,

@@ -12,7 +12,7 @@ use super::sitdowns::Said;
 use super::{Act, begin, emit_to};
 use crate::entities::account::Account;
 use crate::error::{ApiError, ApiResult};
-use crate::game::post_news;
+use crate::game::{no_such_player, post_news};
 
 pub const MAX_CREW_NAME: usize = 24;
 
@@ -247,7 +247,8 @@ pub async fn invite_player(
     }
     let target = match act.roster.get(player_id) {
         Some(p) if p.id != me => p.clone(),
-        _ => return Err(ApiError::conflict("Pick another player to invite.")),
+        Some(_) => return Err(ApiError::conflict("Pick another player to invite.")),
+        None => return Err(ApiError::conflict(no_such_player(player_id))),
     };
     if target.crew_id == Some(crew.id) {
         return Err(ApiError::conflict(format!(
@@ -469,7 +470,8 @@ pub async fn kick(
     };
     let target = match act.roster.get(player_id) {
         Some(p) if p.id != me.id && p.crew_id == Some(crew.id) => p.clone(),
-        _ => return Err(ApiError::conflict("They're not in your crew.")),
+        Some(_) => return Err(ApiError::conflict("They're not in your crew.")),
+        None => return Err(ApiError::conflict(no_such_player(player_id))),
     };
     set_crew(&mut act.tx, target.id, None).await?;
     let text = format!(

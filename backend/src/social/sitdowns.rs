@@ -18,8 +18,8 @@ use super::{
 use crate::entities::account::Account;
 use crate::entities::game::player::Player;
 use crate::error::{ApiError, ApiResult};
-use crate::game::post_news;
 use crate::game::rules::{JAIL_MESSAGE, is_jailed};
+use crate::game::{no_such_player, post_news};
 
 pub const MIN_SITDOWN_PLAYERS: usize = 2;
 
@@ -304,9 +304,12 @@ pub async fn call(
         }
     }
     if invited.len() < MIN_SITDOWN_PLAYERS {
-        return Err(ApiError::conflict(format!(
-            "A sitdown needs at least {MIN_SITDOWN_PLAYERS} other players."
-        )));
+        let mut message = format!("A sitdown needs at least {MIN_SITDOWN_PLAYERS} other players.");
+        // Unknown ids were ignored: say which one, so the caller can fix it.
+        if let Some(unknown) = player_ids.iter().find(|id| act.roster.get(**id).is_none()) {
+            message = format!("{message} {}", no_such_player(*unknown));
+        }
+        return Err(ApiError::conflict(message));
     }
     let jailed: Vec<&str> = invited
         .iter()

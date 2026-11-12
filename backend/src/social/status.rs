@@ -40,7 +40,7 @@ fn row(label: &'static str, value: impl Into<String>, alert: bool) -> Row {
 /// Where to share a card: a DM (an accepted thread) or a sitdown you've joined.
 #[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
 pub struct Share {
-    /// The other player of a DM thread.
+    /// The other player of a DM thread: a player id (from get_game players, this game only).
     pub player_id: Option<Uuid>,
     /// A sitdown you've joined.
     pub sitdown_id: Option<Uuid>,
@@ -48,7 +48,7 @@ pub struct Share {
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
 pub struct StatusRequest {
-    /// A player's card (players[].id) ...
+    /// A player's card: a player id (from get_game players, this game only) ...
     pub player_id: Option<Uuid>,
     /// ... or a property's (its BBL).
     pub bbl: Option<i64>,
@@ -181,11 +181,7 @@ pub async fn card(
     let mut act = begin(pool, account, game_id, now).await?;
     let card = match target {
         Ok(player_id) => {
-            let player = act
-                .roster
-                .get(player_id)
-                .cloned()
-                .ok_or_else(|| ApiError::not_found("No such player."))?;
+            let player = act.roster.find(player_id)?.clone();
             let sql = concat!(
                 "SELECT ",
                 property_columns!(),
@@ -362,9 +358,7 @@ pub async fn player_stats(
     let me = super::member(pool, account, game_id).await?;
     let mut conn = pool.acquire().await?;
     let roster = super::Roster::load(&mut conn, game_id).await?;
-    let p = roster
-        .get(player_id)
-        .ok_or_else(|| ApiError::not_found("No such player."))?;
+    let p = roster.find(player_id)?;
     let sql = concat!(
         "SELECT ",
         property_columns!(),
