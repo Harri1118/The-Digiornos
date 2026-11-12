@@ -316,6 +316,7 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       mySitdowns: snapshot.my_sitdowns ?? [],
       auctions: snapshot.auctions ?? [],
       penalties: snapshot.penalties ?? null,
+      secondsPerGameHour: snapshot.game.seconds_per_game_hour,
       dm: {
         request: (pid, pitch) => plain(call((t) => api.requestDm(t, g, pid, pitch), thread)),
         answer: (pid, answer) =>

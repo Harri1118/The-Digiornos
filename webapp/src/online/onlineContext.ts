@@ -17,6 +17,7 @@ export type OnlineApi = {
   mySitdowns: Sitdown[]; // live sitdowns I've joined (incl. the ones I called)
   auctions: Auction[]; // live auctions (all public)
   penalties: Penalties | null;
+  secondsPerGameHour: number; // the game's hour length (tax + upkeep are charged once per game hour)
 
   dm: {
     request: (playerId: string, pitch: string) => Promise<OnlineResult>;
