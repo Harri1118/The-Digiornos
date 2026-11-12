@@ -43,19 +43,32 @@ const NYC_ZOOM = 11;
 const HOME_ZOOM_IN = 1;
 
 // ArcGIS only keeps the view's centre inside `constraints.geometry`, and a fixed min zoom shows more
-// of the world on a bigger window. So from the view's size, scale and rotation: minScale stops
-// zooming out once the view (its bounding box, if rotated) would outgrow the tri-state, and the
-// centre may only go where the whole view stays inside it.
-function keepInTriState(view: MapView) {
-  const { width, height, rotation, resolution, scale } = view;
-  if (!width || !height || !resolution) return;
-  const angle = (rotation * Math.PI) / 180;
+// of the world on a bigger window. So, from the view's size and rotation: minScale stops zooming out
+// once the view (its bounding box, if rotated) would outgrow the tri-state, and the centre may only go
+// where the whole view stays inside it.
+// Never update these constraints during an animation: the centre box depends on the zoom, and handing
+// ArcGIS a new box (or minScale) on every frame of a zoom made it re-clamp the centre each frame, which
+// jittered. minScale depends only on size and rotation (scale / resolution is a constant), so it's set
+// when those change; the centre box is set when the view settles (see the stationary watch).
+function viewBox(view: MapView) {
+  const angle = (view.rotation * Math.PI) / 180;
   const cos = Math.abs(Math.cos(angle));
   const sin = Math.abs(Math.sin(angle));
-  const boxWidth = width * cos + height * sin;
-  const boxHeight = width * sin + height * cos;
+  return { boxWidth: view.width * cos + view.height * sin, boxHeight: view.width * sin + view.height * cos };
+}
+
+function limitZoomOut(view: MapView) {
+  const { width, height, resolution, scale } = view;
+  if (!width || !height || !resolution) return;
+  const { boxWidth, boxHeight } = viewBox(view);
   const maxResolution = Math.min(TRI_STATE.width / boxWidth, TRI_STATE.height / boxHeight);
   view.constraints.minScale = maxResolution * (scale / resolution);
+}
+
+function limitCentre(view: MapView) {
+  const { width, height, resolution } = view;
+  if (!width || !height || !resolution) return;
+  const { boxWidth, boxHeight } = viewBox(view);
   const halfWidth = Math.min((boxWidth * resolution) / 2, TRI_STATE.width / 2);
   const halfHeight = Math.min((boxHeight * resolution) / 2, TRI_STATE.height / 2);
   view.constraints.geometry = new Extent({
@@ -276,15 +289,22 @@ export function App() {
         constraints: { maxZoom: 18 },
       });
       mapView.addHandles([
+        // Ready, size and rotation only: never on every frame of a zoom (see limitZoomOut). `ready` because
+        // the first size arrives before the view has a resolution to compute from.
         reactiveUtils.watch(
-          () => [mapView.width, mapView.height, mapView.scale, mapView.rotation],
-          () => keepInTriState(mapView),
+          () => [mapView.ready, mapView.width, mapView.height, mapView.rotation],
+          () => {
+            limitZoomOut(mapView);
+            limitCentre(mapView);
+          },
           { initial: true },
         ),
-        // A goTo that jumps the zoom is checked against the box for the old zoom: settle it inside.
+        // Once the view settles, the centre box for the new zoom; a zoom-out at an edge that went past
+        // it (the box was the old zoom's) then glides back inside, once.
         reactiveUtils.when(
           () => mapView.stationary,
           () => {
+            limitCentre(mapView);
             const box = mapView.constraints.geometry;
             if (box && !box.contains(mapView.center)) mapView.goTo(mapView.center).catch(() => {});
           },
