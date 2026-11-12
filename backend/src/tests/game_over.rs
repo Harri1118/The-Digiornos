@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::api::{self, AppState};
 use crate::auth::{self, NewAccount};
 use crate::entities::account::Account;
-use crate::game::game_over::{self, LAST_STANDING, TIME_LIMIT};
+use crate::game::game_over::{self, HUMANS_OUT, LAST_STANDING, TIME_LIMIT};
 use crate::game::{self, Action, NewGame};
 use crate::parcel_api::fake::FakeParcels;
 use crate::tests::{
@@ -555,4 +555,146 @@ async fn agents_placements_wins_and_teardown() {
         .await
         .unwrap_err();
     assert_eq!(err.status, StatusCode::NOT_FOUND);
+}
+
+/// The human flips and two agents are left: the game ends (`humans_out`) instead of the agents
+/// playing on alone, ranked by net worth; agents are told it's over. A game nobody human ever joined
+/// plays on when one agent flips.
+#[tokio::test]
+async fn the_game_ends_once_every_human_is_out() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let agent = |profile_id: &'static str| {
+        let pool = pool.clone();
+        async move {
+            auth::register(
+                &pool,
+                &unique_username(),
+                "pw",
+                NewAccount::Agent { profile_id },
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let host = human(&pool).await;
+    let (paulie, silvio) = (agent("paulie-walnuts").await, agent("silvio-dante").await);
+    let game = game::create_game(
+        &pool,
+        &host,
+        NewGame {
+            dev: true,
+            ..NewGame::default()
+        },
+    )
+    .await
+    .unwrap();
+    for account in [&host, &paulie, &silvio] {
+        game::join_game(&pool, &fake, account, game.id)
+            .await
+            .unwrap();
+    }
+    game::start_game(&pool, &fake, &host, game.id)
+        .await
+        .unwrap();
+    let reminder = || async {
+        crate::mcp::character::reminder(&pool, &paulie, game.id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert!(reminder().await.starts_with("You are Paulie"));
+
+    let flipped = game_over::flip(&pool, &host, game.id, Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            flipped.game.status.as_str(),
+            flipped.game.ended_by.as_deref()
+        ),
+        ("ended", Some(HUMANS_OUT))
+    );
+    assert_eq!(placements(&pool, &host).await[0].3, HUMANS_OUT);
+    assert_eq!(reminder().await, crate::mcp::character::GAME_OVER_NOTE);
+
+    // Agents only: one flipping leaves two standing, so it plays on; that agent is told it's out.
+    let (christopher, bobby, furio) = (
+        agent("christopher-moltisanti").await,
+        agent("bobby-baccalieri").await,
+        agent("furio-giunta").await,
+    );
+    let game = game::create_game(&pool, &christopher, NewGame::default())
+        .await
+        .unwrap();
+    for account in [&christopher, &bobby, &furio] {
+        game::join_game(&pool, &fake, account, game.id)
+            .await
+            .unwrap();
+    }
+    game::start_game(&pool, &fake, &christopher, game.id)
+        .await
+        .unwrap();
+    let flipped = game_over::flip(&pool, &christopher, game.id, Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(flipped.game.status, "in_progress");
+    assert_eq!(
+        crate::mcp::character::reminder(&pool, &christopher, game.id)
+            .await
+            .unwrap()
+            .unwrap(),
+        crate::mcp::character::OUT_NOTE
+    );
+}
+
+/// A game whose humans were all out before the rule existed is ended by the next check (the
+/// game-over loop's tick checks games whose humans are all out).
+#[tokio::test]
+async fn the_check_ends_a_game_whose_humans_are_all_out() {
+    let pool = test_pool().await;
+    let fake = FakeParcels::new();
+    let host = human(&pool).await;
+    let mut agents = Vec::new();
+    for profile_id in ["paulie-walnuts", "silvio-dante"] {
+        agents.push(
+            auth::register(
+                &pool,
+                &unique_username(),
+                "pw",
+                NewAccount::Agent { profile_id },
+            )
+            .await
+            .unwrap(),
+        );
+    }
+    let game = game::create_game(&pool, &host, NewGame::default())
+        .await
+        .unwrap();
+    for account in std::iter::once(&host).chain(&agents) {
+        game::join_game(&pool, &fake, account, game.id)
+            .await
+            .unwrap();
+    }
+    game::start_game(&pool, &fake, &host, game.id)
+        .await
+        .unwrap();
+    // Out without going through flip (as before this rule): nothing ended the game.
+    sqlx::query("UPDATE game_player SET out_reason = 'flipped', status = 'defeated' WHERE game_id = $1 AND account_id = $2")
+        .bind(game.id)
+        .bind(host.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        game_over::check_game(&pool, game.id, Utc::now())
+            .await
+            .unwrap()
+    );
+    let ended_by: Option<String> = sqlx::query_scalar("SELECT ended_by FROM game WHERE id = $1")
+        .bind(game.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ended_by.as_deref(), Some(HUMANS_OUT));
 }

@@ -21,6 +21,7 @@ const formatUSD = (n: number) =>
 const OVER_TEXT: Record<GameOver["reason"], string> = {
     time: "Time's up: the game is over.",
     last_standing: "Only one player is left standing: the game is over.",
+    humans_out: "No human players are left: the game is over.",
     flipped: "You flipped: you're out of the game.",
     debt: "You were in debt for too long: you're out of the game.",
 };

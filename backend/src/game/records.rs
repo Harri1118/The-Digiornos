@@ -27,7 +27,7 @@ pub struct GameResult {
     pub place: i32,
     pub players: i32,
     pub net_worth: i64,
-    pub ended_by: String,           // time_limit | last_standing
+    pub ended_by: String,           // time_limit | last_standing | humans_out
     pub out_reason: Option<String>, // flipped | debt; None = still in at the end
     pub game_hours: i32,
     pub finished_at: DateTime<Utc>,

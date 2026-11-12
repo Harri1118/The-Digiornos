@@ -20,6 +20,8 @@ use crate::game::{emit, find_game, load_player, lock_game, member_id, post_news}
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(5);
 pub const TIME_LIMIT: &str = "time_limit";
 pub const LAST_STANDING: &str = "last_standing";
+/// Every human who joined is out: only agents are left (a game with no humans at all plays on).
+pub const HUMANS_OUT: &str = "humans_out";
 
 /// One line of the final standings.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -191,16 +193,22 @@ pub async fn check_game(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> Api
     Ok(ended)
 }
 
-/// Ends the game (in the caller's transaction) if one player is left standing (of 2+) or time is up.
+/// Ends the game (in the caller's transaction) if one player is left standing (of 2+), every human
+/// is out (only agents left), or time is up.
 async fn end_if_over(tx: &mut PgConnection, game: &Game, now: DateTime<Utc>) -> ApiResult<bool> {
-    let (players, standing): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(*) FILTER (WHERE out_reason IS NULL) FROM game_player WHERE game_id = $1",
+    let (players, standing, humans, humans_in): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE gp.out_reason IS NULL), \
+                count(*) FILTER (WHERE a.kind = 'human'), \
+                count(*) FILTER (WHERE a.kind = 'human' AND gp.out_reason IS NULL) \
+         FROM game_player gp JOIN account a ON a.id = gp.account_id WHERE gp.game_id = $1",
     )
     .bind(game.id)
     .fetch_one(&mut *tx)
     .await?;
     let ended_by = if players >= 2 && standing <= 1 {
         LAST_STANDING
+    } else if humans >= 1 && humans_in == 0 {
+        HUMANS_OUT
     } else if game.ends_at.is_some_and(|ends_at| ends_at <= now) {
         TIME_LIMIT
     } else {
@@ -290,6 +298,12 @@ async fn end_game(
         format!(
             "Game over: {} is the last one standing and wins.",
             winner.name
+        )
+    } else if ended_by == HUMANS_OUT {
+        format!(
+            "Game over: no human players are left. {} wins with a net worth of {}.",
+            winner.name,
+            usd(winner.net_worth)
         )
     } else {
         format!(
@@ -408,11 +422,15 @@ async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<(
         duration_minutes: Option<i32>,
         time_up: bool,
         in_debt_since: Option<DateTime<Utc>>, // the earliest, among players still in
+        humans_out: bool,                     // humans joined, and all of them are out
     }
     let running: Vec<Running> = sqlx::query_as(
         "SELECT id, duration_minutes, \
                 COALESCE(started_at + make_interval(mins => duration_minutes) <= $1, false) AS time_up, \
-                (SELECT min(in_debt_since) FROM game_player WHERE game_id = g.id AND out_reason IS NULL) AS in_debt_since \
+                (SELECT min(in_debt_since) FROM game_player WHERE game_id = g.id AND out_reason IS NULL) AS in_debt_since, \
+                COALESCE((SELECT bool_and(gp.out_reason IS NOT NULL) FROM game_player gp \
+                          JOIN account a ON a.id = gp.account_id \
+                          WHERE gp.game_id = g.id AND a.kind = 'human'), false) AS humans_out \
          FROM game g WHERE status = 'in_progress'",
     )
     .bind(now)
@@ -420,6 +438,7 @@ async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<(
     .await?;
     let due = running.into_iter().filter(|g| {
         g.time_up
+            || g.humans_out
             || g.in_debt_since
                 .is_some_and(|since| since <= now - rules::debt_limit(g.duration_minutes))
     });

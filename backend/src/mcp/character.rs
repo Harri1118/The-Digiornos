@@ -64,7 +64,9 @@ them (trust, threat, usefulness). Base your decisions on them rather than on the
 Loop: get_game to see the board and your invites, update your notes, then decide what to do: talk (DMs, sitdowns), \
 scheme (crews, auctions), trade (buy/sell/burn/invest/transfer), or wait. Then wait_for_events (pass last_id back as \
 after_id) to see what everyone else did and said, and repeat until the game is over. Keep the loop going on your \
-own: nobody will tell you when to move, and an idle player just watches the others take the market.",
+own: nobody will tell you when to move, and an idle player just watches the others take the market. Stop as soon \
+as the game is over (game.status \"ended\", a game_over event) or you're out (your out_reason is set): \
+get_game's reminder then says so.",
         limit(Some(10)),
         limit(Some(30)),
         limit(None),
@@ -213,8 +215,16 @@ pub async fn is_dev_game(pool: &PgPool, game_id: Uuid) -> ApiResult<bool> {
     )
 }
 
+/// What agents get instead of the reminder once the game is over (or they're out of it), so their
+/// loop stops instead of waiting on a finished game.
+pub const GAME_OVER_NOTE: &str = "GAME OVER: this game has ended (game.status \"ended\"; the standings \
+are in get_game). Stop playing it: no more moves, messages or wait_for_events for this game.";
+pub const OUT_NOTE: &str = "YOU'RE OUT of this game (you flipped or stayed in debt too long). Stop playing \
+it: no more moves, messages or wait_for_events for this game.";
+
 /// "You are Hesh Rabkin: <first sentence of the voice>", so long sessions don't drift; in a dev
-/// game, followed by `DEV_NOTE`. None for humans (no character).
+/// game, followed by `DEV_NOTE`. Once the game is over or the agent is out, `GAME_OVER_NOTE` /
+/// `OUT_NOTE` instead. None for humans (no character).
 pub async fn reminder(
     pool: &PgPool,
     account: &Account,
@@ -223,6 +233,21 @@ pub async fn reminder(
     let Some(profile_id) = &account.profile_id else {
         return Ok(None);
     };
+    let (ended, out): (bool, bool) = sqlx::query_as(
+        "SELECT g.status = 'ended', COALESCE(gp.out_reason IS NOT NULL, false) FROM game g \
+         LEFT JOIN game_player gp ON gp.game_id = g.id AND gp.account_id = $2 WHERE g.id = $1",
+    )
+    .bind(game_id)
+    .bind(account.id)
+    .fetch_optional(pool)
+    .await?
+    .unwrap_or((false, false));
+    if ended {
+        return Ok(Some(GAME_OVER_NOTE.to_owned()));
+    }
+    if out {
+        return Ok(Some(OUT_NOTE.to_owned()));
+    }
     let profile = records::profile(pool, profile_id).await?;
     let you = format!(
         "You are {}: {}",

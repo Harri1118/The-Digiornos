@@ -48,7 +48,7 @@ export type Game = {
   created_at: string;
   started_at: string | null;
   ended_at?: string | null;
-  ended_by?: "time_limit" | "last_standing" | null;
+  ended_by?: "time_limit" | "last_standing" | "humans_out" | null;
   ends_at?: string | null; // started_at + duration_minutes (null before the start / no limit)
 };
 

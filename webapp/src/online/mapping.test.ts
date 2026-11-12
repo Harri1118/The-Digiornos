@@ -146,6 +146,7 @@ describe("toGameOver", () => {
     const at = "2026-11-11T10:11:00Z";
     expect(toGameOver(game({ status: "ended", ended_at: at, ended_by: "time_limit" }), me, 5)).toEqual({ reason: "time", at: Date.parse(at) });
     expect(toGameOver(game({ status: "ended", ended_at: at, ended_by: "last_standing" }), me, 5)).toEqual({ reason: "last_standing", at: Date.parse(at) });
+    expect(toGameOver(game({ status: "ended", ended_at: at, ended_by: "humans_out" }), me, 5)).toEqual({ reason: "humans_out", at: Date.parse(at) });
   });
 });
 

@@ -19,7 +19,7 @@ pub struct Game {
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     pub ended_at: Option<DateTime<Utc>>,
-    pub ended_by: Option<String>, // time_limit | last_standing, once ended
+    pub ended_by: Option<String>, // time_limit | last_standing | humans_out, once ended
     /// When the time limit runs out: started_at + duration_minutes (None before the start, or for
     /// a dev game, which has no limit). Computed in SQL, not stored.
     pub ends_at: Option<DateTime<Utc>>,

@@ -40,8 +40,9 @@ export type GameState = {
 };
 
 // Why the game is over for the current player: time ran out, they flipped, one player was left
-// standing, or (online) they were in debt too long. Dev games only end by flipping.
-export type GameOver = { reason: "time" | "flipped" | "last_standing" | "debt"; at: number };
+// standing, (online) they were in debt too long, or every human player was out. Dev games only end
+// by flipping.
+export type GameOver = { reason: "time" | "flipped" | "last_standing" | "debt" | "humans_out"; at: number };
 
 // A number in [0, 1), like Math.random. Tests pass their own to make the odds predictable.
 export type Rng = () => number;

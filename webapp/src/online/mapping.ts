@@ -96,12 +96,13 @@ export function addEventParcels(payload: unknown, cache: Map<number, Parcel>): b
 }
 
 // Whether (and why) the game is over for me: I'm out (flipped / debt) even while the others play
-// on, or the server ended the game (time limit / last one standing).
+// on, or the server ended the game (time limit / last one standing / every human out).
 export function toGameOver(game: Game, me: ServerPlayer | undefined, now: number): GameOver | undefined {
   const at = game.ended_at ? Date.parse(game.ended_at) : now;
   if (me?.out_reason) return { reason: me.out_reason, at };
   if (isRunning(game.status) || game.status === "lobby") return undefined;
-  return { reason: game.ended_by === "last_standing" ? "last_standing" : "time", at };
+  const reason = game.ended_by === "last_standing" || game.ended_by === "humans_out" ? game.ended_by : "time";
+  return { reason, at };
 }
 
 // The server's final standings (its order and places) for the scoreboard. `players` / `properties`
