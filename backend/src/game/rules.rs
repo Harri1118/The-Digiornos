@@ -10,7 +10,7 @@ use crate::entities::game::property::{BURNT, ENHANCED, INTACT, Property};
 
 // TODO: the 10% "close by" discount (NEARBY_DISCOUNT) needs player locations, which the server doesn't have yet.
 pub const SELL_MARKUP: f64 = 1.3; // selling pays 30% over the property's worth
-pub const BURN_MARKUP: f64 = 1.6; // burning pays 60% over its worth in insurance
+pub const BURN_MARKUP: f64 = 1.6; // burning pays 60% over its insured worth (not what investing added since the last burn)
 pub const BURNT_WORTH: f64 = 0.25; // a burnt property is worth 25% of what it was
 pub const FORECLOSURE_FROM_BURN: i32 = 4; // from a property's 4th burn on...
 pub const FORECLOSURE_CHANCE: f64 = 0.5; // ...each burn has a 50% chance of foreclosure (no payout)
@@ -122,8 +122,10 @@ pub type RuleResult = Result<Outcome, String>;
 pub fn sell_price(p: &Property) -> i64 {
     js_round(p.worth as f64 * SELL_MARKUP)
 }
+/// Insurance pays on the worth investments haven't added since the last burn: otherwise investing
+/// $5,000 (+$6,250 worth) and burning would pay $10,000, doubling your money every cycle.
 pub fn burn_payout(p: &Property) -> i64 {
-    js_round(p.worth as f64 * BURN_MARKUP)
+    js_round((p.worth - p.uninsured).max(0) as f64 * BURN_MARKUP)
 }
 /// Chance that burning this property (again) makes the bank foreclose on it.
 pub fn foreclosure_chance(p: &Property) -> f64 {
@@ -289,6 +291,7 @@ pub fn burn(me: &Player, p: &Property, address: &str, rng: Rng) -> RuleResult {
             foreclosed: true,
             burns,
             health: BURNT.into(),
+            uninsured: 0,
             ..p.clone()
         };
         return Ok(Outcome {
@@ -310,6 +313,7 @@ pub fn burn(me: &Player, p: &Property, address: &str, rng: Rng) -> RuleResult {
             burns,
             health: BURNT.into(),
             worth: js_round(p.worth as f64 * BURNT_WORTH),
+            uninsured: 0,
             ..p.clone()
         },
         cash: Some((payout, "burn_payout")),
@@ -339,7 +343,8 @@ pub fn invest(me: &Player, p: &Property, address: &str) -> RuleResult {
         ));
     }
     let vested = p.vested + INVEST_STEP;
-    let worth = p.worth + js_round(INVEST_STEP as f64 * INVEST_RETURN);
+    let added = js_round(INVEST_STEP as f64 * INVEST_RETURN);
+    let worth = p.worth + added;
     let health = if vested as f64 >= worth as f64 / 2.0 {
         ENHANCED
     } else {
@@ -358,6 +363,7 @@ pub fn invest(me: &Player, p: &Property, address: &str) -> RuleResult {
         property: Property {
             vested,
             worth,
+            uninsured: p.uninsured + added,
             health: health.into(),
             ..p.clone()
         },
@@ -460,6 +466,7 @@ mod tests {
             health: INTACT.into(),
             listed_at: None,
             vested: 0,
+            uninsured: 0,
             apy: 0.0,
             burns: 0,
             foreclosed: false,
@@ -713,6 +720,103 @@ mod tests {
             ..player("Antonio Alto")
         };
         assert!(err(invest(&me, &property(Some(&me)), ADDRESS)).contains("Not enough money"));
+    }
+
+    /// The exploit: invest everything, burn, repeat doubled your money. Investment since the last burn
+    /// isn't insured. A $10,000 lot, $5k invested twice: worth $22,500 of which $12,500 is uninsured.
+    #[test]
+    fn investment_since_the_last_burn_isnt_insured() {
+        let me = Player {
+            balance: 1_000_000,
+            ..player("Antonio Alto")
+        };
+        let lot = Property {
+            worth: 10_000,
+            ..property(Some(&me))
+        };
+        assert_eq!(burn_payout(&lot), 16_000);
+        let once = ok(invest(&me, &lot, ADDRESS));
+        let twice = ok(invest(&once.player, &once.property, ADDRESS));
+        assert_eq!(
+            (twice.property.worth, twice.property.uninsured),
+            (22_500, 12_500)
+        );
+        assert_eq!(burn_payout(&twice.property), 16_000);
+
+        let burnt = ok(burn(
+            &twice.player,
+            &twice.property,
+            ADDRESS,
+            &mut rolls(&[0.99]),
+        ));
+        assert_eq!(burnt.cash, Some((16_000, "burn_payout")));
+        assert_eq!(burnt.player.balance, 1_000_000 - 10_000 + 16_000);
+        assert_eq!((burnt.property.worth, burnt.property.uninsured), (5_625, 0));
+
+        // Repairing it is an investment too: the next burn only insures the burnt worth.
+        let repaired = ok(invest(&burnt.player, &burnt.property, ADDRESS));
+        assert_eq!(
+            (repaired.property.worth, repaired.property.uninsured),
+            (11_875, 6_250)
+        );
+        assert_eq!(burn_payout(&repaired.property), 9_000);
+        let again = ok(burn(
+            &repaired.player,
+            &repaired.property,
+            ADDRESS,
+            &mut rolls(&[0.99]),
+        ));
+        assert_eq!(again.cash, Some((9_000, "burn_payout")));
+        assert_eq!(again.property.uninsured, 0);
+    }
+
+    #[test]
+    fn a_foreclosure_resets_uninsured_too() {
+        let me = player("Antonio Alto");
+        let p = Property {
+            burns: 3,
+            uninsured: 6_250,
+            ..property(Some(&me))
+        };
+        let seized = ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.0, 0.99])));
+        assert!(seized.property.foreclosed);
+        assert_eq!(seized.property.uninsured, 0);
+    }
+
+    #[test]
+    fn uninsured_stays_with_the_property_when_it_changes_hands() {
+        let me = player("Antonio Alto");
+        let tony = player("Tony Soprano");
+        let p = Property {
+            worth: 22_500,
+            uninsured: 12_500,
+            ..property(Some(&me))
+        };
+        let given = ok(transfer(&me, &p, ADDRESS, Some(&tony))).property;
+        assert_eq!(given.uninsured, 12_500);
+        assert_eq!(burn_payout(&given), 16_000);
+        let listed = ok(sell(&me, &p, ADDRESS)).property;
+        let bought = ok(buy(&tony, &listed, ADDRESS)).property;
+        assert_eq!(
+            (bought.owner_player_id, bought.uninsured),
+            (Some(tony.id), 12_500)
+        );
+        assert_eq!(burn_payout(&bought), 16_000);
+    }
+
+    #[test]
+    fn the_burn_payout_is_never_negative() {
+        let me = player("Antonio Alto");
+        let p = Property {
+            worth: 5_000,
+            uninsured: 6_250,
+            ..property(Some(&me))
+        };
+        assert_eq!(burn_payout(&p), 0);
+        assert_eq!(
+            ok(burn(&me, &p, ADDRESS, &mut rolls(&[0.99]))).cash,
+            Some((0, "burn_payout"))
+        );
     }
 
     #[test]

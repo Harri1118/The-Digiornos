@@ -53,6 +53,7 @@ export function toProperty(p: ServerProperty, parcel: Parcel | undefined): Prope
     details: parcel ?? null, // the whole parcel, as the backend sent it
     listed_at: p.listed_at,
     vested: p.vested,
+    uninsured: p.uninsured,
     apy: p.apy,
     burns: p.burns,
     foreclosed: p.foreclosed,

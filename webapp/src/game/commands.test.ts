@@ -9,7 +9,7 @@ const player = (id: string, name: string, extra: Partial<Player> = {}): Player =
 const property = (id: number, address: string, owned_by: string | null, extra: Partial<Property> = {}): Property => ({
     id, address, owned_by, worth: 20_000, status_health: HEALTH.INTACT,
     game_id: "dev", details: null, listed_at: null,
-    vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
+    vested: 0, uninsured: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
 });
 
 const ME = player("me", "Antonio Alto", { role: ROLE.CAPO });

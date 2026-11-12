@@ -10,7 +10,7 @@ function dev(bbl: number, state: DevProperty["state"]): DevProperty {
   const parcel = { BBL: bbl, Address: `${bbl} TEST STREET`, Latitude: 40.7, Longitude: -73.9 } as Parcel;
   return {
     bbl, owner_player_id: null, worth: 10_000, health: state === "destroyed" ? "burnt" : "intact",
-    listed_at: state === "vacant" ? LISTED : null, vested: 0, apy: 0, burns: state === "destroyed" ? 1 : 0,
+    listed_at: state === "vacant" ? LISTED : null, vested: 0, uninsured: 0, apy: 0, burns: state === "destroyed" ? 1 : 0,
     foreclosed: false, on_auction: false, state, parcel,
   };
 }

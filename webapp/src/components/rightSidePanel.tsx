@@ -198,7 +198,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                     type="button"
                     className="panel-btn panel-btn-burn panel-btn-priced"
                     disabled={!!reasons.burn}
-                    title={reasons.burn ?? (risk > 0 ? `${Math.round(risk * 100)}% chance the bank forecloses instead (no payout)` : "Collect 60% over its worth in insurance")}
+                    title={reasons.burn ?? (risk > 0 ? `${Math.round(risk * 100)}% chance the bank forecloses instead (no payout)` : (property.uninsured > 0 ? "Collect 60% over its insured worth (investments since the last burn aren't insured)" : "Collect 60% over its worth in insurance"))}
                     onClick={() => run(actions.burn)}
                 >
                     <span className="panel-btn-label"><Flame size={16} aria-hidden="true" /> Burn (Collect Insurance)</span>

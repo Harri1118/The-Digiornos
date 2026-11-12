@@ -133,7 +133,7 @@ Works for closed auctions too, until teardown. MCP: **`get_auction`**.
 
 ### 1b. When a player goes out (Flip, or in debt past the debt limit, §2.4)
 In the same transaction that sets `out_reason` (with its existing `out` news and `player` event):
-- **Their properties go back on the market** as unowned listings (`owner_player_id = null`, `listed_at = now`), **upgrades intact** (worth, vested, apy, health, burns unchanged). The market loop treats them like any other listing (they can be bought, or dropped at a refresh). Foreclosed ones stay foreclosed.
+- **Their properties go back on the market** as unowned listings (`owner_player_id = null`, `listed_at = now`), **upgrades intact** (worth, vested, uninsured, apy, health, burns unchanged). The market loop treats them like any other listing (they can be bought, or dropped at a refresh). Foreclosed ones stay foreclosed.
 - **Their live auctions are cancelled** (`status = "cancelled"`, no money moves); the property is released with the rest.
 - **Their bids in other live auctions are void** (kept with `voided_at`, never shown, never counted). The high bid falls back to the next valid bid (or none). The auction keeps running to its end.
 - So an out player's net worth in the standings is their cash only.
@@ -194,7 +194,7 @@ Per in-game hour, a property costs 2% of its worth + $50, i.e. ~2.5%/h on a medi
 So the careful player never goes negative, and the over-extended one does. The fix is always the same: **sell** (1.3× worth) to get back above $0, so debt is a liquidity crunch, not a death sentence. That's the window the debt rule gives (a third of the game's length, §2.2). The rule of thumb for players: keep enough cash for the rest of the game's charges.
 - Why 2% and not 3%: over a 30-min game, 2% × 14 = 28% of a property's worth, just under the 30% sell markup, so holding still beats nothing but loses to flipping. At 3% (42%), holding anything all game would be a guaranteed loss.
 - Why a $50 flat base, not more: the starting house is worth ~$1k; at $200/h, upkeep alone would cost more than the house over a 30-min game.
-- Why $150 per burn ×2 in Disrepair: a burn pays 1.6× worth (≈ $15.6k on a median listing). Upkeep should make a scorched portfolio a real liability (~$1k/h per thrice-burnt, unrepaired property) without cancelling the burn payout itself.
+- Why $150 per burn ×2 in Disrepair: a burn pays 1.6× insured worth (§2c) (≈ $15.6k on a median listing). Upkeep should make a scorched portfolio a real liability (~$1k/h per thrice-burnt, unrepaired property) without cancelling the burn payout itself.
 - The scenarios scale with the $50k / $250k balances (the charges are proportional to what you hold).
 
 ### 2.4 `in_debt_since` (set and clear)
@@ -215,6 +215,16 @@ When a player goes from ≥ $0 to < $0 (any cause), news (`debt`): `<name> is in
 - Writes, one transaction per tick: `game.income_ticks_paid` (new, default 0) = the last tick paid, bumped in that transaction; per player with a payout > $0, a ledger row reason `income`, `game_hour = n` (the column holds the tick number here), under the same unique index as tax/upkeep, so a tick is never paid twice. `in_debt_since` is cleared if the payout brings the balance back to ≥ $0 (§2.4).
 - Restarts: missed ticks are paid on the next loop tick (every 5 s), but at most the last `INCOME_MAX_CATCH_UP` (3) of them; older missed ticks are skipped for good.
 - **No news** (it would flood the feed every 30 s). Event `player` `{ player_ids, income: { tick, payouts: [{ player_id, amount, balance }] } }` (the existing balance-changed event; clients refetch). No event when nobody was paid.
+
+---
+
+## 2c. Burn insurance (user decision, 2026-11-11: closes the invest → burn loop)
+- **The exploit:** Invest spends $5,000 for +$6,250 of worth, Burn paid 1.6 × worth, investing repairs a burnt property, and neither has a cooldown: each $5k invested came back as $10k by burning, doubling your money every cycle.
+- **The rule: investment since the last burn isn't insured.** Each property has `uninsured` (`game_property.uninsured bigint NOT NULL DEFAULT 0`, migration 38): every Invest adds `round(INVEST_STEP × INVEST_RETURN)` = $6,250; a burn (paid or foreclosed) resets it to 0. **Burn pays `round(BURN_MARKUP × max(0, worth − uninsured))`.** `vested` (lifetime total: Enhanced, renovations) is unchanged.
+- Unchanged: a burnt property is still worth `BURNT_WORTH` (25%) of its whole worth; foreclosure and jail odds; investing still raises worth (+$1,250 net worth per $5k), earns income and sells at 1.3×.
+- It's the property's: it stays when the property changes hands (sell → market → buy, auction, transfer, an out player's properties going back on the market), so a pumped property can't be handed to someone else to burn at full value.
+- Example: a $10,000 lot, invest twice → worth $22,500, uninsured $12,500 → burn pays 1.6 × 10,000 = **$16,000**, worth → $5,625, uninsured → 0. Invest (repairs) → worth $11,875, uninsured $6,250 → the next burn pays 1.6 × 5,625 = **$9,000**.
+- `uninsured` is on every property in the snapshot (REST and MCP `get_game`); the webapp's "Burn (Collect Insurance)" quote uses the same formula (`burnPayout` in `webapp/src/game/rules.ts`).
 
 ---
 
@@ -309,6 +319,7 @@ Results are the same JSON as REST. Errors carry the same message text. The MCP g
 
 - **22 `out_players`**: `auction.status` CHECK + `cancelled`; `bid.voided_at timestamptz`; and `game_event.type` CHECK rebuilt with realtime's `presence` (20 had rewritten it without it).
 - Also in 20: `auction.address text` (the street address, stored at the start).
+- **38 `burn_insurance`**: `game_property.uninsured bigint NOT NULL DEFAULT 0` (§2c).
 - **37 `income`**: `game.income_ticks_paid int NOT NULL DEFAULT 0`; `ledger_entry_reason_check` + `income` (keeps every earlier reason).
 
 **Coordination (shared CHECK lists):** `news_item_kind_check`, `game_event_type_check` and `ledger_entry_reason_check` are redefined with DROP + ADD. Any later migration that redefines them (Social 25–29) **must keep** `tax`, `debt` (news), `penalty` (events), `tax`, `upkeep`, `income` (ledger), plus realtime's `presence`. A test (`tests/db.rs`) inserts every value, so a dropped one fails loudly.

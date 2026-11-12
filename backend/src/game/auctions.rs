@@ -746,7 +746,7 @@ pub async fn tick(pool: &PgPool, now: DateTime<Utc>) -> ApiResult<()> {
 /// A player just went out (Flip, or in debt past the limit): in the caller's transaction (which
 /// holds the game FOR UPDATE and set `out_reason`), their live auctions are cancelled, their bids in
 /// other live auctions are void (the high bid falls back to the next valid one), and every property
-/// they own goes back on the market as a listing, upgrades and all (worth, vested, apy, health, burns).
+/// they own goes back on the market as a listing, upgrades and all (worth, vested, uninsured, apy, health, burns).
 pub(crate) async fn release_out_player(
     tx: &mut PgConnection,
     game_id: Uuid,

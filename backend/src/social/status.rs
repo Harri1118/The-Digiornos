@@ -454,6 +454,7 @@ mod tests {
             health: crate::entities::game::property::INTACT.into(),
             listed_at: None,
             vested,
+            uninsured: 0,
             apy: 0.0,
             burns: 0,
             foreclosed: false,

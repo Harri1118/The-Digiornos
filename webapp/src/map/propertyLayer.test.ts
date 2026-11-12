@@ -16,7 +16,7 @@ function property(i: number, changes: Partial<Property> = {}): Property {
   const d = parcel(i);
   return {
     id: d.BBL, game_id: DEV_GAME_ID, address: `BBL ${d.BBL}`, owned_by: null, worth: 1, status_health: HEALTH.INTACT, details: d,
-    listed_at: null, vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...changes,
+    listed_at: null, vested: 0, uninsured: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...changes,
   };
 }
 const bbls = (layer: { graphics: { toArray(): Graphic[] } }) => layer.graphics.toArray().map((g) => PropertyLayer.bblOf(g)).sort();

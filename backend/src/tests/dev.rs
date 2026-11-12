@@ -131,6 +131,7 @@ async fn the_snapshot_property_shape_plus_state_and_the_whole_parcel() {
         "health",
         "listed_at",
         "vested",
+        "uninsured",
         "apy",
         "burns",
         "foreclosed",

@@ -143,7 +143,7 @@ async fn write_outcome(
     let (p, me) = (&o.property, &o.player);
     sqlx::query(
         "UPDATE game_property SET owner_player_id = $3, worth = $4, health = $5, vested = $6, burns = $7, \
-         foreclosed = $8 WHERE game_id = $1 AND bbl = $2",
+         foreclosed = $8, uninsured = $9 WHERE game_id = $1 AND bbl = $2",
     )
     .bind(p.game_id)
     .bind(p.bbl)
@@ -153,6 +153,7 @@ async fn write_outcome(
     .bind(p.vested)
     .bind(p.burns)
     .bind(p.foreclosed)
+    .bind(p.uninsured)
     .execute(&mut *tx)
     .await?;
     sqlx::query(

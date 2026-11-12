@@ -129,6 +129,14 @@ async fn a_flip_puts_their_properties_back_on_the_market_and_voids_their_auction
         "worth, vested, health, burns, apy stay"
     );
     assert!(home_after.4 > 0 && home_after.6 == 2);
+    let uninsured: i64 =
+        sqlx::query_scalar("SELECT uninsured FROM game_property WHERE game_id = $1 AND bbl = $2")
+            .bind(game_id)
+            .bind(home)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(uninsured, 6_250, "uninsured worth stays with the property");
     let listing_after = property(&pool, game_id, listing).await;
     assert_eq!(
         (listing_after.0, listing_after.1, listing_after.2),

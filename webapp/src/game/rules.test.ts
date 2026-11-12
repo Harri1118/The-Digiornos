@@ -16,7 +16,7 @@ const player = (id: string, name: string, extra: Partial<Player> = {}): Player =
 const property = (id: number, owned_by: string | null, extra: Partial<Property> = {}): Property => ({
     id, address: `${id} Test St`, owned_by, worth: 20_000, status_health: HEALTH.INTACT,
     game_id: "dev", details: null, listed_at: null,
-    vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
+    vested: 0, uninsured: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...extra,
 });
 const game = (properties: Property[], players: Player[] = []): GameState => ({
     meId: ME,
@@ -131,6 +131,47 @@ describe("jail", () => {
         const s = game([]);
         s.players[1] = player(TONY, "Tony Soprano", { status: PLAYER_STATUS.JAILED });
         expect(err(rules.callSitdown(s, [TONY, SIL]))).toContain("Tony Soprano is in jail");
+    });
+});
+
+// The exploit: invest everything, burn, repeat doubled your money. Investment since the last burn isn't
+// insured; the right panel's "Burn (Collect Insurance)" quote is burnPayout, so it must match the payout.
+describe("burn insurance", () => {
+    const quoteThenBurn = (s: GameState) => {
+        const quote = rules.burnPayout(prop(s, 1));
+        const before = meOf(s).balance;
+        const a = ok(rules.burn(s, 1, rolls(0.99)));
+        expect(meOf(a).balance - before).toBe(quote);
+        return { a, quote };
+    };
+    test("a $10,000 lot, $5k invested twice: the burn pays on the $10,000, then on the burnt worth", () => {
+        let s = game([property(1, ME, { worth: 10_000 })]);
+        expect(rules.burnPayout(prop(s, 1))).toBe(16_000);
+        s = ok(rules.invest(ok(rules.invest(s, 1)), 1));
+        expect(prop(s, 1)).toMatchObject({ worth: 22_500, uninsured: 12_500 });
+        const first = quoteThenBurn(s);
+        expect(first.quote).toBe(16_000);
+        expect(meOf(first.a).balance).toBe(100_000 - 10_000 + 16_000);
+        expect(prop(first.a, 1)).toMatchObject({ worth: 5_625, uninsured: 0, status_health: HEALTH.DISREPAIR });
+
+        const repaired = ok(rules.invest(first.a, 1));
+        expect(prop(repaired, 1)).toMatchObject({ worth: 11_875, uninsured: 6_250, status_health: HEALTH.ENHANCED }); // repaired; vested 15,000 >= half
+        const second = quoteThenBurn(repaired);
+        expect(second.quote).toBe(9_000);
+        expect(prop(second.a, 1).uninsured).toBe(0);
+    });
+    test("a foreclosure resets it too", () => {
+        const a = ok(rules.burn(game([property(1, ME, { burns: 3, uninsured: 6_250 })]), 1, rolls(0, 0.99)));
+        expect(prop(a, 1)).toMatchObject({ foreclosed: true, uninsured: 0 });
+    });
+    test("it stays with the property when it's given away", () => {
+        const s = game([property(1, ME, { worth: 22_500, uninsured: 12_500 })]);
+        const given = prop(ok(rules.transfer(s, 1, TONY)), 1);
+        expect(given).toMatchObject({ owned_by: TONY, uninsured: 12_500 });
+        expect(rules.burnPayout(given)).toBe(16_000);
+    });
+    test("never negative", () => {
+        expect(rules.burnPayout(property(1, ME, { worth: 5_000, uninsured: 6_250 }))).toBe(0);
     });
 });
 

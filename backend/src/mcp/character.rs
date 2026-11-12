@@ -20,8 +20,9 @@ pub fn game_guide() -> String {
 The DiGiornos: a real-time property game on a map of real New York addresses. You play a mob character.
 - Everyone starts with cash (usually $100,000) and one starting property. Prices are scaled-down real ones.
 - Buy a listing on the market (pay its worth). Sell yours for worth x 1.3. Invest $5,000 to add $6,250 of worth \
-(repairs a burnt property; Enhanced once vested >= half the worth). Burn yours for worth x 1.6 in insurance: it \
-stays yours, burnt, at 25% of its worth, and can't burn again until repaired. Transfer gives a property away.
+(repairs a burnt property; Enhanced once vested >= half the worth). Burn yours for insurance: 1.6 x the worth \
+not added by investments since its last burn (worth - uninsured in get_game), so investing then burning doesn't \
+pay. It stays yours, burnt, at 25% of its worth, and can't burn again until repaired. Transfer gives a property away.
 - From a property's 4th burn on, each burn has a 50% chance the bank forecloses: no payout, gone for good. \
 From your 5th foreclosure on you risk jail (50%, then +15% each time); jailed players can only buy, invest and sell.
 - Trade cooldown: after a buy or sell, you (only you) wait 3 minutes before your next buy or sell. Burn, invest \

@@ -13,14 +13,14 @@ const MAX = () => 0.999;
 function property(id: number, changes: Partial<Property> = {}): Property {
   return {
     id, game_id: DEV_GAME_ID, address: `${id} TEST STREET`, owned_by: null, worth: 10_000, status_health: HEALTH.INTACT,
-    details: null, listed_at: minutesAgo(1), vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...changes,
+    details: null, listed_at: minutesAgo(1), vested: 0, uninsured: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false, ...changes,
   };
 }
 // A GET /dev/properties?state=vacant item.
 function vacant(bbl: number): DevProperty {
   const parcel = { BBL: bbl, Address: `${bbl} NEW STREET`, Latitude: 40.7, Longitude: -73.9 } as Parcel;
   return {
-    bbl, owner_player_id: null, worth: 20_000, health: "intact", listed_at: "2020-01-01T00:00:00Z", vested: 0, apy: 0,
+    bbl, owner_player_id: null, worth: 20_000, health: "intact", listed_at: "2020-01-01T00:00:00Z", vested: 0, uninsured: 0, apy: 0,
     burns: 0, foreclosed: false, on_auction: false, state: "vacant", parcel,
   };
 }

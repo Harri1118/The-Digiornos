@@ -5,6 +5,7 @@ mod admin;
 mod api;
 mod auctions;
 mod auth;
+mod burn_insurance;
 mod db;
 mod dev;
 mod game_over;

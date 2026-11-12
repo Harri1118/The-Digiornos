@@ -36,6 +36,7 @@ pub struct DevProperty {
     pub health: &'static str,
     pub listed_at: Option<DateTime<Utc>>, // vacant: on the market since now; dealt: None (a start)
     pub vested: i64,
+    pub uninsured: i64, // always 0: a dealt property hasn't been invested in during this game
     pub apy: f64,
     pub burns: i32,
     pub foreclosed: bool,
@@ -83,6 +84,7 @@ fn dev_property<R: rand::Rng + ?Sized>(
         health: INTACT,
         listed_at: None,
         vested: 0,
+        uninsured: 0,
         apy: 0.0,
         burns: 0,
         foreclosed: false,

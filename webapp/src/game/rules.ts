@@ -9,7 +9,7 @@ import type { NewsItem, NewsKind } from "@/data/sampleNews";
 
 export const NEARBY_DISCOUNT = 0.1;   // buying a property close by costs 10% less
 export const SELL_MARKUP = 1.3;       // selling pays 30% over the property's worth
-export const BURN_MARKUP = 1.6;       // burning pays 60% over its worth in insurance
+export const BURN_MARKUP = 1.6;       // burning pays 60% over its insured worth (not what investing added since the last burn)
 export const BURNT_WORTH = 0.25;      // a burnt property is worth 25% of what it was
 export const FORECLOSURE_FROM_BURN = 4;   // from a property's 4th burn on...
 export const FORECLOSURE_CHANCE = 0.5;    // ...each burn has a 50% chance of foreclosure (no payout)
@@ -55,7 +55,9 @@ export const NOT_STARTED_MESSAGE = "The game hasn't started yet."; // same text 
 export const isJailed = (player: Player) => player.status === PLAYER_STATUS.JAILED;
 export const crewOf = (s: Pick<GameState, "crews">, playerId: string) => s.crews.find((c) => c.memberIds.includes(playerId));
 export const sellPrice = (p: Property) => Math.round(p.worth * SELL_MARKUP);
-export const burnPayout = (p: Property) => Math.round(p.worth * BURN_MARKUP);
+// Insurance pays on the worth investments haven't added since the last burn: otherwise investing
+// $5,000 (+$6,250 worth) and burning would pay $10,000, doubling your money every cycle.
+export const burnPayout = (p: Property) => Math.round(Math.max(0, p.worth - p.uninsured) * BURN_MARKUP);
 export const buyPrice = (p: Property, nearby: boolean) => Math.round(nearby ? p.worth * (1 - NEARBY_DISCOUNT) : p.worth);
 // Chance that burning this property (again) makes the bank foreclose on it.
 export const foreclosureChance = (p: Property) => (p.burns + 1 >= FORECLOSURE_FROM_BURN ? FORECLOSURE_CHANCE : 0);
@@ -139,7 +141,7 @@ export function burn(s: GameState, id: number, rng: Rng): Result {
     if (rng() < foreclosureChance(p)) {
         // The bank seizes it: no payout, no owner, and off the market for good.
         const foreclosures = owner.foreclosures + 1;
-        let next = setProperty(s, id, { owned_by: null, foreclosed: true, burns, status_health: HEALTH.DISREPAIR });
+        let next = setProperty(s, id, { owned_by: null, foreclosed: true, burns, status_health: HEALTH.DISREPAIR, uninsured: 0 });
         next = setPlayer(next, s.meId, { foreclosures });
         next = addNews(next, "foreclosure", `The bank foreclosed on ${p.address} after ${owner.name} burned it ${burns} times.`);
         let message = `The bank foreclosed on ${p.address}: no insurance payout, and it's off the market for good.`;
@@ -152,7 +154,7 @@ export function burn(s: GameState, id: number, rng: Rng): Result {
     }
 
     const payout = burnPayout(p);
-    let next = setProperty(s, id, { burns, status_health: HEALTH.DISREPAIR, worth: Math.round(p.worth * BURNT_WORTH) });
+    let next = setProperty(s, id, { burns, status_health: HEALTH.DISREPAIR, worth: Math.round(p.worth * BURNT_WORTH), uninsured: 0 });
     next = setPlayer(next, s.meId, { balance: owner.balance + payout });
     next = addNews(next, "burn", `${owner.name} burned ${p.address} and collected ${usd(payout)} in insurance.`);
     return { ok: true, state: next, message: `Burned ${p.address} and collected ${usd(payout)} in insurance.` };
@@ -165,9 +167,10 @@ export function invest(s: GameState, id: number): Result {
     const owner = me(s);
     if (owner.balance < INVEST_STEP) return fail(`Not enough money: investing costs ${usd(INVEST_STEP)}.`);
     const vested = p.vested + INVEST_STEP;
-    const worth = p.worth + Math.round(INVEST_STEP * INVEST_RETURN);
+    const added = Math.round(INVEST_STEP * INVEST_RETURN);
+    const worth = p.worth + added;
     const health = vested >= worth / 2 ? HEALTH.ENHANCED : HEALTH.INTACT;
-    let next = setProperty(s, id, { vested, worth, status_health: health });
+    let next = setProperty(s, id, { vested, worth, uninsured: p.uninsured + added, status_health: health });
     next = setPlayer(next, s.meId, { balance: owner.balance - INVEST_STEP });
     const repaired = p.status_health === HEALTH.DISREPAIR ? " and repaired it" : "";
     return { ok: true, state: next, message: `Invested ${usd(INVEST_STEP)} in ${p.address}${repaired}: now worth ${usd(worth)}.` };

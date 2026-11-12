@@ -26,7 +26,7 @@ const property: Property = {
     shape_type: 5, bbox_xmin: 1, bbox_ymin: 2, bbox_xmax: 3, bbox_ymax: 4, num_parts: 1, num_points: 2,
     parts: [0], points: [[1, 2], [3, 4]],
   },
-  listed_at: "2026-11-11T10:05:00Z", vested: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false,
+  listed_at: "2026-11-11T10:05:00Z", vested: 0, uninsured: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false,
 };
 
 test("online: the whole Property, its game state and every parcel field (the outline too)", () => {
