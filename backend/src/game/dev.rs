@@ -109,8 +109,13 @@ fn dev_property<R: rand::Rng + ?Sized>(
     p
 }
 
-/// GET /dev/properties: `amount` random parcels from the parcel API, each with a random state.
-pub async fn dev_properties(parcels: &dyn ParcelApi, amount: usize) -> ApiResult<Vec<DevProperty>> {
+/// GET /dev/properties: `amount` random parcels from the parcel API, each with a random state, or
+/// all in `only` (the webapp's dev market loop asks for vacant ones: new listings).
+pub async fn dev_properties(
+    parcels: &dyn ParcelApi,
+    amount: usize,
+    only: Option<DevState>,
+) -> ApiResult<Vec<DevProperty>> {
     if !(1..=MAX_AMOUNT).contains(&amount) {
         return Err(ApiError::bad_request(format!(
             "amount must be between 1 and {MAX_AMOUNT}."
@@ -122,7 +127,10 @@ pub async fn dev_properties(parcels: &dyn ParcelApi, amount: usize) -> ApiResult
         ))
     })?;
     let mut rng = rand::rng();
-    let states = deal_states(found.len(), &mut rng);
+    let states = match only {
+        Some(state) => vec![state; found.len()],
+        None => deal_states(found.len(), &mut rng),
+    };
     let now = Utc::now();
     let dealt: Vec<DevProperty> = found
         .into_iter()
@@ -132,6 +140,7 @@ pub async fn dev_properties(parcels: &dyn ParcelApi, amount: usize) -> ApiResult
     let count = |s: DevState| dealt.iter().filter(|p| p.state == s).count();
     tracing::info!(
         amount,
+        only = ?only,
         owned = count(DevState::Owned),
         vacant = count(DevState::Vacant),
         destroyed = count(DevState::Destroyed),

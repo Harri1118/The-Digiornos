@@ -163,3 +163,40 @@ async fn parcel_api_down_is_a_502() {
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(body, json!({ "error": "Can't reach the parcel API." }));
 }
+
+#[tokio::test]
+async fn state_filters_to_one_state() {
+    let (_, app) = setup().await;
+    for s in ["vacant", "owned", "destroyed"] {
+        let (status, body) = get(&app, &format!("?amount=12&state={s}")).await;
+        assert_eq!(status, StatusCode::OK, "{s}");
+        let items = body.as_array().unwrap();
+        assert_eq!(items.len(), 12, "{s}");
+        assert!(items.iter().all(|p| p["state"] == s), "{s}: {items:?}");
+    }
+    // The dev market loop's new listings: unowned, intact, listed now.
+    let (_, body) = get(&app, "?amount=3&state=vacant").await;
+    for p in body.as_array().unwrap() {
+        assert!(p["owner_player_id"].is_null() && p["health"] == "intact" && p["burns"] == 0);
+        assert!(chrono::DateTime::parse_from_rfc3339(p["listed_at"].as_str().unwrap()).is_ok());
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_state_is_a_400() {
+    let (_, app) = setup().await;
+    for query in [
+        "?state=sold",
+        "?state=",
+        "?state=VACANT",
+        "?amount=3&state=burnt",
+    ] {
+        let (status, body) = get(&app, query).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(
+            body,
+            json!({ "error": "state must be vacant, owned or destroyed." }),
+            "{query}"
+        );
+    }
+}
