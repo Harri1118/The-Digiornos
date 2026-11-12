@@ -16,6 +16,7 @@ use crate::entities::game::{ENDED, Game, LOBBY, game_columns};
 use crate::error::{ApiError, ApiResult};
 use crate::game::auctions::{self, Auction};
 use crate::game::game_over::{self, Standing};
+use crate::game::income::{self, IncomeInfo};
 use crate::game::penalties::{self, PenaltyInfo};
 use crate::game::rules;
 use crate::game::{events, market, presence};
@@ -326,6 +327,7 @@ pub struct Snapshot {
     pub social: crate::social::SocialSnapshot, // crews, my_invites, my_sitdowns, news
     pub auctions: Vec<Auction>,    // live auctions (all public)
     pub penalties: PenaltyInfo,    // tax + upkeep: rates, next charge, the caller's bill
+    pub income: IncomeInfo,        // every 30 s: rate, next payout, the caller's next amount
     /// The highest event id in the game when this was read: the WebSocket's first `after`.
     pub last_event_id: i64,
 }
@@ -399,6 +401,7 @@ pub async fn snapshot(
     let me_player = load_player(&mut conn, me, false).await?;
     let auctions = auctions::for_snapshot(&mut conn, game_id, &me_player, now).await?;
     let penalties = penalties::info(&mut conn, &game, &me_player).await?;
+    let income = income::info(&mut conn, &game, &me_player).await?;
     let social = crate::social::snapshot(pool, game_id, me).await?;
     Ok(Snapshot {
         social,
@@ -411,5 +414,6 @@ pub async fn snapshot(
         last_event_id,
         auctions,
         penalties,
+        income,
     })
 }

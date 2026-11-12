@@ -33,6 +33,12 @@ pub const UPKEEP_BASE: i64 = 50;
 pub const UPKEEP_PER_BURN: i64 = 150;
 /// ...times this while it sits burnt (Disrepair).
 pub const DISREPAIR_UPKEEP_MULTIPLIER: i64 = 2;
+/// Income: every this-many REAL seconds after the start (not game hours), each player still in the game...
+pub const INCOME_INTERVAL: Duration = Duration::seconds(30);
+/// ...is paid this share of the worth of every property they own (burnt ones earn nothing until repaired).
+pub const INCOME_RATE: f64 = 0.01;
+/// After a restart, at most this many missed income ticks are paid; older ones are skipped.
+pub const INCOME_MAX_CATCH_UP: i32 = 3;
 /// A game can't start with fewer players than this (agents count).
 pub const MIN_PLAYERS_TO_START: i64 = 2;
 /// Dev games (no time limit): in debt for longer than this, in a row, and you're out.
@@ -72,6 +78,16 @@ pub fn upkeep(p: &Property) -> i64 {
     } else {
         base
     }
+}
+
+/// Whether a property earns income: a burnt one doesn't, until it's repaired.
+pub fn earns_income(p: &Property) -> bool {
+    p.health != BURNT
+}
+
+/// One income payout for properties worth `worth` in total (only those that earn income).
+pub fn income(worth: i64) -> i64 {
+    js_round(worth as f64 * INCOME_RATE)
 }
 
 /// Putting your property up for auction (rules.ts startAuction): yours, not foreclosed, not already

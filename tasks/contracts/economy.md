@@ -1,4 +1,4 @@
-# Contract: economy (auctions, penalties, start rules)
+# Contract: economy (auctions, penalties, income, start rules)
 
 Owner: the economy backend worker. Plan: `tasks/realtime-social-plan.md` ("User decisions" 1, 3, 4, 7). Transport, envelope and audience semantics: `tasks/contracts/realtime.md`. The webapp worker builds against this file; any change goes through here first.
 
@@ -164,6 +164,9 @@ Charge times: hour *h* (h = 1, 2, …) is charged at `started_at + h × seconds_
 | `UPKEEP_BASE` | `$50` per property per in-game hour |
 | `UPKEEP_PER_BURN` | `$150` per past burn, per property per in-game hour |
 | `DISREPAIR_UPKEEP_MULTIPLIER` | `2` (a property sitting burnt costs double) |
+| `INCOME_INTERVAL` | `30` real seconds (§2b; not game hours) |
+| `INCOME_RATE` | `0.01` (1% of the worth of each property you own, per payout) |
+| `INCOME_MAX_CATCH_UP` | `3` (after a restart, at most this many missed payouts are made) |
 | `AUCTION_SECONDS` | `60` |
 | `MIN_PLAYERS_TO_START` | `2` |
 | debt limit | `debt_limit(duration_minutes)` = **one third of the game's length** (10 min → 3 min 20 s, 15 → 5 min, 20 → 6 min 40 s, 30 → 10 min); dev games (no length) `DEV_DEBT_LIMIT` = 10 min. The one source for the game-over tick, the debt news, the snapshot's `penalties` and the MCP game guide (user decision, 2026-11-11). |
@@ -206,6 +209,15 @@ When a player goes from ≥ $0 to < $0 (any cause), news (`debt`): `<name> is in
 
 ---
 
+## 2b. Income (user decision, 2026-11-11: faster, more aggressive games)
+- Every `INCOME_INTERVAL` = **30 real seconds** after the start (independent of `seconds_per_game_hour`), every player still in the game (not out; jailed players too) is paid `round(INCOME_RATE × Σ worth)` over the properties they own, **except burnt ones** (they earn again once repaired). Foreclosed and market properties have no owner. Investing raises worth, so investments pay back through income.
+- Tick *n* is paid at `started_at + n × 30 s` if that's strictly before `ends_at` (19 payouts in a 10-minute game). Dev games are paid for as long as they run.
+- Writes, one transaction per tick: `game.income_ticks_paid` (new, default 0) = the last tick paid, bumped in that transaction; per player with a payout > $0, a ledger row reason `income`, `game_hour = n` (the column holds the tick number here), under the same unique index as tax/upkeep, so a tick is never paid twice. `in_debt_since` is cleared if the payout brings the balance back to ≥ $0 (§2.4).
+- Restarts: missed ticks are paid on the next loop tick (every 5 s), but at most the last `INCOME_MAX_CATCH_UP` (3) of them; older missed ticks are skipped for good.
+- **No news** (it would flood the feed every 30 s). Event `player` `{ player_ids, income: { tick, payouts: [{ player_id, amount, balance }] } }` (the existing balance-changed event; clients refetch). No event when nobody was paid.
+
+---
+
 ## 3. Start rules
 
 ### `POST /games/{id}/start` (existing route): new error
@@ -240,6 +252,7 @@ The envelope and the audience semantics are in `tasks/contracts/realtime.md`. Ev
 | `property` | `{ bbl, owner_player_id, on_auction }` | NULL | start (`on_auction: true`) and settlement |
 | `player` | `{ player_ids: [seller, winner] }` | NULL | settlement (balances changed) |
 | `penalty` | `{ hour, total, charges: [{ player_id, tax, upkeep, balance, in_debt_since }] }` | NULL (balances are already public in the snapshot) | each hourly charge |
+| `player` | `{ player_ids, income: { tick, payouts: [{ player_id, amount, balance }] } }` | NULL | each income payout (§2b) |
 | `news` | `{ id, kind, text }` (existing) | NULL | every news line above |
 
 New news kinds: **`tax`**, **`debt`** (auction lines use the existing `auction` / `sale`). New event type: **`penalty`**. New ledger reasons: **`tax`**, **`upkeep`**.
@@ -264,6 +277,13 @@ Client handling: `bid` / `auction` update the auction window directly. `property
     "my_next_upkeep": 400,
     "debt_limit_seconds": 200,        // debt_limit(): a third of the game (200 in a 10-minute game; 600 in dev games)
     "my_out_at": null                 // in_debt_since + debt_limit_seconds while you're in debt
+  },
+  "income": {                         // §2b
+    "interval_seconds": 30,
+    "rate": 0.01,
+    "paid_through_tick": 7,           // last tick paid (0 = none yet)
+    "next_at": "2026-…Z",             // started_at + (paid_through_tick + 1) × 30 s; null in the lobby, after the end, or at/after the time limit
+    "my_next_amount": 820             // what you'd get at the next payout, at your current holdings (0 if you're out)
   }
 }
 ```
@@ -289,8 +309,9 @@ Results are the same JSON as REST. Errors carry the same message text. The MCP g
 
 - **22 `out_players`**: `auction.status` CHECK + `cancelled`; `bid.voided_at timestamptz`; and `game_event.type` CHECK rebuilt with realtime's `presence` (20 had rewritten it without it).
 - Also in 20: `auction.address text` (the street address, stored at the start).
+- **37 `income`**: `game.income_ticks_paid int NOT NULL DEFAULT 0`; `ledger_entry_reason_check` + `income` (keeps every earlier reason).
 
-**Coordination (shared CHECK lists):** `news_item_kind_check`, `game_event_type_check` and `ledger_entry_reason_check` are redefined with DROP + ADD. Any later migration that redefines them (Social 25–29) **must keep** `tax`, `debt` (news), `penalty` (events), `tax`, `upkeep` (ledger), plus realtime's `presence`. A test (`tests/db.rs`) inserts every value, so a dropped one fails loudly.
+**Coordination (shared CHECK lists):** `news_item_kind_check`, `game_event_type_check` and `ledger_entry_reason_check` are redefined with DROP + ADD. Any later migration that redefines them (Social 25–29) **must keep** `tax`, `debt` (news), `penalty` (events), `tax`, `upkeep`, `income` (ledger), plus realtime's `presence`. A test (`tests/db.rs`) inserts every value, so a dropped one fails loudly.
 
 ## 8. Notes for the user
 1. ~~In a 10-minute game, debt can't put anyone out.~~ **Decided (2026-11-11):** the debt limit is a third of the game's length (3 min 20 s in a 10-minute game), 10 min in dev games (§2.2).

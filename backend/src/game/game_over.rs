@@ -390,12 +390,15 @@ pub async fn run(pool: PgPool, grace: Duration) {
 }
 
 async fn tick(pool: &PgPool, now: DateTime<Utc>, grace: Duration) -> ApiResult<()> {
-    // Auctions whose time is up, then the hourly tax and upkeep, then the game itself (economy.md).
+    // Auctions whose time is up, then the hourly tax and upkeep, then income, then the game itself (economy.md).
     if let Err(err) = crate::game::auctions::tick(pool, now).await {
         tracing::error!(error = %err, "auction tick failed");
     }
     if let Err(err) = crate::game::penalties::tick(pool, now).await {
         tracing::error!(error = %err, "penalty tick failed");
+    }
+    if let Err(err) = crate::game::income::tick(pool, now).await {
+        tracing::error!(error = %err, "income tick failed");
     }
     crate::game::events::prune(pool, now).await?;
     // Running games whose time is up, or with someone in debt past the limit (it depends on the game's length).

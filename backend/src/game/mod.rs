@@ -5,6 +5,7 @@ pub mod auctions;
 pub mod dev;
 pub mod events;
 pub mod game_over;
+pub mod income;
 pub mod market;
 pub mod parcels;
 pub mod penalties;

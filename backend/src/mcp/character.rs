@@ -30,6 +30,9 @@ and transfer have no cooldown.
 - Time runs fast: one in-game hour every 2 real minutes. Games last about 10 minutes (ends_at in get_game).
 - Every in-game hour you pay property tax (2% of each property's worth) and upkeep ($50 per property, +$150 \
 per time it was ever burnt, doubled while it sits burnt). Keep cash for it; get_game's penalties shows your next bill.
+- Income: every 30 real seconds you're paid 1% of the worth of every property you own (burnt ones earn nothing \
+until repaired; jailed players still earn). Investing raises worth, so it pays back; get_game's income shows when \
+and how much (my_next_amount).
 - Auctions: put your property up (start_auction); it runs 60 seconds, everyone can bid and sees every bid. Bid more \
 than the high bid; you can bid up to your cash plus your properties' worth (me.max_bid). The winner pays even if \
 that puts them below $0. pass_auction drops out; it closes early once everyone but the high bidder has passed.

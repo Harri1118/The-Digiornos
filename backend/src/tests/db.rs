@@ -219,6 +219,7 @@ async fn every_news_kind_event_type_and_ledger_reason_is_allowed() {
         "auction_purchase",
         "tax",
         "upkeep",
+        "income",
     ];
     for kind in news {
         let ok = sqlx::query("INSERT INTO news_item (game_id, kind, text) VALUES ($1, $2, 'x')")
