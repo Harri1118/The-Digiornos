@@ -4,6 +4,8 @@
 
 **Goal (the user's words):** account data goes to the **Client DB**; game state stays in the **Game DB**; `DATABASE_URL` is renamed **`GAME_DATABASE_URL`** (hard cut, no fallback). The backend stays **one binary** (splitting it into a client manager + game server is out of scope), but the code gets a clean seam so that split is easy later.
 
+**Follow-up (future, not approved):** game sessions on separate game servers: [game-session-servers-plan.md](game-session-servers-plan.md). This split's `client` module seam is its prerequisite.
+
 ## What exists today (read-only checks)
 
 - **Railway** (project "The Digournos", production): `Backend`, `Frontend`, `Parcel API`, **`Game DB`** (the current Postgres, private host `postgres.railway.internal`, 0.9 GB) and **`Client Data`** (new Postgres 18, private host `postgres-74e0c98d.railway.internal`, volume empty). Both DB services expose `DATABASE_URL` (+ `PG*`). The backend's `DATABASE_URL` points at **Game DB**. Nothing references Client Data yet.
