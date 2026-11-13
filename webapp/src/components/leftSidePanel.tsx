@@ -10,6 +10,7 @@ import Requests from "./online/requests";
 import PenaltySummary from "./online/penalties";
 import OnlineNewsLog from "./online/newsLog";
 import { useOnline } from "@/online/onlineContext";
+import { byPriceDesc } from "@/lib/propertyOrder";
 import { unreadFrom } from "@/online/social";
 import type { SitdownRequest } from "./ui/invite";
 import { useGame, useProperties, type ActionResult } from "@/context/gameContext";
@@ -44,7 +45,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
     // Placeholder until real location: dev games, the first ten properties on the map (isNearby); none online.
     const nearbyProperties = useMemo(() => properties.filter((p) => isNearby(p.id)), [properties, isNearby]);
     // What can be bought: nobody owns it and the bank hasn't foreclosed it.
-    const marketProperties = useMemo(() => properties.filter((p) => p.owned_by === null && !p.foreclosed), [properties]);
+    const marketProperties = useMemo(() => byPriceDesc(properties.filter((p) => p.owned_by === null && !p.foreclosed)), [properties]);
 
     const portfolioWorth = myProperties.reduce((sum, p) => sum + p.worth, 0);
 
