@@ -69,6 +69,7 @@
 
   --news-sitdown: #a78bfa;
   --news-foreclosure: #fb923c;
+  --wishlist-star: #fbbf24;
   --news-jail: #f87171;
   --news-crew: #5eead4;
   --jailed-text: #fca5a5;
@@ -1655,6 +1656,37 @@ a.site-btn {
   border-color: var(--border-strong);
 }
 
+/* Wishlist star (market rows + the right panel): outline, filled gold when starred */
+.wishlist-star {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.wishlist-star:hover {
+  color: var(--wishlist-star);
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+
+.wishlist-star:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.wishlist-star.is-on {
+  color: var(--wishlist-star);
+}
+
 /* e.g. chat in an online game (not there yet): the tooltip says why */
 .icon-btn:disabled {
   opacity: 0.4;
@@ -2009,6 +2041,13 @@ a.site-btn {
   border-radius: 8px;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+/* A market row with its wishlist star beside it (the star is its own button, outside the row's) */
+.player-property-item {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
 }
 
 .player-property:hover {
@@ -2680,6 +2719,11 @@ a.site-btn {
   flex-shrink: 0;
   margin-top: 2px;
   color: var(--pin);
+}
+
+.property-card-header .wishlist-star {
+  height: 30px;
+  margin: -4px -4px 0 auto;
 }
 
 .property-card-address {

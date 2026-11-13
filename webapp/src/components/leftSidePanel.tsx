@@ -19,6 +19,8 @@ import CollapsibleSection from "./collapsibleSection";
 import { AvatarContent } from "./playerAvatar";
 import AiBadge from "./aiBadge";
 import { byName } from "@/lib/names";
+import { useWishlist } from "@/context/wishlist";
+import WishlistStar from "./wishlistStar";
 
 type LeftSidePanelProps = {
     player: Player;
@@ -46,6 +48,8 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
     const nearbyProperties = useMemo(() => properties.filter((p) => isNearby(p.id)), [properties, isNearby]);
     // What can be bought: nobody owns it and the bank hasn't foreclosed it.
     const marketProperties = useMemo(() => byPriceDesc(properties.filter((p) => p.owned_by === null && !p.foreclosed)), [properties]);
+    // Starred market listings (context/wishlist.ts), highest price first.
+    const wishlist = useWishlist().properties;
 
     const portfolioWorth = myProperties.reduce((sum, p) => sum + p.worth, 0);
 
@@ -101,8 +105,12 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
                 <PropertyList properties={myProperties} emptyText="No properties owned." onSelect={onSelectProperty} />
             </CollapsibleSection>
 
+            <CollapsibleSection title="Wishlist">
+                <PropertyList properties={wishlist} emptyText="Star a property on the market to keep an eye on it." onSelect={onSelectProperty} showInvested withStar />
+            </CollapsibleSection>
+
             <CollapsibleSection title="On the market">
-                <PropertyList properties={marketProperties} emptyText="Nothing on the market right now." onSelect={onSelectProperty} showInvested />
+                <PropertyList properties={marketProperties} emptyText="Nothing on the market right now." onSelect={onSelectProperty} showInvested withStar />
             </CollapsibleSection>
 
             <CollapsibleSection title="Close by properties">
@@ -388,7 +396,8 @@ const HEALTH_STYLE: Record<HEALTH, { className: string; label: string }> = {
 
 // `onSelect`: clicking a row shows that property in the right panel.
 // `showInvested` (the market): a listing someone invested in shows how much, since its worth (price) includes it.
-function PropertyList({ properties, emptyText, onSelect, showInvested }: { properties: Property[]; emptyText: string; onSelect?: (id: number) => void; showInvested?: boolean }) {
+// `withStar` (market listings only): each row gets its wishlist star, next to the row (not inside its button).
+function PropertyList({ properties, emptyText, onSelect, showInvested, withStar }: { properties: Property[]; emptyText: string; onSelect?: (id: number) => void; showInvested?: boolean; withStar?: boolean }) {
     if (properties.length === 0) {
         return (
             <p className="panel-empty">
@@ -401,7 +410,7 @@ function PropertyList({ properties, emptyText, onSelect, showInvested }: { prope
             {properties.map((item) => {
                 const health = HEALTH_STYLE[item.status_health];
                 return (
-                    <li key={item.id}>
+                    <li key={item.id} className={withStar ? "player-property-item" : undefined}>
                         <button
                             type="button"
                             className={`player-property ${health.className}`}
@@ -419,6 +428,7 @@ function PropertyList({ properties, emptyText, onSelect, showInvested }: { prope
                             </span>
                             <ChevronRight size={14} className="player-property-chevron" aria-hidden="true" />
                         </button>
+                        {withStar && <WishlistStar property={item} />}
                     </li>
                 );
             })}

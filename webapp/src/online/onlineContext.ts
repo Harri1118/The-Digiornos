@@ -10,6 +10,7 @@ import type { Channel, SocialState } from "./social";
 export type OnlineResult<T = undefined> = { ok: true; message: string; data: T } | { ok: false; error: string };
 
 export type OnlineApi = {
+  gameId: string;
   meId: string;
   social: SocialState;
   // From the snapshot.

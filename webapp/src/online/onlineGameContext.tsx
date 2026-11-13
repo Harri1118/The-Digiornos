@@ -310,6 +310,7 @@ export function OnlineGameProvider({ gameId, children }: { gameId: string; child
       return r.ok ? { ok: true, message: r.message, data: r.data.auction } : r;
     };
     return {
+      gameId,
       meId: snapshot.me,
       social,
       invites: snapshot.my_invites ?? { crews: [], sitdowns: [], dms: [] },

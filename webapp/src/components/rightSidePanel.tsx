@@ -1,5 +1,6 @@
 import { ArrowRightLeft, Flame, Gavel, MapPin, ShoppingCart, Tag, TrendingUp } from "lucide-react";
 import CollapsibleSection from "./collapsibleSection";
+import WishlistStar from "./wishlistStar";
 import { useEffect, useState } from "react";
 import { HEALTH, type Property } from "@/entities/property/property";
 import { propertyPicture } from "@/data/propertyArt";
@@ -96,6 +97,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                         <div className="property-card-header">
                             <MapPin size={18} className="property-card-icon" aria-hidden="true" />
                             <p className="property-card-address">{property.address}</p>
+                            {onMarket && <WishlistStar property={property} />}
                         </div>
                         <img
                             className="property-card-image"

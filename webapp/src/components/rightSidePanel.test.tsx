@@ -13,7 +13,7 @@ const prop = (extra: Partial<Property> = {}): Property => ({
 
 const render = (property: Property) =>
     renderToStaticMarkup(
-        <GameContext.Provider value={{ mode: "online", actions: {}, isNearby: () => false } as unknown as GameContextValue}>
+        <GameContext.Provider value={{ mode: "online", me, properties: [], actions: {}, isNearby: () => false } as unknown as GameContextValue}>
             <RightSidePanel property={property} me={me} players={[me]} onAuction={() => {}} onTransfer={() => {}} />
         </GameContext.Provider>,
     );
@@ -43,4 +43,11 @@ test("a listing someone invested in says so; one nobody did doesn't", () => {
     expect(unescape(render(prop({ owned_by: null })))).not.toContain("Previous owners invested");
     // My own invested property: no note (it's not a listing).
     expect(unescape(render(prop({ vested: 40_000 })))).not.toContain("Previous owners invested");
+});
+
+test("a listing on the market has a wishlist star; my own property doesn't", () => {
+    const html = unescape(render(prop({ owned_by: null })));
+    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*aria-label="Add 1320 BROADWAY to wishlist"/);
+    expect(unescape(render(prop()))).not.toContain("to wishlist");
+    expect(unescape(render(prop({ owned_by: null, foreclosed: true })))).not.toContain("to wishlist");
 });
