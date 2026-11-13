@@ -68,3 +68,8 @@
 
 ## Time-gated rules and tests (2026-11-11)
 - The insurance waiting period (economy.md §2e) means a property can't be burned for 2 game hours after its owner got it, starting properties included (held from the game's start). A test that burns right after `start_game` / a buy must act with a later `now` (`game::act(..., now)`; stay inside the 10-minute limit) or backdate `game_property.acquired_at`. Every new change of owner must set `acquired_at` (NULL when it leaves its owner).
+
+## A data field that isn't a message still belongs in the chat (2026-11-13)
+- **What happened:** accepted DM windows opened completely blank in prod. The pitch is stored on `dm_thread`, not in `chat_message`, so the history was `[]`; and the DM window passed no `empty` text to `ChatLog`, so nothing (not even a placeholder) rendered. Messages since did show; a pitch-only thread looked broken.
+- **Rule:** a chat view composes everything the user saw in that conversation (request pitch, then messages), and every state (loading, failed, empty) renders a line. Check what the history endpoint actually returns before assuming the client lost data.
+- **Local e2e without the :4000 parcel API:** clone `parcelAPI/db/locations.sqlite` (`cp -c`) and run the API with `DB_PATH=<copy> PORT=<free>`: ready in ~10 s, no download/rebuild. The host must `POST /games/:id/join` before `start` (creating a game doesn't join you; joining after the start is refused).

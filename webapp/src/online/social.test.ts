@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { DmThread, ServerChatMessage } from "./api";
 import type { LiveFrame } from "./live";
-import { channelKey, emptySocial, mergeMessages, socialReducer, unreadFrom, type SocialState } from "./social";
+import { channelKey, dmLog, emptySocial, mergeMessages, socialReducer, unreadFrom, type SocialState } from "./social";
 
 const ME = "me", TONY = "tony", SIL = "sil";
 const msg = (id: string, sender: string, at: string, extra: Partial<ServerChatMessage> = {}): ServerChatMessage => ({
@@ -115,4 +115,38 @@ test("crew invites I sent: pending until answered; invites to me are ignored her
 
 test("unknown event types change nothing", () => {
   expect(ev(emptySocial, "penalty", {})).toBe(emptySocial);
+});
+
+describe("dmLog: what a DM window shows", () => {
+  const accepted: DmThread = {
+    id: "t1", player_id: TONY, requested_by: TONY, status: "accepted", pitch: "Admin. Tony Soprano.",
+    requested_at: "2026-11-11T10:00:01Z", answered_at: "2026-11-11T10:00:02Z", last_message: null,
+  };
+
+  test("an accepted thread with only a pitch: the pitch, as the requester's line", () => {
+    expect(dmLog(accepted, [])).toEqual([
+      { id: "pitch:t1", sender_player_id: TONY, kind: "text", body: "Admin. Tony Soprano.", card: null, sent_at: accepted.requested_at },
+    ]);
+  });
+
+  test("the pitch first, then every message since, in order (also after a re-ask: the pitch at its time)", () => {
+    const later = [msg("m1", ME, "05"), msg("m2", TONY, "07")];
+    expect(dmLog(accepted, later).map((m) => m.id)).toEqual(["pitch:t1", "m1", "m2"]);
+    const reasked = { ...accepted, requested_at: "2026-11-11T10:00:06Z" };
+    expect(dmLog(reasked, later).map((m) => m.id)).toEqual(["m1", "pitch:t1", "m2"]);
+  });
+
+  test("no pitch (or no thread): just the messages", () => {
+    const list = [msg("m1", ME, "05")];
+    expect(dmLog({ ...accepted, pitch: "" }, list)).toBe(list);
+    expect(dmLog(undefined, [])).toEqual([]);
+  });
+
+  test("a live message after the accept joins the log after the pitch", () => {
+    let s = socialReducer(emptySocial, { type: "thread", thread: accepted });
+    s = socialReducer(s, { type: "history", channel: { kind: "dm", playerId: TONY }, messages: [], nextBefore: null });
+    s = ev(s, "chat", dmChat(msg("m1", TONY, "09")));
+    expect(dmLog(s.threads[TONY], s.messages[dmKey]!).map((m) => m.body)).toEqual(["Admin. Tony Soprano.", "m1"]);
+    expect(s.threads[TONY]!.last_message?.id).toBe("m1");
+  });
 });

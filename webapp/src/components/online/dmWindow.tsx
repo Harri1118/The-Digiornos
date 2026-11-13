@@ -3,7 +3,7 @@ import { Maximize2, Minus, Send, X } from "lucide-react";
 import { useDraggable } from "@/hooks/useDraggable";
 import { useGame } from "@/context/gameContext";
 import { useOnline } from "@/online/onlineContext";
-import { channelKey, type Channel } from "@/online/social";
+import { channelKey, dmLog, type Channel } from "@/online/social";
 import { toChatMessages } from "@/online/chatView";
 import ChatComposer, { ChatLog, chatMessage, type ChatMessage } from "../ui/chatComposer";
 import { AvatarContent } from "../playerAvatar";
@@ -49,18 +49,31 @@ export default function OnlineDmWindow({ playerId, visible, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, key]);
 
-  // The newest page of history, once the thread is open both ways.
+  // The newest page of history, once the thread is open both ways. A failed load says so (with Retry)
+  // instead of leaving the window blank.
   const loaded = key in online.social.older;
+  const [loadError, setLoadError] = useState<string | null>(null);
   useEffect(() => {
-    if (accepted && !loaded) void online.loadHistory(channel);
+    if (!accepted || loaded || loadError) return;
+    let current = true;
+    void online.loadHistory(channel).then((r) => {
+      if (current && !r.ok) setLoadError(r.error);
+    });
+    return () => {
+      current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accepted, loaded, key]);
+  }, [accepted, loaded, loadError, key]);
 
+  const serverMessages = online.social.messages[key];
   const messages = useMemo(() => {
-    const server = toChatMessages(online.social.messages[key] ?? [], online.meId, (id) => game.getPlayer(id)?.name, false);
+    // The pitch first (at the time of the request), then everything sent since.
+    const server = toChatMessages(dmLog(thread, serverMessages ?? []), online.meId, (id) => game.getPlayer(id)?.name, false);
+    // Until the history is in: a line saying so, never a blank window.
+    const status: ChatMessage[] = loaded ? [] : [{ id: "dm-status", kind: "notice", text: loadError ? `Couldn't load the messages: ${loadError}` : "Loading messages…" }];
     // Local lines (command results) go after the server's, in the order they happened.
-    return [...server, ...local];
-  }, [online.social.messages, key, online.meId, game, local]);
+    return [...server, ...status, ...local];
+  }, [thread, serverMessages, loaded, loadError, online.meId, game, local]);
 
   const post = async (message: ChatMessage) => {
     if (message.kind === "system" || message.kind === "notice") return setLocal((l) => [...l, message]);
@@ -86,7 +99,12 @@ export default function OnlineDmWindow({ playerId, visible, onClose }: Props) {
             Load older messages
           </button>
         )}
-        <ChatLog messages={messages} />
+        {loadError && (
+          <button type="button" className="chat-older" onClick={() => setLoadError(null)}>
+            Retry
+          </button>
+        )}
+        <ChatLog messages={messages} empty="Say something to start the conversation." />
         <ChatComposer onPost={(m) => void post(m)} value={draft} onChange={setDraft} channel={channel} />
       </>
     );

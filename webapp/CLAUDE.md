@@ -185,6 +185,8 @@ For more information, read the Bun API docs in `node_modules/bun-types/docs/**.m
 
 - No placeholder or fake messages (the user's rule): a dev DM window (`ui/chatbox.tsx`) opens empty with a muted "Say something to start the conversation." (`ChatLog`'s `empty` prop) and the first message is mine; dev bots never answer (dev DMs and dev sitdowns). Real replies come from agents in online games. A dev sitdown opens with one `notice` line, "Sitdown started with …" (a real event, not a message).
 
+- **Online DM windows** (`online/dmWindow.tsx`): a DM request's pitch lives on the `dm_thread` (`DmThread.pitch`, replaced on a re-ask), never as a chat message, so GET `/dms/:player_id/messages` doesn't return it. The window shows it through `dmLog(thread, messages)` (`online/social.ts`): the requester's line at `requested_at`, among the messages. Until the history's first page is in, the log shows "Loading messages…" (or the error + Retry); an empty thread shows "Say something to start the conversation." A window must never render a blank log (the 2026-11-13 prod bug: accepted pitch-only threads opened empty). Render-tested in `components/online/dmWindow.test.tsx`.
+
 - Chat commands and `:sticker` live in `src/game/commands.ts` (pure parse + suggest, tested) and `src/components/ui/chatComposer.tsx` (shared by ChatBox and GroupChatBox). Add a command in `COMMANDS` + `parseCommand` + `suggest`, then run it in the composer's `run`.
 - Addresses and names contain spaces and commas: never split arguments on them; match the longest known name at each position (`matchLongest`).
 

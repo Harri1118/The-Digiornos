@@ -147,3 +147,11 @@ function applyEvent(s: SocialState, frame: LiveFrame, me: string): SocialState {
 
 // Unread messages in DMs with this player.
 export const unreadFrom = (s: SocialState, playerId: string) => s.unread[channelKey({ kind: "dm", playerId })] ?? 0;
+
+// What a DM window shows: the request's pitch (kept on the thread, not stored as a message) as the
+// requester's line at the time they asked, among the thread's messages, oldest first.
+export function dmLog(thread: DmThread | undefined, messages: ServerChatMessage[]): ServerChatMessage[] {
+  if (!thread?.pitch) return messages;
+  const pitch: ServerChatMessage = { id: `pitch:${thread.id}`, sender_player_id: thread.requested_by, kind: "text", body: thread.pitch, card: null, sent_at: thread.requested_at };
+  return mergeMessages(messages, [pitch]);
+}
