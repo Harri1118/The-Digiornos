@@ -1,0 +1,15 @@
+.anchor
+.DS_Store
+target
+**/*.rs.bk
+node_modules
+test-ledger
+.yarn
+
+# Solana keypairs: never commit (the program keypair lives in target/deploy/)
+*-keypair.json
+id.json
+
+# local env
+.env
+.env.*
