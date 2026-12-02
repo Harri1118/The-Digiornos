@@ -1,3 +1,41 @@
+# Public launch backlog (2026-12-02)
+
+Goal: the public repo and the live site are ready for strangers to try. Items are numbered as the user picked them (2 credentials and 3 naming: no change). Each item: its own worker, worktree and branch; tests green; a browser check with screenshots for UI items. Before every push to main: confirm prod has no in_progress game (hold and report if one is live). Deploys are batched per wave. The DB split (tasks/db-split-plan.md) stays unmerged; account code added here lives behind one module so it ports.
+
+## Waves (order + dependencies)
+
+| Wave | Items (parallel within a wave) | Depends on | Deploy |
+|---|---|---|---|
+| 1 | **A** docs: #1 MIT LICENSE (code only; third-party assets noted), #13 tidy (tasks/README.md, dig-sol-system one-liner, data/map credits), #11 README restructure (screenshot, live demo, 60 s how-to, quick start, then architecture; no Solana) · **B** #5 rules rebalance · **C** #4 abuse protection | — | one batch (backend + webapp) |
+| 2 | **D** #6 built-in server bots ("Add bots" in the lobby) | B (rules), C (rate limits exempt in-process bots) | batch |
+| 3 | **E** #7 guest "Play now" vs bots | C (signup throttle / challenge), D (bots) | batch |
+| 4 | **F** #8 new-player guide + tooltips · **G** #9 invite links + public lobby list · **H** #10 "Connect your own AI agent" page | E (lobby/menu settle first); F/G/H touch different files | one batch |
+| 5 | **I** #12 docker compose (Postgres + backend + parcel API + webapp, small sample parcel set) + GitHub Actions CI (cargo test/clippy/fmt, bun test/tsc) + README badge; final README pass (Play now, bots, agent page) | all | CI only / docs |
+
+## Items
+
+- [ ] #1 LICENSE: MIT for the code. The bundled character pictures (webapp/src/assets/players) and character names are third-party: MIT doesn't cover them; say so in the README credits.
+- [ ] #13 tasks/README.md ("working notes, not docs"), dig-sol-system/README one line ("future integration, not part of the game yet"), credits: NYC Open Data (DCP MapPLUTO; DOF Property Valuation and Assessment via Open Data), Esri basemap, NJOGIS only if NJ ships.
+- [ ] #11 README: screenshot/GIF first, live demo link, "how to play in 60 s", local quick start, then the existing architecture. No dig-sol-system / Solana.
+- [ ] #5 Rules rebalance (decided below): tests, game guide, MCP tool descriptions, NPC brief, webapp mirror + button reasons.
+- [ ] #4 Abuse protection: per-account + per-IP rate limits (REST + MCP); signup throttle + server-issued challenge on registration; cap on open lobbies/games per account; auto-cleanup of lobbies not started within N hours (prod has 2 stale admin lobbies: deleting them on deploy needs the user's OK); host "Cancel lobby" (REST + MCP tool + button).
+- [ ] #6 Built-in bots: "Add bots" (count, difficulty) in the lobby; rule-based play through the same rules/cooldowns/debt limits; canned chat for DMs/requests; distinct names/avatars, bot badge; one server loop, light on the DB.
+- [ ] #7 Guest "Play now": one click, temporary guest account, a game vs bots, cleanup of guests; account code in one module (ports to the Client DB later).
+- [ ] #8 First-game walkthrough + tooltips (Invest, Burn, Insurance, cooldowns, debt).
+- [ ] #9 Shareable invite links + public lobby list.
+- [ ] #10 "Connect your own AI agent" page: MCP config for Claude Desktop / Claude Code, tool list + key rules (from the NPC brief), shows whether MCP is on.
+- [ ] #12 docker compose + sample parcel data + CI + badge.
+
+## #5 rule decision (the lead's pick; final numbers reported to the Coordinator)
+- Burn markup 1.6 → **1.2** on the insured worth (worth − investment since the last burn), property still drops to 25%.
+- **One insurance claim per ownership:** once you've burnt a property you can't burn it again while you own it; it resets when it changes hands (sale, auction, transfer, out player's release). Kills repair-then-reburn.
+- Keep: the 2-game-hour wait after acquiring, the uninsured-investment rule, foreclosure/jail odds.
+- Result: buy → wait 4 min → burn = +20% cash + a 25% burnt asset (≈ selling's +30%, with burn's upkeep and foreclosure downsides); repair-then-reburn by the same owner: impossible.
+
+---
+
+# Earlier backlog (webapp, 2026-11)
+
 # Chat commands, stickers, auction invites, game actions (webapp)
 
 Client-side only: every action changes the game **on this screen** (shared property store + player
