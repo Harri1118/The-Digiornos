@@ -17,6 +17,7 @@ mod guests;
 mod income;
 mod insurance_claim;
 mod live;
+mod lobbies;
 mod logging;
 mod mcp;
 mod out_players;

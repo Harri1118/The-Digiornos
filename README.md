@@ -17,6 +17,7 @@ characters from *The Sopranos* through an MCP server with the same powers as a h
    length) or join one from *Online games*. The host starts it from the lobby once 2+ players are in (AI agents and bots count).
    Nobody to play with? *Add bots* in the lobby. To just look around, open `/game`: a solo dev game in
    your browser.
+   **Invite friends:** send the lobby's *Copy invite link*; they join as a guest or with an account. *Online games* lists every open lobby, no login needed.
 2. **Buy.** Everyone starts with cash (usually $100,000) and one property. New listings appear on the
    map every 20–40 seconds and unsold ones vanish, so move fast. Buying close to what you own is 10%
    cheaper. After a buy or sell you wait 3 minutes before your next one.

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Cpu, Crown, LogIn, Play, X, XCircle } from "lucide-react";
+import { Cpu, Crown, Play, X, XCircle } from "lucide-react";
 import { navigate } from "@/lib/navigation";
 import { byName } from "@/lib/names";
-import { api, BOT_DIFFICULTIES, MAX_BOTS, type BotDifficulty, type Snapshot } from "@/online/api";
+import { api, BOT_DIFFICULTIES, MAX_BOTS, type BotDifficulty, type PublicGame, type Snapshot } from "@/online/api";
+import { rememberInvite } from "@/online/invite";
 import { toPlayer } from "@/online/mapping";
-import { dropSession, useSession } from "@/online/session";
+import { dropSession, joinAsGuest, useSession } from "@/online/session";
 import { useGameEvents } from "@/online/useGameEvents";
 import type { EventHandlers, StopReason } from "@/online/live";
 import AiBadge from "../aiBadge";
@@ -12,6 +13,8 @@ import BotBadge from "../botBadge";
 import Modal from "../ui/modal";
 import { AvatarContent } from "../playerAvatar";
 import MenuPanel from "./menuPanel";
+import InviteCard from "./inviteCard";
+import InviteLink from "./inviteLink";
 
 const POLL_MS = 2000;
 // A game needs at least this many players to start (AI agents and bots count).
@@ -26,12 +29,18 @@ const formatUSD = (n: number) =>
 // cancel the lobby instead; when it's cancelled (or expires unstarted) everyone goes back to the menu
 // with a note (`onClosed`). The host may also add built-in bots (count + difficulty, up to MAX_BOTS)
 // and remove them again before the start.
+// The same URL is the lobby's invite link (InviteLink): someone not in the game sees its public card
+// (InviteCard). Logged in, they join at once (once; a refusal such as a cap shows, with a Join button
+// to retry); logged out, they play as a guest (made, then joined) or log in / register first, and
+// the menu brings them back here to join (rememberInvite). A started game's link says so.
 export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: string; onLogIn: () => void; onClosed: (note: string) => void }) {
   const session = useSession();
   const token = session?.token ?? null;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  // "not-member": a link to someone's lobby; offer to join. "gone": no such game.
-  const [state, setState] = useState<"loading" | "ok" | "not-member" | "gone">("loading");
+  // "invite": not in the game (or not logged in): its public card, and a way in. "gone": no such game.
+  const [state, setState] = useState<"loading" | "ok" | "invite" | "gone">("loading");
+  const [card, setCard] = useState<PublicGame | null>(null);
+  const triedJoin = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [after, setAfter] = useState<number | null>(null);
@@ -40,32 +49,57 @@ export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: stri
   const [difficulty, setDifficulty] = useState<BotDifficulty>("normal");
 
   const load = useCallback(async () => {
-    if (!token) return;
-    const r = await api.snapshot(token, gameId);
-    if (r.ok) {
-      setSnapshot(r.data);
-      setState("ok");
-      setAfter((a) => a ?? r.data.last_event_id ?? 0);
-      if (r.data.game.status !== "lobby") navigate(`/game/${gameId}`);
-    } else if (r.status === 401) dropSession();
-    else if (r.status === 403) setState("not-member");
-    else if (r.status === 404) setState("gone");
-    else setError(r.error);
+    if (token) {
+      const r = await api.snapshot(token, gameId);
+      if (r.ok) {
+        setSnapshot(r.data);
+        setState("ok");
+        setAfter((a) => a ?? r.data.last_event_id ?? 0);
+        if (r.data.game.status !== "lobby") navigate(`/game/${gameId}`);
+        return;
+      }
+      if (r.status === 401) return dropSession(); // reloads as logged out
+      if (r.status === 404) return setState("gone");
+      if (r.status !== 403) return setError(r.error);
+    }
+    // Not a member, or not logged in: the game's public card.
+    const c = await api.publicGame(gameId);
+    if (c.ok) {
+      setCard(c.data);
+      setState("invite");
+    } else if (c.status === 404) setState("gone");
+    else setError(c.error);
   }, [token, gameId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  // The latest `load`: a join that made a guest must reload with the guest's new session.
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  // Joins as the logged-in account, or as a new guest (stored like a login). Once it's in, the
+  // snapshot loads and the lobby shows; a refusal (a cap, the game started) shows its message.
+  const join = useCallback(async () => {
+    triedJoin.current = true;
+    setBusy(true);
+    setError(null);
+    const r = await joinAsGuest(gameId);
+    setBusy(false);
+    if (!r.ok) setError(r.error);
+    await latestLoad.current();
+  }, [gameId]);
+  // Logged in and not in the game yet: the link joins at once (once).
+  useEffect(() => {
+    if (state === "invite" && token && card?.status === "lobby" && !triedJoin.current) void join();
+  }, [state, token, card, join]);
+
   // Every lobby event (someone joined, the game started) refetches the snapshot.
-  const onStop = useMemo(
-    () => (reason: StopReason) => {
-      if (reason === "unauthorized") dropSession();
-      else if (reason === "forbidden") setState("not-member");
-      else setState("gone");
-    },
-    [],
-  );
+  const onStop = (reason: StopReason) => {
+    if (reason === "unauthorized") dropSession();
+    else if (reason === "forbidden") void load();
+    else setState("gone");
+  };
   // The lobby was deleted (the host cancelled it, or nobody started it in time): back to the menu.
   // The host's own socket hears its cancel too: it gets "You cancelled", not "The host cancelled".
   const amHost = useRef(false);
@@ -108,23 +142,13 @@ export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: stri
     else setError(r.error);
   };
 
-  if (!session) {
-    return (
-      <MenuPanel title="Lobby" onClose={close}>
-        <div className="menu-form">
-          <p className="menu-note">Log in to join this game.</p>
-          <div className="menu-form-actions">
-            <button type="button" className="menu-btn menu-btn-primary" onClick={onLogIn}>
-              <LogIn size={18} aria-hidden="true" /> Log in or register
-            </button>
-          </div>
-        </div>
-      </MenuPanel>
-    );
-  }
+  const logInFirst = () => {
+    rememberInvite(gameId);
+    onLogIn();
+  };
 
   const game = snapshot?.game;
-  const isHost = game?.host_account_id === session.account.id;
+  const isHost = !!session && game?.host_account_id === session.account.id;
   const players = snapshot?.players ?? [];
   const enough = players.length >= MIN_PLAYERS;
   const room = MAX_BOTS - players.filter((p) => p.kind === "bot").length;
@@ -133,16 +157,12 @@ export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: stri
   return (
     <MenuPanel title="Lobby" onClose={close}>
       <div className="menu-form">
-        {state === "loading" && <p className="menu-note">Loading…</p>}
+        {state === "loading" && (error ? <p className="menu-hint is-error" role="alert">{error}</p> : <p className="menu-note">Loading…</p>)}
         {state === "gone" && <p className="menu-note">This game doesn't exist any more.</p>}
-        {state === "not-member" && (
+        {state === "invite" && card && (
           <>
-            <p className="menu-note">You're not in this game yet.</p>
-            <div className="menu-form-actions">
-              <button type="button" className="menu-btn menu-btn-primary" disabled={busy} onClick={() => void act((t) => api.join(t, gameId))}>
-                {busy ? "Joining…" : "Join this game"}
-              </button>
-            </div>
+            {error && <p className="menu-hint is-error" role="alert">{error}</p>}
+            <InviteCard card={card} loggedIn={!!session} busy={busy} onJoin={() => void join()} onLogIn={logInFirst} onBack={close} />
           </>
         )}
         {state === "ok" && game && (
@@ -185,6 +205,7 @@ export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: stri
                 ))}
               </ul>
             </section>
+            <InviteLink gameId={gameId} />
             {isHost && (
               <section className="menu-fieldset" aria-labelledby="lobby-bots">
                 <h3 id="lobby-bots" className="menu-label">

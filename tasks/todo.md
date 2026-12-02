@@ -25,7 +25,8 @@ Goal: the public repo and the live site are ready for strangers to try. Items ar
   - Branch `launch/guest` (2026-12-02): `account.guest` flag on human accounts (migration 42), `POST /auth/guest` (10/h per IP, no challenge), `POST /games/quick` + MCP `quick_game` (create → join → 3 normal bots → start), guests: 1 game, no login/MCP/admin, deleted by the game-over loop when gameless and idle `GUEST_IDLE_HOURS` (24). Menu "Play now" + "Playing as", game-over register note. Contract: realtime.md §9. Screenshots: /tmp/launch-guest/.
 - [x] #8 First-game walkthrough + tooltips (Invest, Burn, Insurance, cooldowns, debt).
   - Branch `launch/guide` (2026-12-02): 6-step walkthrough (first visit, "seen" in localStorage, header How to play reopens), ⓘ tips on Actions/Invest/Sell/Burn/Balance from `rules.ts` constants (`game/guide.ts`); also Enter sends the online DM-request pitch (Shift+Enter = newline). Screenshots: /tmp/launch-guide/.
-- [ ] #9 Shareable invite links + public lobby list.
+- [x] #9 Shareable invite links + public lobby list.
+  - Branch `launch/invites` (2026-12-02): public `GET /games/public` (open lobbies, newest first, ≤ 50) + `GET /games/{id}/public` (invite card), no login, own per-IP bucket `limits::PUBLIC_LOBBIES`; no new MCP tool (list_games covers it). Lobby: invite link (Copy + native Share); link for non-members: card → join at once (logged in) / Play as guest / Log in then back + join; started → note + back. Online games lists open lobbies for everyone, every 10 s. Every lobby is public (no private toggle). Contract: realtime.md §10. Screenshots: /tmp/launch-invites/.
 - [x] #10 "Connect your own AI agent" page: MCP config for Claude Desktop / Claude Code, tool list + key rules (from the NPC brief), shows whether MCP is on.
 - [ ] #12 docker compose + sample parcel data + CI + badge.
 

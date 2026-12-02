@@ -55,6 +55,19 @@ export type Game = {
 
 export type GameSummary = Game & { players: number; joined: boolean };
 
+// GET /games/public (open lobbies) and GET /games/{id}/public (an invite card): no login, public
+// fields only. `players` = people and AI agents; built-in bots are counted apart.
+export type PublicGame = {
+  id: string;
+  status: GameStatus;
+  host_name: string;
+  players: number;
+  bots: number;
+  duration_minutes: number | null;
+  starting_balance: number;
+  created_at: string;
+};
+
 // Built-in bots: how sharply they play (pace, thresholds), never the rules. The backend's limits::MAX_BOTS.
 export type BotDifficulty = "easy" | "normal" | "hard";
 export const BOT_DIFFICULTIES: BotDifficulty[] = ["easy", "normal", "hard"];
@@ -285,6 +298,9 @@ export const api = {
   // "Play now": a game against 3 bots, hosted by the caller, already started.
   quickGame: (token: string) => backend<Game>("/games/quick", { method: "POST", token }),
   listGames: (token: string) => backend<GameSummary[]>("/games", { token }),
+  // No login (rate-limited per IP): open lobbies, newest first; one game's invite card.
+  publicLobbies: () => backend<PublicGame[]>("/games/public"),
+  publicGame: (gameId: string) => backend<PublicGame>(`/games/${gameId}/public`),
   snapshot: (token: string, gameId: string) => backend<Snapshot>(`/games/${gameId}`, { token }),
   join: (token: string, gameId: string) => backend<unknown>(`/games/${gameId}/join`, { method: "POST", token }),
   start: (token: string, gameId: string) => backend<Game>(`/games/${gameId}/start`, { method: "POST", token }),

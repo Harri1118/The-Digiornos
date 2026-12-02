@@ -619,6 +619,9 @@ fn every_player_route_has_an_mcp_tool() {
             ("post", "/games") => &["create_game"],
             ("post", "/games/quick") => &["quick_game"],
             ("get", "/games") => &["list_games"],
+            // The no-login lobby list and invite cards (game/lobbies.rs) are for the browser:
+            // agents log in first, and list_games already lists the open lobbies with their status.
+            ("get", "/games/public" | "/games/{id}/public") => &["list_games"],
             ("get", "/games/{id}") => &["get_game"],
             ("post", "/games/{id}/join") => &["join_game"],
             ("post", "/games/{id}/parcels") => &["get_parcels"],

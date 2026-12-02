@@ -1,5 +1,5 @@
 use axum::{
-    Json,
+    Extension, Json,
     extract::{
         Path, State,
         rejection::{JsonRejection, PathRejection},
@@ -16,7 +16,9 @@ use crate::bots::{self, Difficulty};
 use crate::entities::game::Game;
 use crate::error::{ApiError, ApiResult};
 use crate::game::game_over::{self, FlipResult};
+use crate::game::lobbies::{self, PublicGame};
 use crate::game::{self, Action, ActionResult, GameSummary, Joined, NewGame, Snapshot};
+use crate::limits::ClientIp;
 
 /// POST /games → a lobby hosted by the caller (who still joins like everyone else).
 pub async fn create(
@@ -45,6 +47,26 @@ pub async fn list(
     current: CurrentAccount,
 ) -> ApiResult<Json<Vec<GameSummary>>> {
     Ok(Json(game::list_games(&state.pool, &current.account).await?))
+}
+
+/// GET /games/public (no login): open lobbies anyone may join, newest first.
+pub async fn public_lobbies(
+    State(state): State<AppState>,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
+) -> ApiResult<Json<Vec<PublicGame>>> {
+    state.guard.public_lobbies(ip)?;
+    Ok(Json(lobbies::public_lobbies(&state.pool).await?))
+}
+
+/// GET /games/{id}/public (no login): the game's invite card, whatever its status.
+pub async fn public_game(
+    State(state): State<AppState>,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> ApiResult<Json<PublicGame>> {
+    state.guard.public_lobbies(ip)?;
+    let Path(id) = path?;
+    Ok(Json(lobbies::public_game(&state.pool, id).await?))
 }
 
 /// GET /games/{id}: the snapshot (members only).

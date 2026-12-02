@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test, type Mock } from "bun:test";
 import { api, type Account, type Game } from "./api";
-import { dropSession, getSession, logIn, playNow } from "./session";
+import { dropSession, getSession, joinAsGuest, logIn, playNow } from "./session";
 
 const account = (over: Partial<Account> = {}): Account => ({
   id: "a1",
@@ -72,4 +72,49 @@ test("refusals are passed on as they are: the guest limit, the one-game cap", as
   quick.mockImplementationOnce(async () => capped);
   expect(await playNow()).toEqual(capped);
   expect(getSession()?.token).toBe("guest-token"); // the guest stays logged in
+});
+
+// ---- invite links: join as the account, or as a new guest ----
+
+test("an invite link without a session makes a guest, then joins the lobby", async () => {
+  const join = spyOn(api, "join").mockImplementation(async () => ({ ok: true, data: {} }));
+  expect(await joinAsGuest("lobby-1")).toEqual({ ok: true, data: {} });
+  expect(guest).toHaveBeenCalledTimes(1);
+  expect(join).toHaveBeenCalledWith("guest-token", "lobby-1");
+  expect(getSession()?.account.guest).toBe(true);
+  join.mockRestore();
+});
+
+test("logged in, an invite link joins as the account, no guest", async () => {
+  const login = spyOn(api, "login").mockImplementation(async () => ({ ok: true, data: { token: "t", account: account({ guest: false, username: "tony" }) } }));
+  const me = spyOn(api, "me").mockImplementation(async () => ({ ok: true, data: account({ guest: false, username: "tony" }) }));
+  const join = spyOn(api, "join").mockImplementation(async () => ({ ok: true, data: {} }));
+  await logIn("tony", "pw");
+  expect((await joinAsGuest("lobby-1")).ok).toBe(true);
+  expect(guest).not.toHaveBeenCalled();
+  expect(join).toHaveBeenCalledWith("t", "lobby-1");
+  login.mockRestore();
+  me.mockRestore();
+  join.mockRestore();
+});
+
+test("an invite's refusals pass through: the caps' 409, a started game; a dropped session retries once", async () => {
+  const join = spyOn(api, "join");
+  const capped = { ok: false as const, status: 409, error: "You're already in a game: guests play one game at a time." };
+  join.mockImplementationOnce(async () => capped);
+  expect(await joinAsGuest("lobby-1")).toEqual(capped);
+  expect(getSession()?.token).toBe("guest-token"); // the guest stays logged in
+
+  const started = { ok: false as const, status: 409, error: "This game has already started." };
+  join.mockImplementationOnce(async () => started);
+  expect(await joinAsGuest("lobby-1")).toEqual(started);
+  expect(guest).toHaveBeenCalledTimes(1);
+
+  guest.mockImplementationOnce(async () => ({ ok: true, data: { token: "new", account: account({ id: "a2" }) } }));
+  join
+    .mockImplementationOnce(async () => ({ ok: false, status: 401, error: "invalid or expired session" }))
+    .mockImplementationOnce(async () => ({ ok: true, data: {} }));
+  expect((await joinAsGuest("lobby-1")).ok).toBe(true);
+  expect(join.mock.calls.slice(-2).map((c) => c[0])).toEqual(["guest-token", "new"]);
+  join.mockRestore();
 });

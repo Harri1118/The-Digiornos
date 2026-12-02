@@ -5,6 +5,7 @@ import { useRoster } from "@/data/roster";
 import { byName } from "@/lib/names";
 import { gameIdIn, Link, navigate, usePathname } from "@/lib/navigation";
 import { checkSession, logOut, useSession } from "@/online/session";
+import { takeInvite } from "@/online/invite";
 import { takeMenuNote } from "@/lib/menuNote";
 import { AvatarContent, ProfileIconView } from "../playerAvatar";
 import SettingsPanel from "./settingsPanel";
@@ -42,6 +43,16 @@ export default function Menu() {
     void checkSession();
     if (window.location.hash) history.replaceState(null, "", window.location.pathname); // read above
   }, []);
+
+  // Logged in after "Log in or register" on an invite link: back to that lobby, which joins it.
+  const token = session?.token;
+  useEffect(() => {
+    if (!token) return;
+    const invite = takeInvite();
+    if (!invite) return;
+    setPanel(null);
+    navigate(`/lobby/${invite}`);
+  }, [token]);
 
   // Closing a panel puts focus back on the button that opened it.
   const close = () => {
@@ -154,7 +165,7 @@ export default function Menu() {
         ) : (
           <>
             {panel === "new-game" && <NewGamePanel onClose={close} onLogIn={() => setPanel("account")} />}
-            {panel === "online" && <OnlineGamesPanel onClose={close} onLogIn={() => setPanel("account")} />}
+            {panel === "online" && <OnlineGamesPanel onClose={close} />}
             {panel === "account" && <AccountPanel onClose={close} register={toRegister} />}
             {panel === "settings" && <SettingsPanel settings={settings} onSaved={setSettings} onClose={close} />}
           </>

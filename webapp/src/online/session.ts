@@ -64,20 +64,32 @@ async function sessionOrGuest(): Promise<Result<Session>> {
   return g;
 }
 
-// "Play now": a game against the bots, already started, for the logged-in account or a new guest.
-// A stored session the server no longer knows (e.g. a guest deleted after a day idle) is dropped and
-// a new guest made, once. Resolves to the game's id.
-export async function playNow(): Promise<Result<string>> {
+// `call` with the stored session, or (none) a new guest's. A stored session the server no longer
+// knows (e.g. a guest deleted after a day idle) is dropped and a new guest made, once.
+async function asSessionOrGuest<T>(call: (token: string) => Promise<Result<T>>): Promise<Result<T>> {
   let s = await sessionOrGuest();
   if (!s.ok) return s;
-  let r = await api.quickGame(s.data.token);
+  let r = await call(s.data.token);
   if (!r.ok && r.status === 401) {
     set(null);
     s = await sessionOrGuest();
     if (!s.ok) return s;
-    r = await api.quickGame(s.data.token);
+    r = await call(s.data.token);
   }
+  return r;
+}
+
+// "Play now": a game against the bots, already started, for the logged-in account or a new guest.
+// Resolves to the game's id.
+export async function playNow(): Promise<Result<string>> {
+  const r = await asSessionOrGuest(api.quickGame);
   return r.ok ? { ok: true, data: r.data.id } : r;
+}
+
+// An invite link's "Play as guest" (or a logged-in join): joins the lobby as the stored account,
+// or as a new guest when there's none. Refusals (the caps' 409, a started game) are passed on.
+export async function joinAsGuest(gameId: string): Promise<Result<unknown>> {
+  return asSessionOrGuest((token) => api.join(token, gameId));
 }
 
 export async function logOut() {

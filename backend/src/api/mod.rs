@@ -69,6 +69,9 @@ pub fn router(state: AppState) -> Router {
         .route("/games", post(games::create).get(games::list))
         // "Play now": a game against bots, created, joined and started in one call
         .route("/games/quick", post(games::quick))
+        // no login: open lobbies and invite cards (game/lobbies.rs; limits::PUBLIC_LOBBIES)
+        .route("/games/public", get(games::public_lobbies))
+        .route("/games/{id}/public", get(games::public_game))
         .route("/games/{id}", get(games::snapshot))
         .route("/games/{id}/join", post(games::join))
         // parcel details (address, coordinates…) of the game's BBLs: the browser's only source

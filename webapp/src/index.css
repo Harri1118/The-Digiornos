@@ -772,6 +772,19 @@ a.menu-btn {
   color: var(--text-strong);
 }
 
+/* A lobby's invite link: the URL (select to copy by hand), Copy and Share */
+.invite-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+}
+
+.invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* The host's × on a bot's row (removes it before the start) */
 .lobby-remove {
   display: inline-grid;

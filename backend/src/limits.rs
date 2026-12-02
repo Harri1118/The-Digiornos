@@ -9,6 +9,8 @@
 //! - **Per IP**, every request (REST, MCP, the WebSocket's connect; not its frames): `IP`.
 //! - **Per account**, REST calls that change something (any method but GET, via `CurrentAccount`)
 //!   and every authenticated MCP tool call: `ACCOUNT`.
+//! - The public lobby list and invite cards (`GET /games/public`, `GET /games/{id}/public`, no
+//!   login), per IP on top of `IP`: `PUBLIC_LOBBIES`.
 //! - Auth: logins per IP (`LOGIN`), signups per IP (`SIGNUP_HUMAN`, `SIGNUP_AGENT`, `SIGNUP_GUEST`).
 //!
 //! A refusal is a 429 `{ "error": "Too many … try again in N s." }` with `Retry-After`; an MCP tool
@@ -69,6 +71,11 @@ pub const IP: Rate = Rate::per_sec(20.0, 60.0);
 pub const ACCOUNT: Rate = Rate::per_sec(10.0, 30.0);
 /// Logins (REST and MCP) from one IP: 10 at once, then one every 6 s.
 pub const LOGIN: Rate = Rate::per_sec(1.0 / 6.0, 10.0);
+/// The public lobby list / invite cards (no login) from one IP: 10 at once, then one every 2 s
+/// (the menu refreshes the list every 10 s).
+pub const PUBLIC_LOBBIES: Rate = Rate::per_sec(0.5, 10.0);
+/// At most this many lobbies in the public list (newest first).
+pub const PUBLIC_LOBBIES_SHOWN: i64 = 50;
 /// Human registrations from one IP: 5 an hour.
 pub const SIGNUP_HUMAN: Rate = Rate::per_hour(5.0, 5.0);
 /// Agent registrations (MCP register_agent, no challenge) from one IP: a full table (6) an hour.
@@ -178,6 +185,7 @@ pub struct Guard {
 struct Limits {
     ip: Limiter<IpAddr>,
     account: Limiter<Uuid>,
+    public_lobbies: Limiter<IpAddr>,
 }
 
 impl Guard {
@@ -208,6 +216,7 @@ impl Guard {
         let limits = (scale > 0.0).then(|| Limits {
             ip: Limiter::new(IP.scaled(scale)),
             account: Limiter::new(ACCOUNT.scaled(scale)),
+            public_lobbies: Limiter::new(PUBLIC_LOBBIES.scaled(scale)),
         });
         Self {
             limits,
@@ -257,6 +266,20 @@ impl Guard {
             .map_err(|wait| {
                 tracing::info!(%account, "rate limited (account)");
                 too_many("Too many actions from your account", wait)
+            })
+    }
+
+    /// One read of the public lobby list or an invite card from `ip` (unknown IP: not limited).
+    pub fn public_lobbies(&self, ip: Option<IpAddr>) -> Result<(), ApiError> {
+        let (Some(limits), Some(ip)) = (&self.limits, ip) else {
+            return Ok(());
+        };
+        limits
+            .public_lobbies
+            .take(&ip, Instant::now())
+            .map_err(|wait| {
+                tracing::info!("rate limited (public lobbies)");
+                too_many("Too many lobby list requests from your address", wait)
             })
     }
 }

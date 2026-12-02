@@ -108,3 +108,8 @@
 ## Guests are humans with a flag, not a fourth kind (2026-12-02)
 - A guest ("Play now", `auth/guests.rs`) is `kind = 'human'` + `account.guest`: every game rule that counts humans (`end_if_over`, `humans_out`, pace, placements, the snapshot's `kind`, the webapp's badges) stays right with no change. Only what's specific to guests checks the flag: caps (`refuse_over_caps`), `login`, `is_admin`, MCP's `account()`, and the cleanup. A new rule about "people" should say whether guests are in or out, but default to treating them as humans.
 - A composite endpoint built from existing service calls (`bots::quick_game`: create → join → add bots → start) isn't one transaction: undo the first step if a later one fails (`close_lobby`), or the leftover counts against the caller's caps. Tested with the fake parcel API's `down` switch (now also failing starting properties).
+
+## A callback that changes the session must not reload with the old one (2026-12-02)
+- **What happened:** the invite link's "Play as guest" made a guest (new session), joined, then called `load()`: the `useCallback` captured when the click handler was made, whose `token` was still null. It fetched the public card instead of the snapshot, so the guest (joined on the server) stayed on "Join this game". Unit tests of `joinAsGuest` passed; only the browser run caught it.
+- **Rule:** after an await that changes state the callback depends on (session, ids), call the *latest* function (a ref updated each render: `latestLoad.current()`), not the closure's. Browser-check every flow that logs someone in mid-action.
+- E2E runs that register several accounts hit the 5-signups-an-hour throttle: run the live backend with `RATE_LIMIT_SCALE=20` (also loosens the other limits).

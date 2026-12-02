@@ -108,7 +108,7 @@ pub(super) fn assert_429(status: StatusCode, headers: &HeaderMap, body: &Value, 
 
 /// Rate tests run at a tenth of the real limits: the bucket refills slowly enough that the time
 /// the requests take doesn't change the count much (the burst, plus at most `SLACK` refilled).
-const SCALE: f64 = 0.1;
+pub(super) const SCALE: f64 = 0.1;
 const SLACK: usize = 3;
 
 fn burst(rate: limits::Rate) -> usize {
@@ -117,7 +117,7 @@ fn burst(rate: limits::Rate) -> usize {
 
 /// Sends `request` until it's refused (429), at most burst + SLACK times; returns how many got
 /// through and the refusal.
-async fn until_refused<F, Fut>(
+pub(super) async fn until_refused<F, Fut>(
     rate: limits::Rate,
     mut request: F,
 ) -> (usize, (StatusCode, HeaderMap, Value))
