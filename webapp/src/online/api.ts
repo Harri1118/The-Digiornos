@@ -16,6 +16,7 @@ export type Account = {
   wins: number;
   losses: number;
   created_at: string;
+  guest?: boolean;           // a temporary guest account ("Play now"): can't log back in, deleted a day after its last use
   is_admin?: boolean;        // GET /me only: may open /admin (ADMIN_USERNAMES on the server)
 };
 
@@ -274,11 +275,15 @@ export const api = {
     backend<Account>("/auth/register", { method: "POST", body: { username, password, avatar, challenge_token: challengeToken, answer } }),
   login: (username: string, password: string) =>
     backend<{ token: string; account: Account }>("/auth/login", { method: "POST", body: { username, password } }),
+  // "Play now": a temporary guest account and its session, like a login (no challenge).
+  guest: () => backend<{ token: string; account: Account }>("/auth/guest", { method: "POST" }),
   logout: (token: string) => backend<null>("/auth/logout", { method: "POST", token }),
   me: (token: string) => backend<Account>("/me", { token }),
 
   createGame: (token: string, body: { duration_minutes?: number; starting_balance: number; dev?: boolean }) =>
     backend<Game>("/games", { method: "POST", body, token }),
+  // "Play now": a game against 3 bots, hosted by the caller, already started.
+  quickGame: (token: string) => backend<Game>("/games/quick", { method: "POST", token }),
   listGames: (token: string) => backend<GameSummary[]>("/games", { token }),
   snapshot: (token: string, gameId: string) => backend<Snapshot>(`/games/${gameId}`, { token }),
   join: (token: string, gameId: string) => backend<unknown>(`/games/${gameId}/join`, { method: "POST", token }),

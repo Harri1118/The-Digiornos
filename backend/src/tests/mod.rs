@@ -13,6 +13,7 @@ mod db;
 mod dev;
 mod game_over;
 mod games;
+mod guests;
 mod income;
 mod insurance_claim;
 mod live;

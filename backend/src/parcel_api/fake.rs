@@ -19,7 +19,7 @@ pub struct FakeParcels {
     pub starting_calls: Mutex<Vec<(Vec<i64>, Vec<i64>)>>,
     /// How many lookup calls reached the "parcel API" (to check what the parcel store answers itself).
     pub lookup_calls: AtomicUsize,
-    /// While true, lookups and random sets fail like an unreachable parcel API.
+    /// While true, lookups, random sets and starting properties fail like an unreachable parcel API.
     pub down: AtomicBool,
 }
 
@@ -76,6 +76,11 @@ impl ParcelApi for FakeParcels {
             .lock()
             .unwrap()
             .push((exclude.to_vec(), keep_away_from.to_vec()));
+        if self.down.load(Ordering::SeqCst) {
+            return Box::pin(async {
+                Err("http://fake-parcels/startingProperties: connection refused".into())
+            });
+        }
         let away: Vec<&Parcel> = keep_away_from.iter().map(|bbl| self.get(*bbl)).collect();
         let pick = self
             .parcels

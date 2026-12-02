@@ -525,12 +525,26 @@ pub async fn purge_parcels(
 }
 
 /// The background task (spawned in main): ends games that are due and tears down ended games past
-/// the grace period. Restart-safe: it works only from what's in the database.
-pub async fn run(pool: PgPool, parcels: Arc<dyn ParcelApi>, grace: Duration, lobby_ttl: Duration) {
+/// the grace period, deletes expired lobbies and idle guest accounts. Restart-safe: it works only
+/// from what's in the database.
+pub async fn run(
+    pool: PgPool,
+    parcels: Arc<dyn ParcelApi>,
+    grace: Duration,
+    lobby_ttl: Duration,
+    guest_idle: Duration,
+) {
     let mut every = tokio::time::interval(TICK);
     loop {
         every.tick().await;
-        let ticked = tick(&pool, parcels.as_ref(), Utc::now(), grace, lobby_ttl);
+        let ticked = tick(
+            &pool,
+            parcels.as_ref(),
+            Utc::now(),
+            grace,
+            lobby_ttl,
+            guest_idle,
+        );
         if let Err(err) = crate::logging::tick("game_over", ticked).await {
             tracing::error!(error = %err, "game-over loop tick failed");
         }
@@ -543,6 +557,7 @@ async fn tick(
     now: DateTime<Utc>,
     grace: Duration,
     lobby_ttl: Duration,
+    guest_idle: Duration,
 ) -> ApiResult<()> {
     // Auctions whose time is up, then the hourly tax and upkeep, then income, then the game itself (economy.md).
     if let Err(err) = crate::game::auctions::tick(pool, now).await {
@@ -609,6 +624,8 @@ async fn tick(
         }
     }
     expire_lobbies(pool, parcels, now, lobby_ttl).await?;
+    // Guests whose games are gone (torn down above) and who have been idle (auth/guests.rs).
+    crate::auth::guests::delete_idle(pool, now, guest_idle, None).await?;
     Ok(())
 }
 

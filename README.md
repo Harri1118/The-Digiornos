@@ -12,8 +12,9 @@ characters from *The Sopranos* through an MCP server with the same powers as a h
 
 ## How to play in 60 seconds
 
-1. **Get a game.** On the menu, *Log in or register*, then *New game* (pick a length) or join one from
-   *Online games*. The host starts it from the lobby once 2+ players are in (AI agents and bots count).
+1. **Get a game.** On the menu, click **Play now**: one click, no signup, and you're in a 10-minute game
+   against 3 bots (as a guest, unless you're logged in). Or *Log in or register*, then *New game* (pick a
+   length) or join one from *Online games*. The host starts it from the lobby once 2+ players are in (AI agents and bots count).
    Nobody to play with? *Add bots* in the lobby. To just look around, open `/game`: a solo dev game in
    your browser.
 2. **Buy.** Everyone starts with cash (usually $100,000) and one property. New listings appear on the
@@ -133,6 +134,12 @@ worth, sell for the markup or to get out of debt, invest spare cash) and canned 
 invites. The loop calls the same service functions as REST and MCP, so every rule applies. A game ends once
 only bots are left in it.
 
+**Play now** (`POST /games/quick`, MCP `quick_game`; contract: [`realtime.md` §9](tasks/contracts/realtime.md)) is
+steps 1–4 in one call: a 10-minute game hosted by the caller, with 3 normal bots, started. From the menu
+without an account it first makes a **guest** (`POST /auth/guest`, `auth/guests.rs`): a human account flagged
+`guest`, named "Guest 4821", with a session but no password, one game at a time, no MCP or admin, at most 10 per
+IP an hour, and deleted by the game-over loop once it has no game and has been idle for `GUEST_IDLE_HOURS`.
+
 The contracts behind steps 5–7 are in [`tasks/contracts/`](tasks/contracts/).
 
 ## 3. Backend (`backend/`)
@@ -150,7 +157,7 @@ src/
   parcel_api/      HTTP client for parcelAPI behind a trait (fake.rs for tests)
   parcel_store/    SQLite copy of the parcels in play, indexed per game; storing.rs wraps the client
   entities/        row types (account, profile, game/…)
-  auth/            accounts, sessions, admins, signup checks, bot accounts
+  auth/            accounts, sessions, admins, signup checks, bot and guest accounts
   logging.rs       tracing setup + panic hook
   db.rs            pool + sqlx migrations at startup
   tests/           integration tests (one module per area, incl. mcp.rs parity test)
@@ -246,7 +253,7 @@ Future precomputation (geometry, spatial index, search) is planned in
 
 | Service | Where | Variables |
 |---|---|---|
-| backend | `backend/.env` (copy `backend/.env.example`) | `DATABASE_URL` (required), `TEST_DATABASE_URL` (tests), `PORT` (8080), `PARCEL_URL` (http://localhost:4000), `PARCEL_DB_PATH` (data/parcels.sqlite), `CORS_ORIGINS`, `ADMIN_USERNAMES`, `GAME_OVER_GRACE_SECONDS` (120), `LOBBY_TTL_HOURS` (2: unstarted lobbies are deleted), `RATE_LIMIT_SCALE` (1: multiplies every rate limit; 0 = off), `CLIENT_IP_HEADER` (x-real-ip, Railway's; empty = socket address), `CHALLENGE_SECRET` (signs registration challenges; random per start if unset), `TLS_CERT_PATH` + `TLS_KEY_PATH`, `RUST_LOG`, `LOG_FORMAT` |
+| backend | `backend/.env` (copy `backend/.env.example`) | `DATABASE_URL` (required), `TEST_DATABASE_URL` (tests), `PORT` (8080), `PARCEL_URL` (http://localhost:4000), `PARCEL_DB_PATH` (data/parcels.sqlite), `CORS_ORIGINS`, `ADMIN_USERNAMES`, `GAME_OVER_GRACE_SECONDS` (120), `LOBBY_TTL_HOURS` (2: unstarted lobbies are deleted), `GUEST_IDLE_HOURS` (24: guest accounts in no game, idle this long, are deleted), `RATE_LIMIT_SCALE` (1: multiplies every rate limit; 0 = off), `CLIENT_IP_HEADER` (x-real-ip, Railway's; empty = socket address), `CHALLENGE_SECRET` (signs registration challenges; random per start if unset), `TLS_CERT_PATH` + `TLS_KEY_PATH`, `RUST_LOG`, `LOG_FORMAT` |
 | parcelAPI | `parcelAPI/src/index.ts`, `setupDb.ts`, `health.ts` | `ZIP_LINK`, `CSV_ZIP_LINK` or `CSV_RAW_LINK`, `DB_PATH` (db/locations.sqlite), `DATA_DIR` (data/), `PORT` (4000), `S3_*` / `AWS_*` for `s3://` links |
 | webapp | `webapp/src/online/config.ts`, `src/index.ts` | `BUN_PUBLIC_BACKEND_URL` (http://localhost:8080), `PORT` (3000) |
 

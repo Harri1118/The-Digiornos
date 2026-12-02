@@ -103,7 +103,7 @@ pub async fn tick(
     rng: Rng<'_>,
 ) -> ApiResult<Report> {
     let rows: Vec<BotRow> = sqlx::query_as(
-        "SELECT a.id, a.kind, a.username, a.avatar, a.profile_id, a.wins, a.losses, a.created_at, \
+        "SELECT a.id, a.kind, a.username, a.avatar, a.profile_id, a.wins, a.losses, a.created_at, a.guest, \
                 gb.game_id, gb.player_id, gb.difficulty \
          FROM game_bot gb JOIN game g ON g.id = gb.game_id \
          JOIN game_player gp ON gp.id = gb.player_id JOIN account a ON a.id = gp.account_id \

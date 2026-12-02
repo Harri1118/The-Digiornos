@@ -9,9 +9,9 @@ import MenuPanel from "./menuPanel";
 
 // Online account: Log in / Register (name, password, profile icon); when logged in, who you are and Log out.
 // The account is your identity in online games (dev games use Settings).
-export default function AccountPanel({ onClose }: { onClose: () => void }) {
+export default function AccountPanel({ onClose, register: toRegister = false }: { onClose: () => void; register?: boolean }) {
   const session = useSession();
-  const [tab, setTab] = useState<"login" | "register">("login");
+  const [tab, setTab] = useState<"login" | "register">(toRegister ? "register" : "login");
   // Your record over finished online games (GET /me/record).
   const [record, setRecord] = useState<GameRecord | null>(null);
   useEffect(() => {

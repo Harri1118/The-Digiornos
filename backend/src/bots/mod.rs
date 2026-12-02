@@ -18,10 +18,11 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::entities::account::Account;
-use crate::entities::game::LOBBY;
 use crate::entities::game::player::Player;
+use crate::entities::game::{Game, LOBBY};
 use crate::error::{ApiError, ApiResult};
-use crate::game::{self, emit, find_game, lock_game};
+use crate::game::game_over::{self, LobbyClosed};
+use crate::game::{self, NewGame, emit, find_game, lock_game};
 use crate::limits::MAX_BOTS;
 use crate::parcel_api::ParcelApi;
 use crate::social::name_list;
@@ -112,6 +113,53 @@ pub async fn add(
         message: format!("Added {} ({}).", name_list(&names), difficulty.as_str()),
         players,
     })
+}
+
+/// Bots in a quick game, and how well they play.
+pub const QUICK_GAME_BOTS: i64 = 3;
+pub const QUICK_GAME_DIFFICULTY: Difficulty = Difficulty::Normal;
+
+/// POST /games/quick ("Play now"): a normal game (the default length and cash) hosted by the
+/// caller, who joins it, with QUICK_GAME_BOTS bots, started at once. The same steps as the lobby
+/// (create, join, add bots, start), so every rule and cap applies. If a step after the create
+/// fails, the lobby is deleted again, so it doesn't count against the caller's caps.
+pub async fn quick_game(
+    pool: &PgPool,
+    parcels: &dyn ParcelApi,
+    account: &Account,
+) -> ApiResult<Game> {
+    let game = game::create_game(pool, account, NewGame::default()).await?;
+    let started = async {
+        game::join_game(pool, parcels, account, game.id).await?;
+        add(
+            pool,
+            parcels,
+            account,
+            game.id,
+            QUICK_GAME_BOTS,
+            QUICK_GAME_DIFFICULTY,
+        )
+        .await?;
+        game::start_game(pool, parcels, account, game.id).await
+    }
+    .await;
+    if started.is_err() {
+        let closed = game_over::close_lobby(
+            pool,
+            parcels,
+            game.id,
+            None,
+            LobbyClosed::Cancelled,
+            chrono::Utc::now(),
+        )
+        .await;
+        if let Err(err) = closed {
+            tracing::error!(game_id = %game.id, error = %err, "deleting a failed quick game's lobby failed");
+        }
+    }
+    let game = started?;
+    tracing::info!(game_id = %game.id, account_id = %account.id, "quick game started");
+    Ok(game)
 }
 
 /// DELETE /games/{id}/bots/{player_id}: the host takes a bot out of their lobby (its starting

@@ -12,6 +12,7 @@ import NewGamePanel from "./newGamePanel";
 import AccountPanel from "./accountPanel";
 import OnlineGamesPanel from "./onlineGamesPanel";
 import LobbyPanel from "./lobbyPanel";
+import PlayNowButton from "./playNowButton";
 
 type Panel = "new-game" | "online" | "account" | "settings" | null;
 
@@ -24,7 +25,9 @@ export default function Menu() {
   const path = usePathname();
   const lobbyId = gameIdIn(path, "lobby");
   const [settings, setSettings] = useState<UserSettings>(loadSettings);
-  const [panel, setPanel] = useState<Panel>(null);
+  // `/#register` (the game-over note for guests): the Account panel, on its Register form.
+  const [toRegister] = useState(() => window.location.hash === "#register");
+  const [panel, setPanel] = useState<Panel>(toRegister ? "account" : null);
   // Why we're back here, if we were sent back (e.g. the online game was cleared from the server).
   const [note, setNote] = useState(takeMenuNote);
   const buttons = {
@@ -37,6 +40,7 @@ export default function Menu() {
   // A stored session may have expired since the last visit.
   useEffect(() => {
     void checkSession();
+    if (window.location.hash) history.replaceState(null, "", window.location.pathname); // read above
   }, []);
 
   // Closing a panel puts focus back on the button that opened it.
@@ -100,11 +104,16 @@ export default function Menu() {
               {session ? <ProfileIconView iconId={session.account.avatar ?? undefined} /> : <UserRound className="menu-profile-anon" />}
             </span>
             <span className="menu-profile-text">
-              <span className="menu-profile-label">{session ? "Online as" : "Online games"}</span>
+              <span className="menu-profile-label">{session ? (session.account.guest ? "Playing as" : "Online as") : "Online games"}</span>
               <span className="menu-profile-name">{session ? session.account.username : "Not logged in"}</span>
             </span>
             {session ? (
-              <button type="button" className="site-btn menu-profile-action" onClick={() => void logOut()}>
+              <button
+                type="button"
+                className="site-btn menu-profile-action"
+                onClick={() => void logOut()}
+                title={session.account.guest ? "A guest account can't log back in: logging out leaves it for good" : undefined}
+              >
                 <LogOut size={15} aria-hidden="true" /> Log out
               </button>
             ) : (
@@ -115,7 +124,8 @@ export default function Menu() {
           </div>
 
           <div className="menu-actions">
-            {panelButton("new-game", "New game", <Play size={18} aria-hidden="true" />, true)}
+            <PlayNowButton onError={setNote} />
+            {panelButton("new-game", "New game", <Play size={18} aria-hidden="true" />)}
             {panelButton("online", "Online games", <Globe size={18} aria-hidden="true" />)}
             {panelButton("account", "Account", <UserRound size={18} aria-hidden="true" />)}
             {panelButton("settings", "Settings", <Settings size={18} aria-hidden="true" />)}
@@ -142,7 +152,7 @@ export default function Menu() {
           <>
             {panel === "new-game" && <NewGamePanel onClose={close} onLogIn={() => setPanel("account")} />}
             {panel === "online" && <OnlineGamesPanel onClose={close} onLogIn={() => setPanel("account")} />}
-            {panel === "account" && <AccountPanel onClose={close} />}
+            {panel === "account" && <AccountPanel onClose={close} register={toRegister} />}
             {panel === "settings" && <SettingsPanel settings={settings} onSaved={setSettings} onClose={close} />}
           </>
         )}

@@ -646,6 +646,25 @@ impl DigiornosMcp {
         )
     }
 
+    #[tool(
+        description = "Play now against the built-in bots: creates a normal game you host (default length and \
+                          cash), joins you, adds 3 normal bots and starts it, in one call. Returns the game \
+                          (in_progress): go straight to get_game and play. Counts as your one game."
+    )]
+    async fn quick_game(
+        &self,
+        Parameters(a): Parameters<SessionArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                crate::bots::quick_game(self.pool(), self.state.parcels.as_ref(), &account).await
+            }
+            .await,
+        )
+    }
+
     #[tool(description = "Remove a bot from your lobby (host only, before the start).")]
     async fn remove_bot(
         &self,

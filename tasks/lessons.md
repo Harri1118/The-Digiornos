@@ -100,3 +100,11 @@
 - **Counting SQL statements per call:** sqlx logs every statement at debug under target `sqlx::query`; with `tests::logging::Captured` (the one global test subscriber, thread-local buffers) count those lines between two points (`tests/bots.rs::a_tick_loads_each_bot_game_once`).
 - **Rust:** a `const` has no fixed address (each use may be a new temporary), so `std::ptr::eq(style, &HARD)` is not a way to tell constants apart: give the struct a field (an enum) instead.
 - **Headless Playwright here:** the global playwright package expects a newer chromium build than the cache has: pass `executablePath` to `~/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell`. The registration challenge can be "plus", "minus" or "times": parse the operator.
+
+## A new column on a FromRow struct fails at runtime, not at compile time (2026-12-02)
+- **What happened:** adding `guest` to `Account` (and `account_columns!`) compiled and the new tests passed, but 4 bot tests failed with "no column found for name: guest": `bots/play.rs` selects the account's columns by hand (`a.id, a.kind, …`) for its `BotRow`. sqlx's `FromRow` only checks columns when a row is decoded.
+- **Rule:** when a `FromRow` struct gets a field, grep for its other column lists (e.g. `rg "losses, (a\.)?created_at"` for `Account`), not just the `*_columns!` macro, and run the whole suite before calling it done.
+
+## Guests are humans with a flag, not a fourth kind (2026-12-02)
+- A guest ("Play now", `auth/guests.rs`) is `kind = 'human'` + `account.guest`: every game rule that counts humans (`end_if_over`, `humans_out`, pace, placements, the snapshot's `kind`, the webapp's badges) stays right with no change. Only what's specific to guests checks the flag: caps (`refuse_over_caps`), `login`, `is_admin`, MCP's `account()`, and the cleanup. A new rule about "people" should say whether guests are in or out, but default to treating them as humans.
+- A composite endpoint built from existing service calls (`bots::quick_game`: create → join → add bots → start) isn't one transaction: undo the first step if a later one fails (`close_lobby`), or the leftover counts against the caller's caps. Tested with the fake parcel API's `down` switch (now also failing starting properties).

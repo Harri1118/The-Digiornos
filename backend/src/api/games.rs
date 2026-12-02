@@ -29,6 +29,16 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(game)))
 }
 
+/// POST /games/quick ("Play now") → 201 the game, already started: hosted by the caller, who
+/// plays it against bots::QUICK_GAME_BOTS bots.
+pub async fn quick(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+) -> ApiResult<(StatusCode, Json<Game>)> {
+    let game = bots::quick_game(&state.pool, state.parcels.as_ref(), &current.account).await?;
+    Ok((StatusCode::CREATED, Json(game)))
+}
+
 /// GET /games: open lobbies + the caller's games.
 pub async fn list(
     State(state): State<AppState>,

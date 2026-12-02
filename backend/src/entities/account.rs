@@ -13,13 +13,15 @@ pub struct Account {
     pub wins: i32,
     pub losses: i32,
     pub created_at: DateTime<Utc>,
+    /// A temporary guest account (kind human, made by "Play now": auth/guests.rs).
+    pub guest: bool,
 }
 
 /// The columns that make up an `Account`, for SELECT / RETURNING. A macro rather than a const
 /// because sqlx only takes `&'static str` SQL, so queries are built with `concat!`.
 macro_rules! account_columns {
     () => {
-        "id, kind, username, avatar, profile_id, wins, losses, created_at"
+        "id, kind, username, avatar, profile_id, wins, losses, created_at, guest"
     };
 }
 pub(crate) use account_columns;

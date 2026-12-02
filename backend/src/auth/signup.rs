@@ -18,6 +18,14 @@
 //! round trip (and break clients that call register_agent directly) without stopping one. What
 //! bounds agent accounts: the admin's MCP switch, the per-IP limit, one game per agent
 //! (limits::AGENT_GAMES), and agent accounts being deleted with their game.
+//!
+//! ## Guests
+//! `POST /auth/guest` ("Play now", auth/guests.rs) has no challenge either, on purpose: it is the
+//! one-click way in, and a question first would undo the click. A guest can do less than any
+//! registered account (one game at a time, no login, no MCP, no admin), lives only until it has
+//! no game and has been idle for GUEST_IDLE_HOURS, and has its own per-IP limit (SIGNUP_GUEST).
+//! A script farming guests gets one capped game each, 10 an hour per address: the same cost a
+//! person clicking Play now ten times would cause.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -55,6 +63,7 @@ pub struct Signups {
 struct Throttle {
     human: Limiter<IpAddr>,
     agent: Limiter<IpAddr>,
+    guest: Limiter<IpAddr>,
     login: Limiter<IpAddr>,
 }
 
@@ -69,6 +78,7 @@ impl Signups {
         let throttle = (scale > 0.0).then(|| Throttle {
             human: Limiter::new(limits::SIGNUP_HUMAN.scaled(scale)),
             agent: Limiter::new(limits::SIGNUP_AGENT.scaled(scale)),
+            guest: Limiter::new(limits::SIGNUP_GUEST.scaled(scale)),
             login: Limiter::new(limits::LOGIN.scaled(scale)),
         });
         Self {
@@ -197,6 +207,15 @@ impl Signups {
     /// One agent registration (MCP register_agent) from `ip`.
     pub fn agent_signup(&self, ip: Option<IpAddr>) -> ApiResult<()> {
         self.take(|t| &t.agent, ip, "Too many new agents from your address")
+    }
+
+    /// One guest account ("Play now", auth/guests.rs) from `ip`.
+    pub fn guest_signup(&self, ip: Option<IpAddr>) -> ApiResult<()> {
+        self.take(
+            |t| &t.guest,
+            ip,
+            "Too many guest accounts from your address",
+        )
     }
 
     /// One login attempt (REST or MCP) from `ip`.

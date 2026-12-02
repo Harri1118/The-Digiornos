@@ -28,7 +28,7 @@ use crate::tests::mcp::{Client, mcp_on};
 use crate::tests::{human, lobby, test_pool, token, unique_username};
 
 /// The router with the real limits (×`scale`), the challenge on, and X-Real-IP as the client IP.
-fn guarded(pool: &PgPool, scale: f64) -> (Router, Arc<Guard>) {
+pub(super) fn guarded(pool: &PgPool, scale: f64) -> (Router, Arc<Guard>) {
     let guard = Arc::new(Guard::new(
         scale,
         Some(HeaderName::from_static("x-real-ip")),
@@ -43,13 +43,13 @@ fn guarded(pool: &PgPool, scale: f64) -> (Router, Arc<Guard>) {
 }
 
 /// An address no other test uses.
-fn unique_ip() -> String {
+pub(super) fn unique_ip() -> String {
     let b = Uuid::new_v4().into_bytes();
     format!("10.{}.{}.{}", b[0], b[1], b[2])
 }
 
 /// One request with an optional client IP; the status, headers and JSON body.
-async fn send(
+pub(super) async fn send(
     app: &Router,
     method: Method,
     uri: &str,
@@ -89,7 +89,7 @@ async fn solved(app: &Router, ip: &str) -> (String, String) {
     )
 }
 
-fn assert_429(status: StatusCode, headers: &HeaderMap, body: &Value, what: &str) {
+pub(super) fn assert_429(status: StatusCode, headers: &HeaderMap, body: &Value, what: &str) {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
     let error = body["error"].as_str().unwrap();
     assert!(

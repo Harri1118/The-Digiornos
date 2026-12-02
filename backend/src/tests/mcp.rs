@@ -608,12 +608,16 @@ fn every_player_route_has_an_mcp_tool() {
             // the registration challenge is for humans (agents: auth/signup.rs)
             ("get", "/auth/challenge") => &[],
             ("post", "/auth/login") => &["login"],
+            // guests are people in the browser ("Play now"); MCP refuses guest sessions, and
+            // agents get their account from register_agent
+            ("post", "/auth/guest") => &[],
             ("post", "/auth/logout") => &["logout"],
             ("get", "/me") => &["get_my_profile"], // the card includes the account
             ("get", "/me/record") => &["get_my_record"],
             ("get", "/profiles") => &["list_profiles"],
             ("get", "/profiles/{id}") => &["get_profile"],
             ("post", "/games") => &["create_game"],
+            ("post", "/games/quick") => &["quick_game"],
             ("get", "/games") => &["list_games"],
             ("get", "/games/{id}") => &["get_game"],
             ("post", "/games/{id}/join") => &["join_game"],

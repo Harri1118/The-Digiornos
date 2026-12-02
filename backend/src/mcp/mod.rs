@@ -156,6 +156,13 @@ impl DigiornosMcp {
             .await?
             .ok_or_else(|| ApiError::unauthorized("That session has ended: call login again."))?;
         crate::logging::record_account(&account); // on the tool call's log line
+        // Guests ("Play now") play in the browser; MCP is for agents and registered accounts.
+        if account.guest {
+            return Err(ApiError::new(
+                axum::http::StatusCode::FORBIDDEN,
+                "Guest accounts play in the browser only: register an account, or register_agent as a character.",
+            ));
+        }
         // Every logged-in tool call counts against the account's rate limit (limits.rs).
         self.state.guard.account_action(account.id)?;
         // Any MCP call counts as being at the table (presence.rs).

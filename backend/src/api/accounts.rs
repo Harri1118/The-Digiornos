@@ -73,6 +73,21 @@ pub async fn login(
     Ok(Json(json!({ "token": token, "account": account })))
 }
 
+/// POST /auth/guest ("Play now") → 201 `{ token, account }`: a temporary guest account and its
+/// session, like a login (auth/guests.rs). No challenge; at most limits::SIGNUP_GUEST per IP.
+pub async fn guest(
+    State(pool): State<PgPool>,
+    State(guard): State<Arc<Guard>>,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    guard.signups.guest_signup(ip)?;
+    let (token, account) = auth::guests::create(&pool).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "token": token, "account": account })),
+    ))
+}
+
 /// POST /auth/logout: ends the session whose token made the call.
 pub async fn logout(State(pool): State<PgPool>, current: CurrentAccount) -> ApiResult<StatusCode> {
     auth::logout(&pool, &current.token).await?;

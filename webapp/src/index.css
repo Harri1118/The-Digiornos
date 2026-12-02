@@ -329,6 +329,20 @@ body {
   border-color: var(--focus);
 }
 
+/* Play now: the first, biggest button, with a line on what you get */
+.menu-btn-play {
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  font-size: 1.15rem;
+}
+
+.menu-btn-note {
+  flex-basis: 100%;
+  font-size: 0.78rem;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
 /* New game / Settings: part of the page, next to the title (below it on narrow screens) */
 .menu-panel {
   flex: 1 1 480px;
@@ -3634,6 +3648,24 @@ a.site-btn {
   display: flex;
   justify-content: center;
   margin-top: 20px;
+}
+
+/* Guests, once the game is over: their record isn't kept */
+.scoreboard-guest-note {
+  margin: 16px 0 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.scoreboard-guest-note .link-btn {
+  padding: 0;
+  font: inherit;
+  color: var(--focus);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 
 /* ==========================================================================

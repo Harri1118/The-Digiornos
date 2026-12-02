@@ -2,7 +2,9 @@ import { House, Trophy } from "lucide-react";
 import type { Player } from "@/entities/player/player";
 import { useGame } from "@/context/gameContext";
 import { isJailed, standings, type GameOver } from "@/game/rules";
-import { Link } from "@/lib/navigation";
+import { Link, navigate } from "@/lib/navigation";
+import { useOnline } from "@/online/onlineContext";
+import { logOut, useSession } from "@/online/session";
 import { AvatarContent } from "../playerAvatar";
 import AiBadge from "../aiBadge";
 import BotBadge from "../botBadge";
@@ -35,6 +37,10 @@ const ordinal = (n: number) => {
 // Modal body: ranks every player by net worth (cash + portfolio; rules.standings).
 export default function Scoreboard({ players, meId, over }: ScoreboardProps) {
     const { properties, finalStandings } = useGame();
+    // A guest's record goes with the guest account: say so at the end of an online game.
+    const online = useOnline();
+    const session = useSession();
+    const guest = !!online && !!session?.account.guest;
     // Online, once the server has ended the game, its standings; otherwise ranked here (you marked
     // "Flipped" if you flipped).
     const rows =
@@ -100,6 +106,14 @@ export default function Scoreboard({ players, meId, over }: ScoreboardProps) {
                 </table>
             </div>
 
+            {over && guest && (
+                <p className="scoreboard-guest-note">
+                    Guest results aren't kept.{" "}
+                    <button type="button" className="link-btn" onClick={() => void logOut().then(() => navigate("/#register"))}>
+                        Create an account to keep your record
+                    </button>
+                </p>
+            )}
             {over && (
                 <div className="scoreboard-actions">
                     <Link to="/" className="menu-btn menu-btn-primary">

@@ -55,6 +55,31 @@ export async function register(username: string, password: string, avatar: strin
   return logIn(username, password);
 }
 
+// The stored session, or (none) a new guest account ("Play now"), stored like any session.
+async function sessionOrGuest(): Promise<Result<Session>> {
+  if (current) return { ok: true, data: current };
+  const g = await api.guest();
+  if (!g.ok) return g;
+  set(g.data);
+  return g;
+}
+
+// "Play now": a game against the bots, already started, for the logged-in account or a new guest.
+// A stored session the server no longer knows (e.g. a guest deleted after a day idle) is dropped and
+// a new guest made, once. Resolves to the game's id.
+export async function playNow(): Promise<Result<string>> {
+  let s = await sessionOrGuest();
+  if (!s.ok) return s;
+  let r = await api.quickGame(s.data.token);
+  if (!r.ok && r.status === 401) {
+    set(null);
+    s = await sessionOrGuest();
+    if (!s.ok) return s;
+    r = await api.quickGame(s.data.token);
+  }
+  return r.ok ? { ok: true, data: r.data.id } : r;
+}
+
 export async function logOut() {
   const s = current;
   set(null);

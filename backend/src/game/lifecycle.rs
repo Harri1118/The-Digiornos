@@ -262,10 +262,15 @@ async fn refuse_over_caps(
     account: &Account,
     hosting: bool,
 ) -> ApiResult<()> {
-    use crate::limits::{AGENT_GAMES, AGENT_OPEN_LOBBIES, HUMAN_GAMES, HUMAN_OPEN_LOBBIES};
+    use crate::limits::{
+        AGENT_GAMES, AGENT_OPEN_LOBBIES, GUEST_GAMES, GUEST_OPEN_LOBBIES, HUMAN_GAMES,
+        HUMAN_OPEN_LOBBIES,
+    };
     let agent = account.kind == "agent";
     let (max_lobbies, max_games) = if agent {
         (AGENT_OPEN_LOBBIES, AGENT_GAMES)
+    } else if account.guest {
+        (GUEST_OPEN_LOBBIES, GUEST_GAMES)
     } else {
         (HUMAN_OPEN_LOBBIES, HUMAN_GAMES)
     };
@@ -290,6 +295,10 @@ async fn refuse_over_caps(
     if games >= max_games {
         return Err(ApiError::conflict(if agent {
             "You're already in a game: agents play one game at a time. Finish it (or flip) first."
+                .to_owned()
+        } else if account.guest {
+            "You're already in a game: guests play one game at a time. Finish it (or flip) first, \
+             or register to play more at once."
                 .to_owned()
         } else {
             format!(

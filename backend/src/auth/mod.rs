@@ -1,6 +1,7 @@
 //! Accounts and sessions: the service layer shared by REST (now) and MCP (phase 4).
 
 pub mod bots;
+pub mod guests;
 pub mod signup;
 
 use axum::{
@@ -81,13 +82,13 @@ pub async fn register(
 }
 
 /// Checks the credentials and opens a session. Same error for an unknown user and a wrong
-/// password, so the response doesn't reveal which usernames exist. Bots never log in.
+/// password, so the response doesn't reveal which usernames exist. Bots and guests never log in.
 pub async fn login(pool: &PgPool, username: &str, password: &str) -> ApiResult<(String, Account)> {
     // MVP: plain text, hash before real users
     let sql = concat!(
         "SELECT ",
         account_columns!(),
-        " FROM account WHERE username = $1 AND password = $2 AND kind <> 'bot'"
+        " FROM account WHERE username = $1 AND password = $2 AND kind <> 'bot' AND NOT guest"
     );
     let account: Account = sqlx::query_as(sql)
         .bind(username.trim())
@@ -97,15 +98,21 @@ pub async fn login(pool: &PgPool, username: &str, password: &str) -> ApiResult<(
         .ok_or_else(|| ApiError::unauthorized("wrong username or password"))?;
     refuse_retired_agent(pool, &account).await?;
 
+    let token = open_session(pool, &account).await?;
+    tracing::info!(account_id = %account.id, "logged in");
+    Ok((token, account))
+}
+
+/// A new session for `account` (a login, or a guest's creation): its token.
+async fn open_session(pool: &PgPool, account: &Account) -> ApiResult<String> {
     let token = new_token();
     sqlx::query("INSERT INTO session (token, account_id) VALUES ($1, $2)")
         .bind(&token)
         .bind(account.id)
         .execute(pool)
         .await?;
-    crate::logging::record_account(&account);
-    tracing::info!(account_id = %account.id, "logged in");
-    Ok((token, account))
+    crate::logging::record_account(account);
+    Ok(token)
 }
 
 /// An agent whose character an admin retired is locked out: no login, no new registration, no
@@ -226,9 +233,9 @@ pub fn init_admins_for_tests(list: &str) {
     ADMINS.get_or_init(|| parse_admins(list));
 }
 
-/// Whether this account is an admin. Agents never are, whatever their username.
+/// Whether this account is an admin. Agents and guests never are, whatever their username.
 pub fn is_admin(account: &Account) -> bool {
-    account.kind == "human" && admins().contains(&account.username.to_lowercase())
+    account.kind == "human" && !account.guest && admins().contains(&account.username.to_lowercase())
 }
 
 /// For admin-only routes: take a `CurrentAccount` (that's the 401 without a valid token), then

@@ -31,7 +31,8 @@ async fn main() {
         .expect("failed to connect to or migrate the database");
     let parcel_url = env::var("PARCEL_URL").unwrap_or_else(|_| "http://localhost:4000".into());
     let grace = game_over_grace();
-    let lobby_ttl = lobby_ttl();
+    let lobby_ttl = hours_from_env("LOBBY_TTL_HOURS", limits::LOBBY_TTL_HOURS);
+    let guest_idle = hours_from_env("GUEST_IDLE_HOURS", limits::GUEST_IDLE_HOURS);
     // Parcels that enter a game are saved to the backend's own SQLite file and served from there.
     let parcel_db_path =
         env::var("PARCEL_DB_PATH").unwrap_or_else(|_| "data/parcels.sqlite".into());
@@ -55,6 +56,7 @@ async fn main() {
         parcels.clone(),
         grace,
         lobby_ttl,
+        guest_idle,
     ));
     // Realtime: committed events pushed by Postgres (LISTEN/NOTIFY) to the WebSocket and MCP.
     game::events::start_listener(&database_url);
@@ -75,7 +77,7 @@ async fn main() {
         cors_origins.as_deref(),
         &parcel_url,
         (&parcel_db_path, parcels_stored),
-        (grace, lobby_ttl),
+        (grace, lobby_ttl, guest_idle),
         &guard,
     )
     .await;
@@ -129,7 +131,7 @@ async fn log_startup(
     cors_origins: Option<&str>,
     parcel_url: &str,
     (parcel_db, parcels_stored): (&str, i64),
-    (grace, lobby_ttl): (chrono::Duration, chrono::Duration),
+    (grace, lobby_ttl, guest_idle): (chrono::Duration, chrono::Duration, chrono::Duration),
     guard: &limits::Guard,
 ) {
     let (migrations, latest_migration): (i64, Option<i64>) =
@@ -187,6 +189,7 @@ async fn log_startup(
         db_pool_max = pool.options().get_max_connections(),
         game_over_grace_seconds = grace.num_seconds(),
         lobby_ttl_hours = lobby_ttl.num_hours(),
+        guest_idle_hours = guest_idle.num_hours(),
         rate_limits = guard.rate_limits_on(),
         client_ip_header = guard.ip_header(),
         "starting"
@@ -216,14 +219,14 @@ fn game_over_grace() -> chrono::Duration {
     chrono::Duration::seconds(secs)
 }
 
-/// How long a lobby may wait to be started before the game-over loop deletes it: LOBBY_TTL_HOURS,
-/// default limits::LOBBY_TTL_HOURS. A bad value falls back to the default.
-fn lobby_ttl() -> chrono::Duration {
-    let default = limits::LOBBY_TTL_HOURS;
-    let hours = match env::var("LOBBY_TTL_HOURS") {
+/// A number of hours from `var`, else `default`; a bad value falls back to the default. For the
+/// game-over loop: LOBBY_TTL_HOURS (how long a lobby may wait to be started before it's deleted)
+/// and GUEST_IDLE_HOURS (how long a guest in no game may be idle before it's deleted).
+fn hours_from_env(var: &str, default: i64) -> chrono::Duration {
+    let hours = match env::var(var) {
         Err(_) => default,
         Ok(v) => v.trim().parse().ok().filter(|h: &i64| *h > 0).unwrap_or_else(|| {
-            tracing::warn!(value = %v, default, "LOBBY_TTL_HOURS isn't a number of hours (> 0); using the default");
+            tracing::warn!(var, value = %v, default, "not a number of hours (> 0); using the default");
             default
         }),
     };

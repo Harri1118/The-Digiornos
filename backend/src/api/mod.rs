@@ -58,6 +58,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/challenge", get(accounts::challenge))
         .route("/auth/register", post(accounts::register))
         .route("/auth/login", post(accounts::login))
+        // "Play now": a temporary guest account and its session (auth/guests.rs)
+        .route("/auth/guest", post(accounts::guest))
         .route("/auth/logout", post(accounts::logout))
         .route("/me", get(accounts::me))
         .route("/me/record", get(profiles::my_record))
@@ -65,6 +67,8 @@ pub fn router(state: AppState) -> Router {
         .route("/profiles/{id}", get(profiles::get))
         .route("/profiles/{id}/avatar", get(profiles::avatar))
         .route("/games", post(games::create).get(games::list))
+        // "Play now": a game against bots, created, joined and started in one call
+        .route("/games/quick", post(games::quick))
         .route("/games/{id}", get(games::snapshot))
         .route("/games/{id}/join", post(games::join))
         // parcel details (address, coordinates…) of the game's BBLs: the browser's only source

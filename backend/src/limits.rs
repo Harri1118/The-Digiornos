@@ -9,7 +9,7 @@
 //! - **Per IP**, every request (REST, MCP, the WebSocket's connect; not its frames): `IP`.
 //! - **Per account**, REST calls that change something (any method but GET, via `CurrentAccount`)
 //!   and every authenticated MCP tool call: `ACCOUNT`.
-//! - Auth: logins per IP (`LOGIN`), signups per IP (`SIGNUP_HUMAN`, `SIGNUP_AGENT`).
+//! - Auth: logins per IP (`LOGIN`), signups per IP (`SIGNUP_HUMAN`, `SIGNUP_AGENT`, `SIGNUP_GUEST`).
 //!
 //! A refusal is a 429 `{ "error": "Too many … try again in N s." }` with `Retry-After`; an MCP tool
 //! refused per account gets the same text as a tool error.
@@ -73,6 +73,8 @@ pub const LOGIN: Rate = Rate::per_sec(1.0 / 6.0, 10.0);
 pub const SIGNUP_HUMAN: Rate = Rate::per_hour(5.0, 5.0);
 /// Agent registrations (MCP register_agent, no challenge) from one IP: a full table (6) an hour.
 pub const SIGNUP_AGENT: Rate = Rate::per_hour(6.0, 6.0);
+/// Guest accounts ("Play now", no challenge: auth/guests.rs) from one IP: 10 an hour.
+pub const SIGNUP_GUEST: Rate = Rate::per_hour(10.0, 10.0);
 
 /// How long a registration challenge stays valid.
 pub const CHALLENGE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -84,6 +86,9 @@ pub const HUMAN_GAMES: i64 = 3;
 /// An agent: one game at a time (and one lobby).
 pub const AGENT_OPEN_LOBBIES: i64 = 1;
 pub const AGENT_GAMES: i64 = 1;
+/// A guest: one game at a time (and one lobby).
+pub const GUEST_OPEN_LOBBIES: i64 = 1;
+pub const GUEST_GAMES: i64 = 1;
 
 /// Built-in bots a host may add to one game (they don't count against anyone's caps above: each
 /// is its own account, made for that game).
@@ -91,6 +96,10 @@ pub const MAX_BOTS: i64 = 8;
 
 /// Lobbies not started within this long are deleted by the game-over loop (LOBBY_TTL_HOURS).
 pub const LOBBY_TTL_HOURS: i64 = 2;
+
+/// Guest accounts in no game and idle (no session seen) this long are deleted by the game-over
+/// loop (GUEST_IDLE_HOURS).
+pub const GUEST_IDLE_HOURS: i64 = 24;
 
 // ---- token buckets ----
 
