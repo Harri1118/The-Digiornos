@@ -1762,6 +1762,77 @@ a.site-btn {
   gap: 2px;
 }
 
+/* Info tips (components/infoTip.tsx): an ⓘ button; its bubble is fixed-positioned so a sidebar can't clip it */
+.info-tip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.info-tip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  border-radius: 50%;
+  cursor: help;
+}
+
+.info-tip-btn:hover,
+.info-tip-btn[aria-expanded="true"] {
+  color: var(--text-strong);
+  background: var(--bg-surface-hover);
+}
+
+.info-tip-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.info-tip-bubble {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 280px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.info-tip-bubble[hidden] {
+  display: none;
+}
+
+.info-tip-title {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+/* A section label with an info tip after it (the right panel's "Actions") */
+.panel-section-label-tip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+
 /* ==========================================================================
    Left panel: player summary (avatar, status, balance, stats)
    ========================================================================== */
@@ -2935,6 +3006,18 @@ a.site-btn {
   gap: 8px;
 }
 
+/* An action button with its info tip beside it */
+.panel-action-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.panel-action-row > .panel-btn {
+  flex: 1;
+  min-width: 0;
+}
+
 .panel-btn-buy {
   position: relative;
   color: #ffffff;
@@ -3194,6 +3277,179 @@ a.site-btn {
   border: none;
   box-shadow: none;
 }
+
+/* First-game walkthrough (components/walkthrough.tsx): coach marks over the game. The spotlight's
+   huge shadow dims everything but its target; without a target, a plain backdrop. */
+.guide {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+}
+
+.guide-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 7, 12, 0.7);
+}
+
+.guide-spotlight {
+  position: fixed;
+  border: 2px solid var(--auction-text);
+  border-radius: 10px;
+  box-shadow: 0 0 0 200vmax rgba(5, 7, 12, 0.7);
+  pointer-events: none;
+  transition: left 0.2s ease, top 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+
+.guide-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 18px 20px 16px;
+  color: var(--text);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  animation: modal-fade 0.15s ease-out;
+}
+
+.guide-progress {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.guide-title {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+  color: var(--text-strong);
+}
+
+.guide-body p {
+  margin: 0 0 8px;
+}
+
+.guide-list,
+.guide-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+
+.guide-legend {
+  padding-left: 0;
+  list-style: none;
+}
+
+.guide-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex: none;
+}
+
+/* The map's colours (map/colors.ts MAP_COLORS) */
+.guide-swatch.is-mine { background: var(--nearby-ring); }
+.guide-swatch.is-theirs { background: rgb(59, 130, 246); }
+.guide-swatch.is-unowned { background: var(--text-muted); }
+.guide-swatch.is-burnt { background: var(--pin); }
+
+/* A small ⓘ in the copy, like the info-tip buttons */
+.guide-info-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-style: italic;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.guide-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.guide-nav {
+  display: flex;
+  gap: 8px;
+}
+
+.guide-btn {
+  padding: 7px 14px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.guide-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+.guide-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.guide-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.guide-skip {
+  color: var(--text-muted);
+  background: none;
+  border-color: transparent;
+}
+
+.guide-next {
+  color: #ffffff;
+  background: var(--buy-bg);
+  border-color: var(--buy-bg);
+}
+
+.guide-next:hover:not(:disabled) {
+  background: var(--buy-bg-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-spotlight,
+  .guide-card {
+    transition: none;
+    animation: none;
+  }
+}
+
 
 /* ==========================================================================
    Portfolio overview (modal body)

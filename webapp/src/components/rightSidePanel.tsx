@@ -1,6 +1,8 @@
 import { ArrowRightLeft, Flame, Gavel, MapPin, ShoppingCart, Tag, TrendingUp } from "lucide-react";
 import CollapsibleSection from "./collapsibleSection";
 import WishlistStar from "./wishlistStar";
+import InfoTip from "./infoTip";
+import { burnTip, investTip, sellTip, tradeCooldownTip } from "@/game/guide";
 import { useEffect, useState } from "react";
 import { HEALTH, type Property } from "@/entities/property/property";
 import { propertyPicture } from "@/data/propertyArt";
@@ -190,7 +192,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                         </dl>
                     </CollapsibleSection>
 
-            <h3 className="panel-section-label">Actions</h3>
+            <h3 className="panel-section-label panel-section-label-tip">Actions <InfoTip tip={tradeCooldownTip(mode === "online")} /></h3>
             <div className="panel-actions">
             <div className="panel-trade">
                         <button
@@ -207,6 +209,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                             <Gavel size={16} aria-hidden="true" /> {viewAuction ? "View auction" : "Auction"}
                         </button>
                     </div>
+                <div className="panel-action-row">
                 <button
                     type="button"
                     className="panel-btn panel-btn-invest"
@@ -217,10 +220,16 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                     <TrendingUp size={16} aria-hidden="true" /> Invest {formatUSD(INVEST_STEP)}
                     {investPresses > 0 && <span key={investPresses} className="panel-btn-burst" aria-hidden="true" />}
                 </button>
+                <InfoTip tip={investTip()} />
+                </div>
+                <div className="panel-action-row">
                 <button type="button" className="panel-btn panel-btn-sell panel-btn-priced" disabled={!!reasons.sell} title={reasons.sell ?? (property.uninsured > 0 ? "Sell at 30% over its worth (investments since the last burn aren't marked up)" : "Sell at 30% over its worth")} onClick={() => run(actions.sell)}>
                     <span className="panel-btn-label"><Tag size={16} aria-hidden="true" /> Sell</span>
                     <span className="panel-btn-price">+{formatUSD(sellPrice(property))}</span>
                 </button>
+                <InfoTip tip={sellTip(mode === "online")} />
+                </div>
+                <div className="panel-action-row">
                 <button
                     type="button"
                     className="panel-btn panel-btn-burn panel-btn-priced"
@@ -231,6 +240,8 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                     <span className="panel-btn-label"><Flame size={16} aria-hidden="true" /> Burn (Collect Insurance)</span>
                     <span className="panel-btn-price">+{formatUSD(burnPayout(property))}</span>
                 </button>
+                <InfoTip tip={burnTip(mode === "online")} />
+                </div>
                 <button type="button" className="panel-btn panel-btn-transfer" disabled={!!reasons.transfer} title={reasons.transfer ?? "Give it to another player"} onClick={() => onTransfer(property)}>
                     <ArrowRightLeft size={16} aria-hidden="true" /> Transfer Ownership
                 </button>

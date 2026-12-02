@@ -3,7 +3,7 @@ import "./index.css";
 import MapView from "@arcgis/core/views/MapView";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import ArcGISMap from "@arcgis/core/Map";
-import { Braces, ChevronLeft, ChevronRight, FlaskConical, LocateFixed, LogOut, Play, Trophy } from "lucide-react";
+import { Braces, ChevronLeft, ChevronRight, CircleHelp, FlaskConical, LocateFixed, LogOut, Play, Trophy } from "lucide-react";
 import ElapsedTime, { TimeLeft } from "./components/elapsedTime";
 import DevMenu from "./components/devMenu";
 import LeftSidePanel from "./components/leftSidePanel";
@@ -22,6 +22,8 @@ import Transfer from "./components/ui/transfer";
 import Scoreboard from "./components/ui/scoreboard";
 import PropertiesJson from "./components/ui/propertiesJson";
 import Modal from "./components/ui/modal";
+import Walkthrough, { guideSteps } from "./components/walkthrough";
+import { closeGuide, initialGuide, reopenGuide } from "./game/guide";
 import Extent from "@arcgis/core/geometry/Extent";
 import * as webMercatorUtils from "@arcgis/core/geometry/support/webMercatorUtils";
 import * as reactiveUtils from "@arcgis/core/core/reactiveUtils";
@@ -267,6 +269,8 @@ export function App() {
   useEffect(() => {
     if (overReason) setScoreboardOpen(true);
   }, [overReason]);
+  // The first-game walkthrough: opens on a first visit, until skipped or finished; How to play reopens it.
+  const [guide, setGuide] = useState(initialGuide);
   // "Flip" (leave the game) asks for confirmation first.
   const [flipConfirmOpen, setFlipConfirmOpen] = useState(false);
 
@@ -445,6 +449,14 @@ export function App() {
           </div>
         </div>
       </Modal>
+      {guide.open && (
+        <Walkthrough
+          steps={guideSteps(online, onlineApi?.penalties?.debt_limit_seconds ?? null)}
+          step={guide.step}
+          onStep={(step) => setGuide({ open: true, step })}
+          onClose={() => setGuide(closeGuide())}
+        />
+      )}
       <header className="site-header">
         <div>
           <div className="site-title-row">
@@ -478,6 +490,9 @@ export function App() {
               <Braces size={15} aria-hidden="true" /> Properties JSON
             </button>
           )}
+          <button type="button" className="site-btn site-help-btn" onClick={() => setGuide(reopenGuide())} aria-haspopup="dialog">
+            <CircleHelp size={15} aria-hidden="true" /> How to play
+          </button>
           <button type="button" className="site-btn" onClick={() => setScoreboardOpen(true)} aria-haspopup="dialog">
             <Trophy size={15} aria-hidden="true" /> Scoreboard
           </button>

@@ -4,6 +4,7 @@ import { GameContext, type GameContextValue } from "@/context/gameContext";
 import { defaultPlayer, type Player } from "@/entities/player/player";
 import { HEALTH, type Property } from "@/entities/property/property";
 import RightSidePanel from "./rightSidePanel";
+import { burnTip, investTip } from "@/game/guide";
 
 const me: Player = { ...defaultPlayer(), id: "me", balance: 50_000 };
 const prop = (extra: Partial<Property> = {}): Property => ({
@@ -59,4 +60,13 @@ test("a listing on the market has a wishlist star; my own property doesn't", () 
     expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*aria-label="Add 1320 BROADWAY to wishlist"/);
     expect(unescape(render(prop()))).not.toContain("to wishlist");
     expect(unescape(render(prop({ owned_by: null, foreclosed: true })))).not.toContain("to wishlist");
+});
+
+test("Invest, Sell, Burn and the trade cooldown each have an info tip with the rules' text", () => {
+    const html = unescape(render(prop()));
+    for (const label of ["About Invest", "About Sell", "About Burn (collect insurance)", "About Trade cooldown"]) {
+        expect(html).toContain(`aria-label="${label}"`);
+    }
+    expect(html).toContain(burnTip(true).lines[0]!);
+    expect(html).toContain(investTip().lines[0]!);
 });

@@ -8,6 +8,8 @@ import PortfolioOverview from "./portfolioOverview";
 import NewsFeed, { NewsLog } from "./newsFeed";
 import Requests from "./online/requests";
 import PenaltySummary from "./online/penalties";
+import InfoTip from "./infoTip";
+import { moneyTip } from "@/game/guide";
 import OnlineNewsLog from "./online/newsLog";
 import { useOnline } from "@/online/onlineContext";
 import { byPriceDesc } from "@/lib/propertyOrder";
@@ -38,6 +40,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
     //const [myLocations, setLocations] = useState(0);
 
     const { properties, propertiesOf, isNearby, others: otherPlayers, news, crewOf, mode, newsClearedThrough, clearNews } = useGame();
+    const debtLimitSeconds = useOnline()?.penalties?.debt_limit_seconds ?? null;
     // Your crew's members; everyone else (including other crews) is an opponent. Everyone starts as an opponent.
     const myCrew = crewOf(player.id);
     const friends = otherPlayers.filter((p) => myCrew?.memberIds.includes(p.id));
@@ -76,6 +79,7 @@ export default function LeftSidePanel({ player, onOpenChat, onCallSitdown, onSel
             <div className="player-balance">
                 <span className="player-balance-label">
                     <Wallet size={14} aria-hidden="true" /> Balance
+                    <InfoTip tip={moneyTip(mode === "online", debtLimitSeconds)} />
                 </span>
                 <span className="player-balance-value">{formatUSD(player.balance)}</span>
             </div>

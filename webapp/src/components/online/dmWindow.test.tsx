@@ -9,7 +9,7 @@ import { emptySocial, type SocialState } from "@/online/social";
 
 // The avatar reads the roster store (no server snapshot): not what's under test here.
 mock.module("../playerAvatar", () => ({ AvatarContent: () => null }));
-const { default: OnlineDmWindow } = await import("./dmWindow");
+const { default: OnlineDmWindow, enterSends } = await import("./dmWindow");
 
 const me: Player = { ...defaultPlayer(), id: "me", name: "admin" };
 const johnny: Player = { ...defaultPlayer(), id: "johnny", name: "Johnny Sack" };
@@ -60,4 +60,11 @@ test("while the history loads: a loading line under the pitch, never blank", () 
   expect(html).toContain("Table has a lot of mouths.");
   expect(html).toContain("Loading messages…");
   expect(log(render({ threads: { johnny: { ...thread, pitch: "" } } }))).toContain("Loading messages…");
+});
+
+test("in the DM request's pitch box, Enter sends; Shift+Enter and IME composition don't", () => {
+  expect(enterSends({ key: "Enter", shiftKey: false })).toBe(true);
+  expect(enterSends({ key: "Enter", shiftKey: true })).toBe(false);
+  expect(enterSends({ key: "Enter", shiftKey: false, isComposing: true })).toBe(false);
+  expect(enterSends({ key: "a", shiftKey: false })).toBe(false);
 });

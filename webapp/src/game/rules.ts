@@ -26,6 +26,17 @@ export const BURN_WAIT_GAME_HOURS = 2;
 // owner gets 1% of each unburnt property's worth.
 export const INCOME_RATE = 0.01;
 export const INCOME_INTERVAL_SECONDS = 30;
+// Online only, enforced by the server (backend actions.rs TRADE_COOLDOWN, rules.rs; tasks/contracts/economy.md §2).
+// Shown in the guide and tooltips; dev games don't charge or enforce them.
+export const TRADE_COOLDOWN_SECONDS = 180;     // after a buy or a sell, your next buy or sell waits this long
+export const TAX_RATE_PER_HOUR = 0.02;         // property tax: 2% of each property's worth every in-game hour...
+export const UPKEEP_BASE = 50;                 // ...plus upkeep: this much per property...
+export const UPKEEP_PER_BURN = 150;            // ...plus this much per time it was ever burnt...
+export const DISREPAIR_UPKEEP_MULTIPLIER = 2;  // ...times this while it sits burnt
+// In debt (below $0) longer than this and you're out: a third of the game's length (backend rules.rs
+// debt_limit). Online, show the server's `penalties.debt_limit_seconds` when there is one.
+export const DEBT_LIMIT_DIVISOR = 3;            // the game's length / 3
+export const DEV_DEBT_LIMIT_SECONDS = 600;
 export const MIN_SITDOWN_PLAYERS = 2;
 
 // A crew: a named clan. `memberIds` includes the capo. A player is in at most one crew; everyone starts in none.

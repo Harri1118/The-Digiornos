@@ -23,7 +23,8 @@ Goal: the public repo and the live site are ready for strangers to try. Items ar
   - Branch `launch/bots` (2026-12-02): account kind `bot` + `game_bot` (migration 41), `POST/DELETE /games/{id}/bots` + MCP `add_bots`/`remove_bot`, `backend/src/bots/` (pure policy, 2 s loop, canned lines), lobby control + Bot badge. Contract: realtime.md §8. Screenshots: /tmp/launch-bots/.
 - [x] #7 Guest "Play now": one click, temporary guest account, a game vs bots, cleanup of guests; account code in one module (ports to the Client DB later).
   - Branch `launch/guest` (2026-12-02): `account.guest` flag on human accounts (migration 42), `POST /auth/guest` (10/h per IP, no challenge), `POST /games/quick` + MCP `quick_game` (create → join → 3 normal bots → start), guests: 1 game, no login/MCP/admin, deleted by the game-over loop when gameless and idle `GUEST_IDLE_HOURS` (24). Menu "Play now" + "Playing as", game-over register note. Contract: realtime.md §9. Screenshots: /tmp/launch-guest/.
-- [ ] #8 First-game walkthrough + tooltips (Invest, Burn, Insurance, cooldowns, debt).
+- [x] #8 First-game walkthrough + tooltips (Invest, Burn, Insurance, cooldowns, debt).
+  - Branch `launch/guide` (2026-12-02): 6-step walkthrough (first visit, "seen" in localStorage, header How to play reopens), ⓘ tips on Actions/Invest/Sell/Burn/Balance from `rules.ts` constants (`game/guide.ts`); also Enter sends the online DM-request pitch (Shift+Enter = newline). Screenshots: /tmp/launch-guide/.
 - [ ] #9 Shareable invite links + public lobby list.
 - [ ] #10 "Connect your own AI agent" page: MCP config for Claude Desktop / Claude Code, tool list + key rules (from the NPC brief), shows whether MCP is on.
 - [ ] #12 docker compose + sample parcel data + CI + badge.

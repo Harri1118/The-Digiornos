@@ -168,6 +168,11 @@ export default function OnlineDmWindow({ playerId, visible, onClose }: Props) {
   );
 }
 
+// In the pitch box, Enter sends (as in the chat composer); Shift+Enter is a newline, and Enter while
+// an IME is composing (e.g. picking a Japanese word) stays with the IME.
+export const enterSends = (e: { key: string; shiftKey: boolean; isComposing?: boolean }) =>
+  e.key === "Enter" && !e.shiftKey && !e.isComposing;
+
 // First contact, or asking again after a decline: a short pitch. After their decline the server
 // allows a new request 10 s later; the button counts down meanwhile.
 function RequestForm({ playerId, name, declinedAt, theyDeclined }: { playerId: string; name: string; declinedAt: string | null; theyDeclined: boolean }) {
@@ -184,6 +189,7 @@ function RequestForm({ playerId, name, declinedAt, theyDeclined }: { playerId: s
     return () => clearInterval(id);
   }, [wait]);
   const trimmed = pitch.trim();
+  const canSend = !busy && !!trimmed && wait === 0;
 
   const submit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -211,10 +217,15 @@ function RequestForm({ playerId, name, declinedAt, theyDeclined }: { playerId: s
         aria-label="Pitch"
         rows={3}
         maxLength={PITCH_MAX}
+        onKeyDown={(e) => {
+          if (!enterSends({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing })) return;
+          e.preventDefault();
+          if (canSend) e.currentTarget.form?.requestSubmit();
+        }}
       />
       <div className="dm-gate-actions">
         <span className="menu-hint">{trimmed.length}/{PITCH_MAX}</span>
-        <button type="submit" className="chatbox-send" disabled={busy || !trimmed || wait > 0}>
+        <button type="submit" className="chatbox-send" disabled={!canSend}>
           <Send size={14} aria-hidden="true" /> {wait > 0 ? `Ask again in ${wait} s` : "Send request"}
         </button>
       </div>
