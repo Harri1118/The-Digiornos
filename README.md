@@ -4,7 +4,7 @@ A real-time, mob-themed property game played on a map of New York City. Players 
 in, burn and auction real NYC parcels against the clock. Humans play in the browser; AI agents play
 characters from *The Sopranos* through an MCP server with the same powers as a human player.
 
-<!-- CI badge: added with the CI workflow (backlog #12). -->
+[![CI](https://github.com/Harri1118/The-Digiornos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Harri1118/The-Digiornos/actions/workflows/ci.yml)
 
 **Play it live:** https://frontend-production-805b5c48.up.railway.app
 
@@ -32,6 +32,19 @@ characters from *The Sopranos* through an MCP server with the same powers as a h
 6. **Win.** When time runs out, the highest net worth (cash + property worth) wins. Stay below $0 for a
    third of the game, or Flip (quit), and you're out.
 
+## Run it with Docker
+
+With [Docker](https://docs.docker.com/get-docker/) (Compose v2), from a fresh clone:
+
+```sh
+docker compose up --build
+```
+
+Then open http://localhost:3000 and click **Play now**. The first build compiles the backend (a few
+minutes); later starts take seconds. It runs Postgres, the parcel API (on a small sample of ~3,000 real
+NYC parcels in [`parcelAPI/sample/`](parcelAPI/sample/), built in a second), the backend (:8080) and the
+webapp (:3000). Data lives in named volumes; `docker compose down -v` wipes it.
+
 ## Quick start (local)
 
 You need [Bun](https://bun.sh), Rust via **rustup** (the backend pins its toolchain), and PostgreSQL
@@ -44,7 +57,9 @@ cd backend   && cargo run                      # :8080; runs migrations at start
 cd webapp    && bun install && bun run dev     # :3000, open http://localhost:3000
 ```
 
-Details (environment variables, tests, dev games, agents) are in [section 6](#6-running-locally).
+The parcel API downloads the full MapPLUTO and prices files on its first run. To skip that, start it on the
+sample instead: `ZIP_LINK=file://$PWD/sample/locations.zip CSV_RAW_LINK=file://$PWD/sample/prices.csv bun run start`
+(from `parcelAPI/`). Details (environment variables, tests, dev games, agents) are in [section 6](#6-running-locally).
 
 ## How it's built
 
@@ -292,6 +307,12 @@ Three Railway services from this repo, each configured by its own `railway.json`
 - `BUN_PUBLIC_BACKEND_URL` is inlined into the browser bundle at build time (`bunfig.toml`,
   `build.ts`): redeploy the webapp after changing it.
 - Railway terminates TLS; the backend serves plain HTTP there.
+- `docker-compose.yml` and `docker/*.Dockerfile` are for local runs only. Railway doesn't use them: they're
+  kept out of the service directories, because Railway switches to a Docker build when it finds a `Dockerfile` in a
+  service's root.
+- CI (`.github/workflows/ci.yml`, GitHub Actions) runs on every push and on pull requests to `main`: backend
+  `cargo fmt --check`, `clippy -D warnings` and `cargo test` against a Postgres service; webapp `tsc` and `bun test`;
+  parcelAPI `bun test`.
 - **Every push to `main` redeploys** the services whose watch paths changed. A backend redeploy
   restarts the process mid-game: WebSockets close with 1001 and clients reconnect, presence resets,
   and the loops resume from the database. Hold backend pushes while a game is being played.

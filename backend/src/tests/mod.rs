@@ -55,6 +55,13 @@ pub(crate) async fn test_pool() -> PgPool {
     crate::db::connect(&url).await.expect("test database")
 }
 
+/// The current time at Postgres' precision (microseconds), for tests that compare a time they passed in with
+/// one read back: Linux clocks have nanoseconds, so `Utc::now()` doesn't round-trip there (macOS's does).
+pub(crate) fn db_now() -> chrono::DateTime<chrono::Utc> {
+    use chrono::SubsecRound;
+    chrono::Utc::now().trunc_subsecs(6)
+}
+
 /// The router over the test database, with a fake parcel API.
 pub(crate) async fn test_app() -> Router {
     crate::api::router(crate::api::AppState {

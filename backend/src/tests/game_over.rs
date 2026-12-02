@@ -399,7 +399,7 @@ async fn dev_games_keep_a_10_minute_debt_limit() {
         .await
         .unwrap();
     let b = &accounts[1];
-    let now = Utc::now();
+    let now = crate::tests::db_now();
     let snap = game::snapshot(&pool, b, game_id, now).await.unwrap();
     assert_eq!(snap.penalties.debt_limit_seconds, 600);
 

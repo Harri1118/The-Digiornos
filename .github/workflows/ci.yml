@@ -23,6 +23,9 @@ jobs:
           POSTGRES_USER: digiornos
           POSTGRES_PASSWORD: digiornos
           POSTGRES_DB: digiornos_test
+          # C collation, like the dev machines' (macOS's en_US.UTF-8 sorts by code point too): the admin
+          # test compares Postgres' ORDER BY with Rust's byte-order sort.
+          POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U digiornos -d digiornos_test"

@@ -15,7 +15,7 @@ use crate::entities::account::Account;
 use crate::game::auctions;
 use crate::game::{self, Action, events, game_over};
 use crate::parcel_api::fake::FakeParcels;
-use crate::tests::{assert_ledger_matches, call, lobby, player_id, test_pool, token};
+use crate::tests::{assert_ledger_matches, call, db_now, lobby, player_id, test_pool, token};
 
 /// A started game with `n` players: (game id, accounts, their player ids).
 async fn running(pool: &PgPool, fake: &FakeParcels, n: usize) -> (Uuid, Vec<Account>, Vec<Uuid>) {
@@ -129,7 +129,7 @@ async fn a_public_auction_runs_on_the_clock_and_moves_the_property_and_the_money
     let (a, b, c) = (&accounts[0], &accounts[1], &accounts[2]);
     let (bbl, worth) = start_property(&pool, game_id, ids[0]).await;
     let address = fake.get(bbl).Address.clone();
-    let now = Utc::now();
+    let now = db_now();
 
     let started = auctions::start(&pool, &fake, a, game_id, bbl, now)
         .await
@@ -361,7 +361,7 @@ async fn winning_an_auction_can_overdraw_and_starts_the_debt_clock() {
     let (bbl, worth) = start_property(&pool, game_id, ids[0]).await;
     let (_, buyer_worth) = start_property(&pool, game_id, ids[1]).await;
     set_balance(&pool, game_id, ids[1], 5_000).await;
-    let now = Utc::now();
+    let now = db_now();
     let id = auctions::start(&pool, &fake, seller, game_id, bbl, now)
         .await
         .unwrap()
