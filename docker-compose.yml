@@ -1,0 +1,71 @@
+# The whole game on one machine: `docker compose up --build`, then open http://localhost:3000.
+# The parcel API builds its database from the small sample in parcelAPI/sample/ (a few seconds).
+# Production (Railway) doesn't use this file or docker/; see README "Deployment".
+name: digiornos
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: digiornos
+      POSTGRES_PASSWORD: digiornos
+      POSTGRES_DB: digiornos
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U digiornos -d digiornos"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  parcel-api:
+    build:
+      context: .
+      dockerfile: docker/parcel-api.Dockerfile
+    ports:
+      - "4000:4000"
+    volumes:
+      - parcels:/data
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://localhost:4000/startingProperties?amount=1', { method: 'POST', body: '{}' }); process.exit(r.ok ? 0 : 1)"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    environment:
+      DATABASE_URL: postgres://digiornos:digiornos@postgres:5432/digiornos
+      PARCEL_URL: http://parcel-api:4000
+      PARCEL_DB_PATH: /data/parcels.sqlite
+      # Browsers reach the backend directly (no proxy setting x-real-ip): limit by socket address.
+      CLIENT_IP_HEADER: ""
+      LOG_FORMAT: text
+    ports:
+      - "8080:8080"
+    volumes:
+      - backend:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      parcel-api:
+        condition: service_healthy
+
+  webapp:
+    build:
+      context: .
+      dockerfile: docker/webapp.Dockerfile
+    environment:
+      # Where the browser (on your machine) finds the backend.
+      BUN_PUBLIC_BACKEND_URL: http://localhost:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  postgres:
+  parcels:
+  backend:
