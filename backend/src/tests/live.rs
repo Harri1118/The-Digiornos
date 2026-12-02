@@ -280,9 +280,10 @@ async fn a_reconnect_replays_what_was_missed_then_streams() {
     assert_eq!(close_code(&mut nowhere).await, 4404);
 }
 
-/// `wait_for_events` wakes on the listener's push, not a poll.
+/// `wait_for_events` wakes on the listener's push, not its 5 s safety re-check. Typically ~10 ms; the bound is
+/// 1 s because a busy CI runner (every test in parallel on 4 vCPUs) has taken 350 ms.
 #[tokio::test]
-async fn wait_for_events_returns_within_100_ms_of_a_commit() {
+async fn wait_for_events_wakes_on_the_push() {
     let pool = test_pool().await;
     events::start_listener(&std::env::var("TEST_DATABASE_URL").unwrap());
     let fake = FakeParcels::new();
@@ -313,7 +314,7 @@ async fn wait_for_events_returns_within_100_ms_of_a_commit() {
     let (found, returned) = waiter.await.unwrap();
     let latency = returned - committed;
     println!("commit → wait_for_events return: {latency:?}");
-    assert!(latency < Duration::from_millis(100), "{latency:?}");
+    assert!(latency < Duration::from_secs(1), "{latency:?}");
     assert_eq!((found.events.last().unwrap().id, found.last_id), (id, id));
 }
 
