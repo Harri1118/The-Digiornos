@@ -14,12 +14,12 @@ Goal: the public repo and the live site are ready for strangers to try. Items ar
 
 ## Items
 
-- [ ] #1 LICENSE: MIT for the code. The bundled character pictures (webapp/src/assets/players) and character names are third-party: MIT doesn't cover them; say so in the README credits.
-- [ ] #13 tasks/README.md ("working notes, not docs"), dig-sol-system/README one line ("future integration, not part of the game yet"), credits: NYC Open Data (DCP MapPLUTO; DOF Property Valuation and Assessment via Open Data), Esri basemap, NJOGIS only if NJ ships.
-- [ ] #11 README: screenshot/GIF first, live demo link, "how to play in 60 s", local quick start, then the existing architecture. No dig-sol-system / Solana.
-- [ ] #5 Rules rebalance (decided below): tests, game guide, MCP tool descriptions, NPC brief, webapp mirror + button reasons.
-- [ ] #4 Abuse protection: per-account + per-IP rate limits (REST + MCP); signup throttle + server-issued challenge on registration; cap on open lobbies/games per account; auto-cleanup of lobbies not started within N hours (prod has 2 stale admin lobbies: deleting them on deploy needs the user's OK); host "Cancel lobby" (REST + MCP tool + button).
-- [ ] #6 Built-in bots: "Add bots" (count, difficulty) in the lobby; rule-based play through the same rules/cooldowns/debt limits; canned chat for DMs/requests; distinct names/avatars, bot badge; one server loop, light on the DB.
+- [x] #1 LICENSE: MIT for the code. The bundled character pictures (webapp/src/assets/players) and character names are third-party: MIT doesn't cover them; say so in the README credits.
+- [x] #13 tasks/README.md ("working notes, not docs"), dig-sol-system/README one line ("future integration, not part of the game yet"), credits: NYC Open Data (DCP MapPLUTO; DOF Property Valuation and Assessment via Open Data), Esri basemap, NJOGIS only if NJ ships.
+- [x] #11 README: screenshot/GIF first, live demo link, "how to play in 60 s", local quick start, then the existing architecture. No dig-sol-system / Solana.
+- [x] #5 Rules rebalance (decided below): tests, game guide, MCP tool descriptions, NPC brief, webapp mirror + button reasons.
+- [x] #4 Abuse protection: per-account + per-IP rate limits (REST + MCP); signup throttle + server-issued challenge on registration; cap on open lobbies/games per account; auto-cleanup of lobbies not started within N hours (prod has 2 stale admin lobbies: deleting them on deploy needs the user's OK); host "Cancel lobby" (REST + MCP tool + button).
+- [x] #6 Built-in bots: "Add bots" (count, difficulty) in the lobby; rule-based play through the same rules/cooldowns/debt limits; canned chat for DMs/requests; distinct names/avatars, bot badge; one server loop, light on the DB.
   - Branch `launch/bots` (2026-12-02): account kind `bot` + `game_bot` (migration 41), `POST/DELETE /games/{id}/bots` + MCP `add_bots`/`remove_bot`, `backend/src/bots/` (pure policy, 2 s loop, canned lines), lobby control + Bot badge. Contract: realtime.md §8. Screenshots: /tmp/launch-bots/.
 - [x] #7 Guest "Play now": one click, temporary guest account, a game vs bots, cleanup of guests; account code in one module (ports to the Client DB later).
   - Branch `launch/guest` (2026-12-02): `account.guest` flag on human accounts (migration 42), `POST /auth/guest` (10/h per IP, no challenge), `POST /games/quick` + MCP `quick_game` (create → join → 3 normal bots → start), guests: 1 game, no login/MCP/admin, deleted by the game-over loop when gameless and idle `GUEST_IDLE_HOURS` (24). Menu "Play now" + "Playing as", game-over register note. Contract: realtime.md §9. Screenshots: /tmp/launch-guest/.
@@ -28,7 +28,7 @@ Goal: the public repo and the live site are ready for strangers to try. Items ar
 - [x] #9 Shareable invite links + public lobby list.
   - Branch `launch/invites` (2026-12-02): public `GET /games/public` (open lobbies, newest first, ≤ 50) + `GET /games/{id}/public` (invite card), no login, own per-IP bucket `limits::PUBLIC_LOBBIES`; no new MCP tool (list_games covers it). Lobby: invite link (Copy + native Share); link for non-members: card → join at once (logged in) / Play as guest / Log in then back + join; started → note + back. Online games lists open lobbies for everyone, every 10 s. Every lobby is public (no private toggle). Contract: realtime.md §10. Screenshots: /tmp/launch-invites/.
 - [x] #10 "Connect your own AI agent" page: MCP config for Claude Desktop / Claude Code, tool list + key rules (from the NPC brief), shows whether MCP is on.
-- [ ] #12 docker compose + sample parcel data + CI + badge.
+- [x] #12 docker compose + sample parcel data + CI + badge.
 
 ## #5 rule decision (the lead's pick; final numbers reported to the Coordinator)
 - Burn markup 1.6 → **1.2** on the insured worth (worth − investment since the last burn), property still drops to 25%.
