@@ -158,7 +158,7 @@ pub async fn join_game(
         .map(|(bbl, _)| *bbl)
         .collect();
     let parcel = parcels
-        .starting_property(&exclude, &starts)
+        .starting_property(game_id, &exclude, &starts)
         .await
         .map_err(parcel_api_down)?
         .ok_or_else(|| {
@@ -312,9 +312,9 @@ pub async fn start_game(
     tx.commit().await?;
 
     tracing::info!(%game_id, players, "game started");
-    // One game at a time (for now): the parcel store keeps only this game's parcels from here on.
+    // The parcel store makes sure it has this game's starting parcels (other games keep theirs).
     if let Err(err) = parcels.game_started(game_id, &starting).await {
-        tracing::error!(%game_id, error = %err, "clearing the parcel store failed (it keeps old parcels)");
+        tracing::error!(%game_id, error = %err, "storing the starting parcels failed (lookups will fetch them)");
     }
     if let Err(err) = market::refresh_game(pool, parcels, game_id).await {
         tracing::error!(%game_id, error = %err, "first market refresh failed (the loop will retry)");

@@ -123,7 +123,7 @@ pub async fn dev_properties(
             "amount must be between 1 and {MAX_AMOUNT}."
         )));
     }
-    let found = parcels.random_set(amount, &[]).await.map_err(|err| {
+    let found = parcels.random_set(None, amount, &[]).await.map_err(|err| {
         ApiError::new(StatusCode::BAD_GATEWAY, "Can't reach the parcel API.").log_as(format!(
             "parcel API random set failed (dev properties, amount {amount}): {err}"
         ))

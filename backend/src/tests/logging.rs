@@ -25,7 +25,7 @@ use crate::tests::{call, human, test_pool, token, unique_username};
 /// runtime, so the server tasks they spawn log here too), as JSON lines. Everything is on, at trace,
 /// except rmcp, which is held at warn as in the defaults (logging.rs says why).
 #[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl io::Write for Captured {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -62,7 +62,7 @@ impl io::Write for ThreadWriter {
 }
 
 /// Stops capturing on this thread when dropped.
-struct CaptureGuard;
+pub(crate) struct CaptureGuard;
 
 impl Drop for CaptureGuard {
     fn drop(&mut self) {
@@ -71,7 +71,7 @@ impl Drop for CaptureGuard {
 }
 
 impl Captured {
-    fn start(&self) -> CaptureGuard {
+    pub(crate) fn start(&self) -> CaptureGuard {
         static INSTALL: Once = Once::new();
         INSTALL.call_once(|| {
             tracing::subscriber::set_global_default(json_subscriber(
@@ -83,7 +83,7 @@ impl Captured {
         CAPTURE.with(|c| *c.borrow_mut() = Some(self.clone()));
         CaptureGuard
     }
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
     fn lines(&self) -> Vec<Value> {

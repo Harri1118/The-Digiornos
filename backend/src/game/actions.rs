@@ -54,7 +54,7 @@ pub async fn act(
     let me_id = member_id(pool, game_id, account).await?;
     game_over::refuse_unless_running(&game, now)?;
     // The address is only for the messages; it's static, so look it up before taking any locks.
-    let address = address_of(parcels, bbl).await;
+    let address = address_of(parcels, game_id, bbl).await;
 
     let mut tx = pool.begin().await?;
     // A share lock on the game: actions run side by side, but the game can't end mid-action

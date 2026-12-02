@@ -48,8 +48,14 @@ The repo holds three services:
 3. **Join** — `POST /games/{id}/join`. Each player gets the starting cash and one starting property,
    picked by the parcel API (`POST /startingProperties`, via `parcel_api::ParcelApi::starting_property`).
    `parcel_store/storing.rs` saves every parcel that enters a game to the SQLite store in the same step.
-4. **Start** — `POST /games/{id}/start` (2+ players). The game goes `in_progress`; the parcel store is
-   emptied down to this game's starting parcels (one game at a time, for now) and the first market
+   The store is **indexed per game**: `parcel` holds each BBL's JSON once, `game_parcel (game_id, bbl)`
+   says which games have it. Lookups are scoped to one game (a BBL the store doesn't have in that game
+   is checked against `game_property`: served and indexed if it's there, refused with a warn if not),
+   so games side by side never evict each other's parcels. At startup the index is synced from
+   `game_property` (backfills games it doesn't know, drops games gone from Postgres and the parcels
+   no game has). `/dev/properties` parcels belong to no game and aren't stored.
+4. **Start** — `POST /games/{id}/start` (2+ players). The game goes `in_progress`; the parcel store
+   makes sure it has the starting parcels (other games' parcels are untouched) and the first market
    refresh runs.
 5. **Actions** — `POST /games/{id}/properties/{bbl}/{buy|sell|invest|burn}`,
    `.../properties/{bbl}/transfer`, `/games/{id}/auctions` (+ `/bids`, `/pass`), `/games/{id}/flip`,
@@ -69,7 +75,8 @@ The repo holds three services:
      and upkeep (`penalties::tick`), pays income every 30 s (`income::tick`), prunes old events, ends
      games (time up, last player standing, debt past the limit) into PLACEMENT rows, and after
      `GAME_OVER_GRACE_SECONDS` tears the game down and purges its parcels from the store
-     (`purge_parcels`). All ticks are restart-safe: progress counters live in the database.
+     (`purge_parcels`: drops the game's index rows, then the parcels no other game has and no game
+     still in Postgres uses). All ticks are restart-safe: progress counters live in the database.
    - `game::presence::run` — Active/Disconnected per player (open WebSocket, or an agent's recent MCP
      call / open `wait_for_events`), emitted as `presence` events. In memory only.
 
@@ -87,7 +94,7 @@ src/
   mcp/             the MCP server: mod.rs (sessions, auth), tools.rs, character.rs
   admin/           editing characters (profiles), avatar uploads
   parcel_api/      HTTP client for parcelAPI behind a trait (fake.rs for tests)
-  parcel_store/    SQLite copy of the parcels in play; storing.rs wraps the client
+  parcel_store/    SQLite copy of the parcels in play, indexed per game; storing.rs wraps the client
   entities/        row types (account, profile, game/…)
   auth.rs          accounts, sessions, admins
   logging.rs       tracing setup + panic hook

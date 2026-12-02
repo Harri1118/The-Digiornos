@@ -170,7 +170,7 @@ pub async fn card(
     };
     // The address comes from the parcel API: look it up before taking any locks.
     let address = match target {
-        Err(bbl) => Some(match parcels.lookup(&[bbl]).await {
+        Err(bbl) => Some(match parcels.lookup(game_id, &[bbl]).await {
             Ok(found) => found.into_iter().next().map(|p| p.Address),
             Err(err) => {
                 tracing::warn!(bbl, error = %err, "parcel lookup failed; the card goes without the address");
@@ -374,7 +374,10 @@ pub async fn player_stats(
         .await?;
     drop(conn);
     let bbls: Vec<i64> = owned.iter().map(|o| o.bbl).collect();
-    let addresses: std::collections::HashMap<i64, String> = match parcels.lookup(&bbls).await {
+    let addresses: std::collections::HashMap<i64, String> = match parcels
+        .lookup(game_id, &bbls)
+        .await
+    {
         Ok(found) => found.into_iter().map(|f| (f.BBL, f.Address)).collect(),
         Err(err) => {
             tracing::warn!(%game_id, bbls = bbls.len(), error = %err, "parcel lookup failed; the stats go without addresses");

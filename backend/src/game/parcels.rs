@@ -40,7 +40,7 @@ pub async fn game_parcels(
     if in_game.is_empty() {
         return Ok(Vec::new());
     }
-    parcels.lookup(&in_game).await.map_err(|err| {
+    parcels.lookup(game_id, &in_game).await.map_err(|err| {
         ApiError::new(StatusCode::BAD_GATEWAY, "Can't reach the parcel API.").log_as(format!(
             "parcel API lookup failed (game {game_id}, {} BBLs): {err}",
             in_game.len()

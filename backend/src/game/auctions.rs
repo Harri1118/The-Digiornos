@@ -287,7 +287,7 @@ pub async fn start(
 ) -> ApiResult<AuctionResult> {
     let me_id = precheck(pool, account, game_id, now).await?;
     // Static, so looked up before any lock; stored on the auction for every later message.
-    let address = address_of(parcels, bbl).await;
+    let address = address_of(parcels, game_id, bbl).await;
     let (mut tx, _) = begin(pool, game_id, me_id, now).await?;
     let me = load_player(&mut tx, me_id, true).await?;
     let Some(property) = load_property(&mut tx, game_id, bbl, true).await? else {

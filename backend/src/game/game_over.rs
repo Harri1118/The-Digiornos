@@ -393,8 +393,8 @@ pub async fn teardown_if_due(
     Ok(true)
 }
 
-/// After a game is torn down: the parcel store (the backend's SQLite) drops every parcel that no
-/// game left in the database uses, so the next game starts from an empty store. Returns how many
+/// After a game is torn down: the parcel store (the backend's SQLite) drops this game's index and
+/// the parcels no other game has, never one a game left in the database uses. Returns how many
 /// it dropped.
 pub async fn purge_parcels(
     pool: &PgPool,

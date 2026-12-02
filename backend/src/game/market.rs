@@ -89,7 +89,7 @@ pub async fn refresh_game(
     let amount = rand::random_range(if listed == 0 { RESTOCK } else { ADD })
         .min((MAX_LISTED - listed).max(0) as usize);
     let new = parcels
-        .random_set(amount, &in_game)
+        .random_set(Some(game_id), amount, &in_game)
         .await
         .map_err(parcel_api_down)?;
 

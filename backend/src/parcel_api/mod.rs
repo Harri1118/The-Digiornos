@@ -81,26 +81,36 @@ pub fn strip_outlines(payload: &mut Value) {
 
 pub type ParcelResult<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
 
+/// The methods that serve a game take its id: the parcel store (`StoringParcelApi`) indexes and
+/// scopes its parcels by game; the parcel API itself ignores it.
 pub trait ParcelApi: Send + Sync {
-    /// One starting house: the cheapest real house near a random spot far from `keep_away_from`
-    /// (the other players' starts), never one of `exclude`. None if the catalogue has nothing left.
+    /// One starting house for a player joining `game_id`: the cheapest real house near a random
+    /// spot far from `keep_away_from` (the other players' starts), never one of `exclude`. None if
+    /// the catalogue has nothing left.
     fn starting_property<'a>(
         &'a self,
+        game_id: Uuid,
         exclude: &'a [i64],
         keep_away_from: &'a [i64],
     ) -> ParcelResult<'a, Option<Parcel>>;
-    /// Up to `amount` random parcels, none of them in `exclude`.
-    fn random_set<'a>(&'a self, amount: usize, exclude: &'a [i64])
-    -> ParcelResult<'a, Vec<Parcel>>;
-    /// These parcels (unknown BBLs are skipped).
-    fn lookup<'a>(&'a self, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>>;
-    /// A game just started with these starting properties. The parcel store (`StoringParcelApi`)
-    /// drops every other parcel; nothing to do for the parcel API itself.
+    /// Up to `amount` random parcels for `game_id` (None: for no game, e.g. dev properties), none
+    /// of them in `exclude`.
+    fn random_set<'a>(
+        &'a self,
+        game_id: Option<Uuid>,
+        amount: usize,
+        exclude: &'a [i64],
+    ) -> ParcelResult<'a, Vec<Parcel>>;
+    /// These parcels of `game_id` (unknown BBLs, and for the store BBLs not in that game, are skipped).
+    fn lookup<'a>(&'a self, game_id: Uuid, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>>;
+    /// A game just started with these starting properties: the parcel store makes sure it has
+    /// them; nothing to do for the parcel API itself.
     fn game_started<'a>(&'a self, _game_id: Uuid, _starting: &'a [i64]) -> ParcelResult<'a, ()> {
         Box::pin(async { Ok(()) })
     }
-    /// A game ended and was torn down: the parcel store drops every parcel but `keep` (those of
-    /// the games still in the database) and returns how many it dropped; 0 for the parcel API.
+    /// A game ended and was torn down: the parcel store drops its parcels that no other game has
+    /// (never one in `keep`: those of the games still in the database) and returns how many it
+    /// dropped; 0 for the parcel API.
     fn game_torn_down<'a>(&'a self, _game_id: Uuid, _keep: &'a [i64]) -> ParcelResult<'a, u64> {
         Box::pin(async { Ok(0) })
     }
@@ -155,6 +165,7 @@ impl HttpParcelApi {
 impl ParcelApi for HttpParcelApi {
     fn starting_property<'a>(
         &'a self,
+        _game_id: Uuid,
         exclude: &'a [i64],
         keep_away_from: &'a [i64],
     ) -> ParcelResult<'a, Option<Parcel>> {
@@ -170,6 +181,7 @@ impl ParcelApi for HttpParcelApi {
 
     fn random_set<'a>(
         &'a self,
+        _game_id: Option<Uuid>,
         amount: usize,
         exclude: &'a [i64],
     ) -> ParcelResult<'a, Vec<Parcel>> {
@@ -182,7 +194,7 @@ impl ParcelApi for HttpParcelApi {
         })
     }
 
-    fn lookup<'a>(&'a self, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>> {
+    fn lookup<'a>(&'a self, _game_id: Uuid, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>> {
         Box::pin(async move {
             if bbls.is_empty() {
                 return Ok(Vec::new()); // the API refuses an empty list

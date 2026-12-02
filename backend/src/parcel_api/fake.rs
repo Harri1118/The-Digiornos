@@ -4,6 +4,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use uuid::Uuid;
+
 use super::{ParcelApi, ParcelResult};
 use crate::parcel_api::Parcel;
 
@@ -66,6 +68,7 @@ impl FakeParcels {
 impl ParcelApi for FakeParcels {
     fn starting_property<'a>(
         &'a self,
+        _game_id: Uuid,
         exclude: &'a [i64],
         keep_away_from: &'a [i64],
     ) -> ParcelResult<'a, Option<Parcel>> {
@@ -85,6 +88,7 @@ impl ParcelApi for FakeParcels {
 
     fn random_set<'a>(
         &'a self,
+        _game_id: Option<Uuid>,
         amount: usize,
         exclude: &'a [i64],
     ) -> ParcelResult<'a, Vec<Parcel>> {
@@ -104,7 +108,7 @@ impl ParcelApi for FakeParcels {
         Box::pin(async move { Ok(left) })
     }
 
-    fn lookup<'a>(&'a self, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>> {
+    fn lookup<'a>(&'a self, _game_id: Uuid, bbls: &'a [i64]) -> ParcelResult<'a, Vec<Parcel>> {
         self.lookup_calls.fetch_add(1, Ordering::SeqCst);
         if self.down.load(Ordering::SeqCst) {
             return Box::pin(async {

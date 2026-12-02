@@ -1,6 +1,7 @@
 //! Parcels: saved to the parcel store (local SQLite) when they enter a game (join, market refresh),
 //! carried by the events that announce them, and served by POST /games/{id}/parcels (+ MCP
-//! get_parcels) from the store, with a fetch from the parcel API only as a fallback.
+//! get_parcels) from the store, with a fetch from the parcel API only as a fallback. The store is
+//! indexed per game: one game's start or end never evicts another's parcels.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -15,8 +16,8 @@ use uuid::Uuid;
 use crate::api::{self, AppState};
 use crate::entities::account::Account;
 use crate::game::{self, NewGame};
-use crate::parcel_api::ParcelApi;
 use crate::parcel_api::fake::{FIRST_BBL, FakeParcels};
+use crate::parcel_api::{Parcel, ParcelApi};
 use crate::parcel_store::ParcelStore;
 use crate::parcel_store::storing::StoringParcelApi;
 use crate::tests::mcp::{Client, mcp_on};
@@ -43,7 +44,7 @@ async fn setup() -> Setup {
     let fake = Arc::new(FakeParcels::new());
     let db = temp_db();
     let store = ParcelStore::open(&db).await.unwrap();
-    let parcels = Arc::new(StoringParcelApi::new(store, fake.clone()));
+    let parcels = Arc::new(StoringParcelApi::new(store, fake.clone(), pool.clone()));
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: parcels.clone(),
@@ -210,29 +211,229 @@ async fn all_stored(db: &Path) -> BTreeSet<i64> {
         .collect()
 }
 
-/// One game at a time: starting a game leaves only its parcels in the store.
-#[tokio::test]
-async fn a_start_leaves_only_the_new_games_parcels() {
-    let s = setup().await;
-    let (a, a_players) = lobby(&s.pool, s.parcels.as_ref(), 2).await;
-    game::start_game(&s.pool, s.parcels.as_ref(), &a_players[0], a)
+/// A lobby of 2 started through the store; returns the game and all its BBLs.
+async fn started(s: &Setup) -> (Uuid, BTreeSet<i64>) {
+    let (game_id, players) = lobby(&s.pool, s.parcels.as_ref(), 2).await;
+    game::start_game(&s.pool, s.parcels.as_ref(), &players[0], game_id)
         .await
         .unwrap();
-    let a_bbls = game_bbls(&s.pool, a).await;
+    (game_id, game_bbls(&s.pool, game_id).await)
+}
+
+/// Games side by side: B's start doesn't evict A's parcels, and A is still served from SQLite.
+#[tokio::test]
+async fn games_started_back_to_back_keep_their_own_parcels() {
+    let s = setup().await;
+    let (a, a_bbls) = started(&s).await;
     assert!(a_bbls.len() > 2, "starting properties + the first listings");
     assert_eq!(all_stored(&s.db).await, a_bbls);
-    // A parcel looked up by some other path (e.g. a status card), not in any game.
-    s.parcels.lookup(&[outside(&a_bbls)]).await.unwrap();
 
-    let (b, b_players) = lobby(&s.pool, s.parcels.as_ref(), 2).await;
-    game::start_game(&s.pool, s.parcels.as_ref(), &b_players[0], b)
-        .await
-        .unwrap();
-    let b_bbls = game_bbls(&s.pool, b).await;
+    let (b, b_bbls) = started(&s).await;
+    let both: BTreeSet<i64> = a_bbls.union(&b_bbls).copied().collect();
+    assert_eq!(
+        all_stored(&s.db).await,
+        both,
+        "A's parcels survive B's start"
+    );
+    // A market refresh in each game: still nobody evicted.
+    for game_id in [a, b] {
+        game::market::refresh_game(&s.pool, s.parcels.as_ref(), game_id)
+            .await
+            .unwrap();
+    }
+
+    let calls = s.fake.lookup_calls.load(Ordering::SeqCst);
+    for game_id in [a, b] {
+        let bbls: Vec<i64> = game_bbls(&s.pool, game_id).await.into_iter().collect();
+        let found = s.parcels.lookup(game_id, &bbls).await.unwrap();
+        assert_eq!(found.len(), bbls.len(), "every parcel of the game");
+    }
+    assert_eq!(
+        s.fake.lookup_calls.load(Ordering::SeqCst),
+        calls,
+        "no parcel API fallback for either game"
+    );
+}
+
+/// A BBL in two games stays until the last of them is torn down.
+#[tokio::test]
+async fn a_shared_parcel_stays_until_its_last_game_ends() {
+    let s = setup().await;
+    let (a, a_bbls) = started(&s).await;
+    let (b, b_bbls) = started(&s).await;
+    // The fake deals starting properties in order: both games' first start is FIRST_BBL.
+    let shared: BTreeSet<i64> = a_bbls.intersection(&b_bbls).copied().collect();
+    assert!(shared.contains(&FIRST_BBL), "{shared:?}");
+
+    // No keep list: what's tested is the index alone (the Postgres safety net is tested below).
+    s.parcels.game_torn_down(a, &[]).await.unwrap();
     assert_eq!(
         all_stored(&s.db).await,
         b_bbls,
-        "A's and the stray parcel are gone"
+        "A's own parcels go, B's stay"
+    );
+    let shared_vec: Vec<i64> = shared.iter().copied().collect();
+    let calls = s.fake.lookup_calls.load(Ordering::SeqCst);
+    assert_eq!(
+        s.parcels.lookup(b, &shared_vec).await.unwrap().len(),
+        shared.len()
+    );
+    assert_eq!(s.fake.lookup_calls.load(Ordering::SeqCst), calls);
+
+    s.parcels.game_torn_down(b, &[]).await.unwrap();
+    assert_eq!(
+        all_stored(&s.db).await,
+        BTreeSet::new(),
+        "B's, shared ones too"
+    );
+}
+
+/// A lookup for one game doesn't serve another game's parcels (and says so in the log).
+#[tokio::test]
+async fn a_lookup_serves_only_its_games_parcels() {
+    let s = setup().await;
+    let (a, a_bbls) = started(&s).await;
+    let (_b, b_bbls) = started(&s).await;
+    let only_b: Vec<i64> = b_bbls.difference(&a_bbls).copied().collect();
+    assert!(!only_b.is_empty());
+    assert_eq!(stored(&s.db, &b_bbls).await, b_bbls, "stored, for B");
+
+    let logs = crate::tests::logging::Captured::default();
+    let guard = logs.start();
+    let calls = s.fake.lookup_calls.load(Ordering::SeqCst);
+    let found = s.parcels.lookup(a, &only_b).await.unwrap();
+    drop(guard);
+    assert_eq!(found, vec![], "B's parcels aren't A's");
+    assert_eq!(s.fake.lookup_calls.load(Ordering::SeqCst), calls);
+    let text = logs.text();
+    assert!(
+        text.contains("parcels asked for a game they aren't in") && text.contains(&a.to_string()),
+        "{text}"
+    );
+    // A's own still are.
+    let first_of_a: Vec<i64> = a_bbls.iter().take(1).copied().collect();
+    assert_eq!(s.parcels.lookup(a, &first_of_a).await.unwrap().len(), 1);
+}
+
+/// /dev/properties deals parcels for no game: the store doesn't keep them.
+#[tokio::test]
+async fn dev_properties_are_not_stored() {
+    let s = setup().await;
+    let dealt = crate::game::dev::dev_properties(s.parcels.as_ref(), 20, None)
+        .await
+        .unwrap();
+    assert_eq!(dealt.len(), 20);
+    assert_eq!(all_stored(&s.db).await, BTreeSet::new());
+}
+
+/// A store file from before the per-game index (parcels, no `game_parcel`): at startup, the games
+/// in Postgres are indexed from `game_property`, their lookups are served from the file, and the
+/// parcels no game has are dropped.
+#[tokio::test]
+async fn startup_indexes_an_old_store_from_postgres() {
+    let pool = test_pool().await;
+    let fake = Arc::new(FakeParcels::new());
+    // Games joined straight through the parcel API: the store doesn't know them.
+    let (game_a, _) = lobby(&pool, fake.as_ref(), 2).await;
+    let (game_b, _) = lobby(&pool, fake.as_ref(), 3).await;
+    let a_bbls: Vec<i64> = game_bbls(&pool, game_a).await.into_iter().collect();
+    let b_bbls: Vec<i64> = game_bbls(&pool, game_b).await.into_iter().collect();
+
+    // The old file: the parcel table only, with both games' parcels and a stray (in no game).
+    let db = temp_db();
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    {
+        let old = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&db)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        sqlx::query(
+            "CREATE TABLE parcel (bbl INTEGER PRIMARY KEY, latitude REAL, longitude REAL, json TEXT NOT NULL)",
+        )
+        .execute(&old)
+        .await
+        .unwrap();
+        let mut old_bbls = a_bbls.clone();
+        old_bbls.extend(&b_bbls);
+        let stray = Parcel {
+            BBL: 42,
+            ..fake.get(FIRST_BBL).clone()
+        };
+        let mut parcels = fake.lookup(game_a, &old_bbls).await.unwrap();
+        parcels.push(stray);
+        for p in parcels {
+            sqlx::query("INSERT OR IGNORE INTO parcel (bbl, json) VALUES (?, ?)")
+                .bind(p.BBL)
+                .bind(serde_json::to_string(&p).unwrap())
+                .execute(&old)
+                .await
+                .unwrap();
+        }
+        old.close().await;
+    }
+
+    let fake = Arc::new(FakeParcels::new());
+    let store = ParcelStore::open(&db).await.unwrap();
+    let parcels = StoringParcelApi::new(store, fake.clone(), pool.clone());
+    let synced = parcels.sync_games().await.unwrap();
+    // Tests share the database: other games are indexed too, so only lower bounds hold.
+    assert!(
+        synced.added as usize >= a_bbls.len() + b_bbls.len(),
+        "{synced:?}"
+    );
+    assert!(synced.games >= 2, "{synced:?}");
+    assert!(synced.purged >= 1, "the stray: {synced:?}");
+    assert!(!all_stored(&db).await.contains(&42), "the stray is gone");
+
+    for (game_id, bbls) in [(game_a, &a_bbls), (game_b, &b_bbls)] {
+        assert_eq!(
+            parcels.lookup(game_id, bbls).await.unwrap().len(),
+            bbls.len()
+        );
+    }
+    assert_eq!(
+        fake.lookup_calls.load(Ordering::SeqCst),
+        0,
+        "served from the file"
+    );
+
+    // Again (the next restart): nothing new for these games.
+    let again = parcels.sync_games().await.unwrap();
+    assert_eq!(again.purged, 0, "{again:?}");
+}
+
+/// A store lost with its volume: the index comes back from Postgres at startup, and each game's
+/// parcels are fetched once, by the first lookup that needs them.
+#[tokio::test]
+async fn startup_indexes_an_empty_store_and_lookups_fill_it() {
+    let pool = test_pool().await;
+    let fake = Arc::new(FakeParcels::new());
+    let (game_id, _) = lobby(&pool, fake.as_ref(), 3).await;
+    let bbls: Vec<i64> = game_bbls(&pool, game_id).await.into_iter().collect();
+
+    let db = temp_db();
+    let parcels = StoringParcelApi::new(ParcelStore::open(&db).await.unwrap(), fake.clone(), pool);
+    parcels.sync_games().await.unwrap();
+    let before = fake.lookup_calls.load(Ordering::SeqCst);
+    assert_eq!(
+        parcels.lookup(game_id, &bbls).await.unwrap().len(),
+        bbls.len()
+    );
+    assert_eq!(
+        parcels.lookup(game_id, &bbls).await.unwrap().len(),
+        bbls.len()
+    );
+    assert_eq!(
+        fake.lookup_calls.load(Ordering::SeqCst),
+        before + 1,
+        "fetched once"
+    );
+    assert_eq!(
+        stored(&db, &bbls.iter().copied().collect()).await.len(),
+        bbls.len()
     );
 }
 
@@ -404,10 +605,14 @@ async fn opening_creates_a_missing_file_and_directory() {
 async fn stored_parcels_survive_a_restart() {
     let path = temp_db();
     let fake = FakeParcels::new();
-    let parcels = fake.lookup(&[FIRST_BBL, FIRST_BBL + 7]).await.unwrap();
+    let game_id = Uuid::new_v4();
+    let parcels = fake
+        .lookup(game_id, &[FIRST_BBL, FIRST_BBL + 7])
+        .await
+        .unwrap();
     {
         let store = ParcelStore::open(&path).await.unwrap();
-        store.put_many(&parcels).await.unwrap();
+        store.put_many(game_id, &parcels).await.unwrap();
     } // dropped: the "backend" stops
 
     let store = ParcelStore::open(&path).await.unwrap();
@@ -431,9 +636,9 @@ async fn stored_parcels_survive_a_restart() {
 
     // Through the backend after the "restart": no parcel API call for what's stored.
     let fake = Arc::new(FakeParcels::new());
-    let parcels_api = StoringParcelApi::new(store, fake.clone());
+    let parcels_api = StoringParcelApi::new(store, fake.clone(), test_pool().await);
     let found = parcels_api
-        .lookup(&[FIRST_BBL, FIRST_BBL + 7])
+        .lookup(game_id, &[FIRST_BBL, FIRST_BBL + 7])
         .await
         .unwrap();
     assert_eq!(found.len(), 2);
@@ -442,26 +647,33 @@ async fn stored_parcels_survive_a_restart() {
 
 #[tokio::test]
 async fn concurrent_misses_ask_the_parcel_api_once() {
+    let pool = test_pool().await;
     let fake = Arc::new(FakeParcels::new());
+    // Joined straight through the parcel API: the store has none of the game's parcels.
+    let (game_id, players) = lobby(&pool, fake.as_ref(), 3).await;
+    game::start_game(&pool, fake.as_ref(), &players[0], game_id)
+        .await
+        .unwrap();
+    let bbls: Vec<i64> = game_bbls(&pool, game_id).await.into_iter().collect();
     let store = ParcelStore::open(&temp_db()).await.unwrap();
-    let parcels = StoringParcelApi::new(store, fake.clone());
-    let bbls: Vec<i64> = (FIRST_BBL..FIRST_BBL + 50).collect();
+    let parcels = StoringParcelApi::new(store, fake.clone(), pool);
+    let before = fake.lookup_calls.load(Ordering::SeqCst);
     // Three clients loading the same game at once.
     let (a, b, c) = tokio::join!(
-        parcels.lookup(&bbls),
-        parcels.lookup(&bbls),
-        parcels.lookup(&bbls),
+        parcels.lookup(game_id, &bbls),
+        parcels.lookup(game_id, &bbls),
+        parcels.lookup(game_id, &bbls),
     );
+    let n = bbls.len();
     assert_eq!(
         (a.unwrap().len(), b.unwrap().len(), c.unwrap().len()),
-        (50, 50, 50)
+        (n, n, n)
     );
-    assert_eq!(fake.lookup_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(fake.lookup_calls.load(Ordering::SeqCst), before + 1);
 }
 
-/// When an ended game is torn down, the parcel store drops its parcels, keeping only those of the
-/// games still in the database (a lobby being joined meanwhile keeps its starting properties), so
-/// the next game starts from scratch.
+/// When an ended game is torn down, the parcel store drops its parcels, keeping those of the games
+/// still in the database (a lobby being joined meanwhile keeps its starting properties).
 #[tokio::test]
 async fn tearing_down_a_game_purges_its_parcels_from_the_store() {
     let s = setup().await;

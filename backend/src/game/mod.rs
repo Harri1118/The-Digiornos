@@ -131,8 +131,8 @@ async fn load_property(
 }
 
 /// The street address for messages; falls back to the BBL so a parcel API hiccup doesn't block play.
-async fn address_of(parcels: &dyn ParcelApi, bbl: i64) -> String {
-    match parcels.lookup(&[bbl]).await {
+async fn address_of(parcels: &dyn ParcelApi, game_id: Uuid, bbl: i64) -> String {
+    match parcels.lookup(game_id, &[bbl]).await {
         Ok(found) => found.into_iter().next().map(|p| p.Address),
         Err(err) => {
             tracing::warn!(bbl, error = %err, "parcel lookup failed; using the BBL as the address");

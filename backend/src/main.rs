@@ -35,12 +35,17 @@ async fn main() {
     let parcel_store = parcel_store::ParcelStore::open(std::path::Path::new(&parcel_db_path))
         .await
         .unwrap_or_else(|e| panic!("failed to open the parcel store at {parcel_db_path}: {e}"));
-    let parcels_stored = parcel_store.count().await.unwrap_or(-1);
-    let parcels: Arc<dyn parcel_api::ParcelApi> =
-        Arc::new(parcel_store::storing::StoringParcelApi::new(
-            parcel_store,
-            Arc::new(parcel_api::HttpParcelApi::new(&parcel_url)),
-        ));
+    let storing = parcel_store::storing::StoringParcelApi::new(
+        parcel_store,
+        Arc::new(parcel_api::HttpParcelApi::new(&parcel_url)),
+        pool.clone(),
+    );
+    // Index the games in Postgres the store doesn't know yet (e.g. a file from before the index).
+    if let Err(err) = storing.sync_games().await {
+        tracing::error!(error = %err, "parcel store backfill failed (lookups fetch what's missing)");
+    }
+    let parcels_stored = storing.count().await;
+    let parcels: Arc<dyn parcel_api::ParcelApi> = Arc::new(storing);
     tokio::spawn(game::market::run(pool.clone(), parcels.clone()));
     tokio::spawn(game::game_over::run(pool.clone(), parcels.clone(), grace));
     // Realtime: committed events pushed by Postgres (LISTEN/NOTIFY) to the WebSocket and MCP.
