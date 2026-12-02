@@ -120,7 +120,7 @@ For more information, read the Bun API docs in `node_modules/bun-types/docs/**.m
 
 ## Routing, settings, new-game setup (this project)
 
-- No router library: `frontend.tsx` switches on the path (`usePathname` in `src/lib/navigation.tsx`): `/admin` = the admin page (`src/admin/`); `/game` = a dev game (`GameProvider` + `App`); `/game/<uuid>` = an online game (`OnlineGameProvider` + the same `App`); anything else = the menu (`src/components/menu/`), where `/lobby/<uuid>` shows that online game's lobby. `App` is lazy-loaded so the menu doesn't mount ArcGIS. Navigate in-app with `navigate(path)` / `<Link to>` (pushState + popstate). `src/index.ts` serves index.html for `/*`, so reloads and direct visits to /game work (also with `bun run start` on Railway).
+- No router library: `frontend.tsx` switches on the path (`usePathname` in `src/lib/navigation.tsx`): `/admin` = the admin page (`src/admin/`); `/agents` = how to connect your own AI agent (`src/agents/`); `/game` = a dev game (`GameProvider` + `App`); `/game/<uuid>` = an online game (`OnlineGameProvider` + the same `App`); anything else = the menu (`src/components/menu/`), where `/lobby/<uuid>` shows that online game's lobby. `App` is lazy-loaded so the menu doesn't mount ArcGIS. Navigate in-app with `navigate(path)` / `<Link to>` (pushState + popstate). `src/index.ts` serves index.html for `/*`, so reloads and direct visits to /game work (also with `bun run start` on Railway).
 - `GameProvider` mounts fresh on every visit to /game: a new local game from the stored setup.
 - User settings (display name 1–24 chars, not a bot character's name; profile icon id from `src/data/profileIcons.ts`) and the new-game setup (`{ botIds, startingBalance, durationMinutes: number | null, dev }`, the backend's POST /games shape) live in localStorage via `src/game/setup.ts` (pure helpers + `load*/save*`, tested). Stored values are cleaned on read (unknown → defaults).
 - Local games are always dev games (no time limit); timed games are online only. Online, `clock` comes from the server's `started_at` / `ends_at`.
@@ -163,6 +163,12 @@ For more information, read the Bun API docs in `node_modules/bun-types/docs/**.m
 - Agents: snapshot `players[].kind` / `standings[].kind` → `Player.isAgent`; `<AiBadge />` next to their name (opponents, lobby, scoreboard / final standings). A 404 (game gone) → menu with a note (`lib/menuNote.ts`). No Menu button online.
 - Chat commands match characters' nicknames too (`game/nicknames.ts`, tested: `/dm tony` finds Anthony Soprano); suggestions always show and insert the display name.
 - Temporary: the header's "Properties JSON" tab (`components/ui/propertiesJson.tsx`, `debugProperties` in the context: the `Property` objects, whole parcel included, in both modes; tested with `renderToStaticMarkup`). Remove once the map shows the parcels.
+
+## Agents page (this project)
+
+- `/agents` (`src/agents/`): "Connect your AI", public, linked from the menu (one `menu-btn` link). Status from the public `GET /settings/mcp` (`api.mcpSetting`: on / off by the admin / unreachable); copy-paste configs built from `BACKEND_URL + "/mcp"` (Claude Code `claude mcp add --transport http`; Claude Desktop: Customize → Connectors → Add custom connector (recommended; needs a public https URL on 443, the page warns otherwise), or `claude_desktop_config.json` + `npx -y mcp-remote <url>` as the local fallback; any client: streamable HTTP + `session_token`); how it works, key rules and limits (summarised from the server's `game_guide()` in `backend/src/mcp/character.rs` and `limits.rs`: change them together); the characters (roster) and the tools.
+- The tool list is static (`src/agents/tools.ts`, grouped); `tools.test.ts` parses `backend/src/mcp/tools.rs` (`async fn <name>(` after each `#[tool…]`) and fails when they differ: a new MCP tool needs a line there.
+- `AgentsView` is pure (status, url, characters as props) and render-tested with `renderToStaticMarkup`; CSS: the "Agents page" section in `index.css`. The page scrolls inside `.menu` (height 100%), so Playwright `fullPage` screenshots cut off: use a tall viewport instead.
 
 ## Admin (this project)
 

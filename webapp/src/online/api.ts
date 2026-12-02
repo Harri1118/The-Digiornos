@@ -299,6 +299,8 @@ export const api = {
     backend<ServerActionResult>(`/games/${gameId}/properties/${bbl}/${action}`, { method: "POST", token }),
   flip: (token: string, gameId: string) => backend<FlipResult>(`/games/${gameId}/flip`, { method: "POST", token }),
   profiles: () => backend<ServerProfile[]>("/profiles"),
+  // Public: whether the admin has agents (MCP) switched on.
+  mcpSetting: () => backend<{ enabled: boolean }>("/settings/mcp"),
   myRecord: (token: string) => backend<GameRecord>("/me/record", { token }),
   transfer: (token: string, gameId: string, bbl: number, toPlayerId: string) =>
     backend<ServerActionResult>(`/games/${gameId}/properties/${bbl}/transfer`, { method: "POST", body: { to_player_id: toPlayerId }, token }),

@@ -1124,6 +1124,195 @@ a.menu-btn {
 }
 
 /* ==========================================================================
+   Agents page (/agents): MCP status, copy-paste configs, how it works, the tool list
+   ========================================================================== */
+
+.agents-layout {
+  display: grid;
+  gap: 24px;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 6vh 24px 48px;
+}
+
+.agents-lead {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.agents-section {
+  display: grid;
+  gap: 14px;
+  max-width: none;
+}
+
+.agents-section > .menu-panel-title {
+  margin-bottom: 0;
+}
+
+.agents-block {
+  display: grid;
+  gap: 8px;
+}
+
+.agents-subtitle {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.agents-text,
+.agents-steps,
+.agents-list {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.agents-steps,
+.agents-list {
+  display: grid;
+  gap: 6px;
+  padding-left: 1.4em;
+}
+
+.agents-section code {
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  background: var(--bg-surface);
+  border-radius: 4px;
+}
+
+/* On / off / unreachable, as a pill-like line */
+.agents-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+.agents-status.is-on {
+  color: var(--chat-ok-text);
+  border-color: var(--nearby-border);
+  background: var(--nearby-bg);
+}
+
+.agents-status.is-off,
+.agents-status.is-unreachable {
+  color: var(--chat-error-text);
+  border-color: var(--chat-error-border);
+}
+
+/* A snippet and its Copy button: side by side, the button under it on narrow screens */
+.agents-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.agents-code {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  background: var(--bg-page);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.agents-section .agents-code code {
+  padding: 0;
+  font-size: inherit;
+  background: none;
+}
+
+.agents-copy-btn {
+  justify-content: center;
+  min-width: 100px;
+}
+
+.agents-copy-note {
+  grid-column: 1 / -1;
+}
+
+.agents-characters summary {
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agents-characters summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.agents-character-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 6px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  font-size: 0.88rem;
+  list-style: none;
+}
+
+.agents-tool-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 8px 24px;
+}
+
+.agents-tools {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.agents-tool dt {
+  font-size: 0.88rem;
+}
+
+.agents-tool dd {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+@media (max-width: 560px) {
+  .agents-copy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agents-copy-btn {
+    justify-self: start;
+  }
+
+  .agents-tool-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
    Site header
    ========================================================================== */
 

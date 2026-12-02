@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Globe, Info, LogIn, LogOut, Play, Settings, ShieldCheck, UserRound, X } from "lucide-react";
+import { Bot, Globe, Info, LogIn, LogOut, Play, Settings, ShieldCheck, UserRound, X } from "lucide-react";
 import { loadSettings, type UserSettings } from "@/game/setup";
 import { useRoster } from "@/data/roster";
 import { byName } from "@/lib/names";
@@ -129,6 +129,9 @@ export default function Menu() {
             {panelButton("online", "Online games", <Globe size={18} aria-hidden="true" />)}
             {panelButton("account", "Account", <UserRound size={18} aria-hidden="true" />)}
             {panelButton("settings", "Settings", <Settings size={18} aria-hidden="true" />)}
+            <Link to="/agents" className="menu-btn">
+              <Bot size={18} aria-hidden="true" /> Connect your AI
+            </Link>
             {/* Only for admins (GET /me's is_admin): the MCP switch and the characters */}
             {session?.account.is_admin && (
               <Link to="/admin" className="menu-btn">
