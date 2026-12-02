@@ -9,7 +9,7 @@ import type { NewsItem, NewsKind } from "@/data/sampleNews";
 
 export const NEARBY_DISCOUNT = 0.1;   // buying a property close by costs 10% less
 export const SELL_MARKUP = 1.3;       // selling pays 30% over the property's worth (not over what investing added since the last burn)
-export const BURN_MARKUP = 1.6;       // burning pays 60% over its insured worth (not what investing added since the last burn)
+export const BURN_MARKUP = 1.2;       // burning pays 20% over its insured worth (not what investing added since the last burn)
 export const BURNT_WORTH = 0.25;      // a burnt property is worth 25% of what it was
 export const FORECLOSURE_FROM_BURN = 4;   // from a property's 4th burn on...
 export const FORECLOSURE_CHANCE = 0.5;    // ...each burn has a 50% chance of foreclosure (no payout)
@@ -68,6 +68,10 @@ export const sellPrice = (p: Property) => p.worth + Math.round((SELL_MARKUP - 1)
 // Insurance pays on the worth investments haven't added since the last burn: otherwise investing
 // $5,000 (+$6,250 worth) and burning would pay $10,000, doubling your money every cycle.
 export const burnPayout = (p: Property) => Math.round(Math.max(0, p.worth - p.uninsured) * BURN_MARKUP);
+// One insurance claim per ownership (backend rules.rs claimed_message): after burning a property, its
+// owner can't burn it again while they own it, even repaired. Any change of owner clears the claim.
+export const insuranceClaimedError = (p: Property) =>
+    `You already claimed the insurance on ${p.address}: it can't be burnt again while you own it.`;
 // Why it can't be burnt yet (the server's message, with the real time left as m:ss, rounded up), or null.
 export function burnWaitError(p: Property, now: number): string | null {
     const left = p.burnable_at ? Math.ceil((Date.parse(p.burnable_at) - now) / 1000) : 0;
@@ -130,7 +134,7 @@ export function buy(s: GameState, id: number, nearby: boolean): Result {
     const price = buyPrice(p, nearby);
     const buyer = me(s);
     if (buyer.balance < price) return fail(`Not enough money: ${p.address} costs ${usd(price)}.`);
-    let next = setProperty(s, id, { owned_by: s.meId });
+    let next = setProperty(s, id, { owned_by: s.meId, insurance_claimed: false });
     next = setPlayer(next, s.meId, { balance: buyer.balance - price });
     next = addNews(next, "sale", `${buyer.name} bought ${p.address} for ${usd(price)}.`);
     return { ok: true, state: next, message: `Bought ${p.address} for ${usd(price)}.` };
@@ -141,7 +145,7 @@ export function sell(s: GameState, id: number): Result {
     if (typeof p === "string") return fail(p);
     const price = sellPrice(p);
     const seller = me(s);
-    let next = setProperty(s, id, { owned_by: null });
+    let next = setProperty(s, id, { owned_by: null, insurance_claimed: false });
     next = setPlayer(next, s.meId, { balance: seller.balance + price });
     next = addNews(next, "sale", `${seller.name} sold ${p.address} for ${usd(price)}.`);
     return { ok: true, state: next, message: `Sold ${p.address} for ${usd(price)}.` };
@@ -152,6 +156,8 @@ export function burn(s: GameState, id: number, rng: Rng, now = Date.now()): Resu
     if (typeof p === "string") return fail(p);
     const owner = me(s);
     if (isJailed(owner)) return fail(JAIL_MESSAGE);
+    // Before "already burnt": repairing it wouldn't help.
+    if (p.insurance_claimed) return fail(insuranceClaimedError(p));
     if (p.status_health === HEALTH.DISREPAIR) return fail(`${p.address} is already burnt: invest to repair it first.`);
     const wait = burnWaitError(p, now);
     if (wait) return fail(wait);
@@ -160,7 +166,7 @@ export function burn(s: GameState, id: number, rng: Rng, now = Date.now()): Resu
     if (rng() < foreclosureChance(p)) {
         // The bank seizes it: no payout, no owner, and off the market for good.
         const foreclosures = owner.foreclosures + 1;
-        let next = setProperty(s, id, { owned_by: null, foreclosed: true, burns, status_health: HEALTH.DISREPAIR, uninsured: 0 });
+        let next = setProperty(s, id, { owned_by: null, foreclosed: true, burns, status_health: HEALTH.DISREPAIR, uninsured: 0, insurance_claimed: false });
         next = setPlayer(next, s.meId, { foreclosures });
         next = addNews(next, "foreclosure", `The bank foreclosed on ${p.address} after ${owner.name} burned it ${burns} times.`);
         let message = `The bank foreclosed on ${p.address}: no insurance payout, and it's off the market for good.`;
@@ -173,7 +179,7 @@ export function burn(s: GameState, id: number, rng: Rng, now = Date.now()): Resu
     }
 
     const payout = burnPayout(p);
-    let next = setProperty(s, id, { burns, status_health: HEALTH.DISREPAIR, worth: Math.round(p.worth * BURNT_WORTH), uninsured: 0 });
+    let next = setProperty(s, id, { burns, status_health: HEALTH.DISREPAIR, worth: Math.round(p.worth * BURNT_WORTH), uninsured: 0, insurance_claimed: true });
     next = setPlayer(next, s.meId, { balance: owner.balance + payout });
     next = addNews(next, "burn", `${owner.name} burned ${p.address} and collected ${usd(payout)} in insurance.`);
     return { ok: true, state: next, message: `Burned ${p.address} and collected ${usd(payout)} in insurance.` };
@@ -202,7 +208,7 @@ export function transfer(s: GameState, id: number, toId: string): Result {
     if (isJailed(from)) return fail(JAIL_MESSAGE);
     const to = playerById(s, toId);
     if (!to || to.id === s.meId) return fail("Pick another player to transfer to.");
-    let next = setProperty(s, id, { owned_by: to.id });
+    let next = setProperty(s, id, { owned_by: to.id, insurance_claimed: false });
     next = addNews(next, "transfer", `${from.name} transferred ${p.address} to ${to.name}.`);
     return { ok: true, state: next, message: `Transferred ${p.address} to ${to.name}.` };
 }
@@ -241,7 +247,7 @@ export function settleAuction(s: GameState, id: number, winnerId: string | null,
         const next = addNews(closed, "auction", `The auction for ${p.address} fell through: ${winner.name} couldn't pay.`);
         return { ok: true, state: next, message: `${winner.name} couldn't cover ${usd(amount)}: you keep ${p.address}.` };
     }
-    let next = setProperty(closed, id, { owned_by: winner.id });
+    let next = setProperty(closed, id, { owned_by: winner.id, insurance_claimed: false });
     next = setPlayer(next, winner.id, (w) => ({ balance: w.balance - amount }));
     next = setPlayer(next, seller.id, (w) => ({ balance: w.balance + amount }));
     next = addNews(next, "sale", `${winner.name} won ${p.address} at auction for ${usd(amount)}.`);

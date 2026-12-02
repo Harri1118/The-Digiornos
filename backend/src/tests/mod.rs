@@ -12,6 +12,7 @@ mod dev;
 mod game_over;
 mod games;
 mod income;
+mod insurance_claim;
 mod live;
 mod logging;
 mod mcp;

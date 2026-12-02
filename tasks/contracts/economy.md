@@ -194,7 +194,7 @@ Per in-game hour, a property costs 2% of its worth + $50, i.e. ~2.5%/h on a medi
 So the careful player never goes negative, and the over-extended one does. The fix is always the same: **sell** (1.3× worth, §2d) to get back above $0, so debt is a liquidity crunch, not a death sentence. That's the window the debt rule gives (a third of the game's length, §2.2). The rule of thumb for players: keep enough cash for the rest of the game's charges.
 - Why 2% and not 3%: over a 30-min game, 2% × 14 = 28% of a property's worth, just under the 30% sell markup, so holding still beats nothing but loses to flipping. At 3% (42%), holding anything all game would be a guaranteed loss.
 - Why a $50 flat base, not more: the starting house is worth ~$1k; at $200/h, upkeep alone would cost more than the house over a 30-min game.
-- Why $150 per burn ×2 in Disrepair: a burn pays 1.6× insured worth (§2c) (≈ $15.6k on a median listing). Upkeep should make a scorched portfolio a real liability (~$1k/h per thrice-burnt, unrepaired property) without cancelling the burn payout itself.
+- Why $150 per burn ×2 in Disrepair: a burn pays 1.2× insured worth (§2c; 1.6× before 2026-12-02) (≈ $11.7k on a median listing). Upkeep should make a scorched portfolio a real liability (~$1k/h per thrice-burnt, unrepaired property) without cancelling the burn payout itself.
 - The scenarios scale with the $50k / $250k balances (the charges are proportional to what you hold).
 
 ### 2.4 `in_debt_since` (set and clear)
@@ -220,10 +220,10 @@ When a player goes from ≥ $0 to < $0 (any cause), news (`debt`): `<name> is in
 
 ## 2c. Burn insurance (user decision, 2026-11-11: closes the invest → burn loop)
 - **The exploit:** Invest spends $5,000 for +$6,250 of worth, Burn paid 1.6 × worth, investing repairs a burnt property, and neither has a cooldown: each $5k invested came back as $10k by burning, doubling your money every cycle.
-- **The rule: investment since the last burn isn't insured.** Each property has `uninsured` (`game_property.uninsured bigint NOT NULL DEFAULT 0`, migration 38): every Invest adds `round(INVEST_STEP × INVEST_RETURN)` = $6,250; a burn (paid or foreclosed) resets it to 0. **Burn pays `round(BURN_MARKUP × max(0, worth − uninsured))`.** `vested` (lifetime total: Enhanced, renovations) is unchanged.
+- **The rule: investment since the last burn isn't insured.** Each property has `uninsured` (`game_property.uninsured bigint NOT NULL DEFAULT 0`, migration 38): every Invest adds `round(INVEST_STEP × INVEST_RETURN)` = $6,250; a burn (paid or foreclosed) resets it to 0. **Burn pays `round(BURN_MARKUP × max(0, worth − uninsured))`, `BURN_MARKUP` = 1.2** (1.6 until the 2026-12-02 rebalance, §2f). `vested` (lifetime total: Enhanced, renovations) is unchanged.
 - Unchanged: a burnt property is still worth `BURNT_WORTH` (25%) of its whole worth; foreclosure and jail odds; investing still raises worth (+$1,250 net worth per $5k) and earns income (selling it: §2d).
 - It's the property's: it stays when the property changes hands (sell → market → buy, auction, transfer, an out player's properties going back on the market), so a pumped property can't be handed to someone else to burn at full value.
-- Example: a $10,000 lot, invest twice → worth $22,500, uninsured $12,500 → burn pays 1.6 × 10,000 = **$16,000**, worth → $5,625, uninsured → 0. Invest (repairs) → worth $11,875, uninsured $6,250 → the next burn pays 1.6 × 5,625 = **$9,000**.
+- Example: a $10,000 lot, invest twice → worth $22,500, uninsured $12,500 → burn pays 1.2 × 10,000 = **$12,000**, worth → $5,625, uninsured → 0. Invest (repairs) → worth $11,875, uninsured $6,250 → its burner can't burn it again (§2f); a later owner's burn pays 1.2 × 5,625 = **$6,750**.
 - `uninsured` is on every property in the snapshot (REST and MCP `get_game`); the webapp's "Burn (Collect Insurance)" quote uses the same formula (`burnPayout` in `webapp/src/game/rules.ts`).
 
 ---
@@ -244,6 +244,20 @@ When a player goes from ≥ $0 to < $0 (any cause), news (`debt`): `<name> is in
 - **Refusal** (409, REST and MCP `burn`): `Insurance waiting period: you can burn <address> in <m:ss> (owners must hold a property 2 in-game hours first).` `m:ss` = real time left, rounded up to the second.
 - **Snapshot** (REST and MCP `get_game`) and action results: every property has `acquired_at` and `burnable_at` (= `acquired_at` + 2 game hours; null with no owner). The webapp disables Burn with the same message and a live countdown (`burnWaitError` in `webapp/src/game/rules.ts`); offline dev games have no game hours, so their properties have no `burnable_at` and no wait.
 - The MCP game guide and the `burn` tool description say so.
+
+---
+
+## 2f. Burn rebalance: 1.2× and one claim per ownership (lead's decision, 2026-12-02: public-launch backlog #5)
+- **The exploits** (live agent games, despite §2c–2e): *buy-then-burn*: buy a listing at W, wait 2 game hours, burn for 1.6W and keep it at 25% (≈ +85% per cycle). *Repair-then-reburn*: after a burn, invest $5k (repairs it) and burn again at once: 1.6× the burnt worth for $5k, because the §2e wait only counts from acquisition.
+- **The rules:** (1) `BURN_MARKUP` 1.6 → **1.2** on the insured worth (§2c formula unchanged; `BURNT_WORTH` stays 25%). (2) **One insurance claim per ownership:** once an owner has burnt a property, they can't burn it again while they own it, burnt or repaired. A change of owner resets it (buy, transfer, auction win, an out player's properties released to the market, sell → someone buys).
+- **`game_property.insurance_claimed boolean NOT NULL DEFAULT false`** (migration 40). Set by a burn (`rules::burn`, paid or foreclosed); cleared in the same places `acquired_at` is set or cleared: `game::act` whenever the owner changes (buy, sell, transfer, foreclosure), auction settlement when the winner differs from the seller (a seller who keeps it on no bids keeps their claim), and the out-player release. Invariant: false whenever the property has no owner (so a foreclosed property reads false). Joins insert false; nothing can be burnt in the lobby, so `start_game` needs no reset. Games under way start at false (nothing recorded who burnt what).
+- **Refusal** (409, REST and MCP `burn`): `You already claimed the insurance on <address>: it can't be burnt again while you own it.` **Order:** owned / not on auction → jail → **claimed** → already burnt → waiting period. Before "already burnt" (whose text says "invest to repair it first", which wouldn't help here); before the waiting period because it's permanent while the wait is temporary (and since a burn keeps `acquired_at`, the wait is always over by then anyway).
+- **Snapshot** (REST and MCP `get_game`) and action results: every property has `insurance_claimed`. The webapp disables Burn with the same message (`insuranceClaimedError` in `webapp/src/game/rules.ts`, which mirrors the rule for offline dev games); its tooltip says "once while you own it". The MCP guide and `burn` tool say so.
+- **The numbers** (W = price paid; ignoring income, tax and upkeep):
+  - Buy W → wait 2 game hours → burn: cash **+0.2W** (1.2W − W) and a burnt asset worth 0.25W (sellable for 0.325W: total +0.525W after another trade cooldown). Before: +0.6W cash + the 0.25W asset. Buy → sell: +0.3W.
+  - Repair-then-reburn by the same owner: **impossible.**
+  - Ally chain (A burns, transfers the shell to B, B waits 2 game hours, repairs for $5k and burns, transfers back…): burn *k* pays 1.2 × 0.25^k × W for $5,000 + 2 game hours, so the whole chain is bounded by 1.2W × (1 + ¼ + 1/16 + …) = **1.6W**, and from the 4th burn each one risks foreclosure (50%). W = $100,000: A +$120,000; B (−$5,000 repair) +$30,000 → +$25,000; A again (−$5,000) +$9,376 → +$4,376; the 4th burn would pay $4,219 for $5,000 with a 50% foreclosure risk. A step only breaks even above W ≈ $16,667 × 4^(k−1), and a 10-minute game has 5 game hours, so at most two extra burns.
+- Tests: `rules.rs` (1.2× payout, the claim with burnt/repaired/jailed), `tests/insurance_claim.rs` (same owner refused after a repair; transfer, sale → buy, auction win give a fresh claim after the new owner's wait; no-bids keeps it; out-player release and foreclosure clear it), `tests/burn_insurance.rs`, `webapp/src/game/rules.test.ts`, `rightSidePanel.test.tsx`.
 
 ---
 
@@ -338,6 +352,7 @@ Results are the same JSON as REST. Errors carry the same message text. The MCP g
 
 - **22 `out_players`**: `auction.status` CHECK + `cancelled`; `bid.voided_at timestamptz`; and `game_event.type` CHECK rebuilt with realtime's `presence` (20 had rewritten it without it).
 - Also in 20: `auction.address text` (the street address, stored at the start).
+- **40 `insurance_claimed`**: `game_property.insurance_claimed boolean NOT NULL DEFAULT false` (§2f).
 - **39 `burn_wait`**: `game_property.acquired_at timestamptz` (§2e), backfilled to the game's start on owned properties.
 - **38 `burn_insurance`**: `game_property.uninsured bigint NOT NULL DEFAULT 0` (§2c; also excluded from the sale markup, §2d).
 - **37 `income`**: `game.income_ticks_paid int NOT NULL DEFAULT 0`; `ledger_entry_reason_check` + `income` (keeps every earlier reason).

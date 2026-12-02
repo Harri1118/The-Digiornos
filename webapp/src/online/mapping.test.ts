@@ -13,7 +13,7 @@ const serverPlayer = (extra: Partial<ServerPlayer> = {}): ServerPlayer => ({
 const serverProperty = (extra: Partial<ServerProperty> = {}): ServerProperty => ({
   game_id: "g1", bbl: 4002150015, owner_player_id: "p1", worth: 11_800, health: "intact", listed_at: null,
   vested: 0, uninsured: 0, apy: 0, burns: 0, foreclosed: false, on_auction: false,
-  acquired_at: null, burnable_at: null, ...extra,
+  acquired_at: null, burnable_at: null, insurance_claimed: false, ...extra,
 });
 // A whole parcel, as the parcel API sends it (and the backend passes on).
 const parcel = (bbl: number): Parcel => ({
@@ -53,12 +53,12 @@ describe("toPlayer", () => {
 describe("toProperty", () => {
   test("with its parcel: the game state, and every parcel field as sent", () => {
     const sent = parcel(4002150015);
-    const p = toProperty(serverProperty({ health: "burnt", burns: 2, vested: 5000, uninsured: 6250, apy: 0.05, listed_at: "2026-11-11T10:05:00Z", burnable_at: "2026-11-11T10:09:00Z" }), sent);
+    const p = toProperty(serverProperty({ health: "burnt", burns: 2, vested: 5000, uninsured: 6250, apy: 0.05, listed_at: "2026-11-11T10:05:00Z", burnable_at: "2026-11-11T10:09:00Z", insurance_claimed: true }), sent);
     expect(p).toEqual({
       id: 4002150015, game_id: "g1", address: "41-29 38 STREET", owned_by: "p1", worth: 11_800, status_health: HEALTH.DISREPAIR,
       details: sent, listed_at: "2026-11-11T10:05:00Z",
       burns: 2, vested: 5000, uninsured: 6250, apy: 0.05, foreclosed: false, on_auction: false,
-      burnable_at: "2026-11-11T10:09:00Z",
+      burnable_at: "2026-11-11T10:09:00Z", insurance_claimed: true,
     });
     // Nothing dropped, the outline included, and any field the parcel API adds later.
     const extra = { ...sent, PropertyType: "Multi-family walk-up", PropertyTypeSource: "bldgclass", YearBuilt: 1931, NewField: 7 } as Parcel;

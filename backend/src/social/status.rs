@@ -460,6 +460,7 @@ mod tests {
             foreclosed: false,
             on_auction: false,
             acquired_at: None,
+            insurance_claimed: false,
             burnable_at: None,
         }
     }

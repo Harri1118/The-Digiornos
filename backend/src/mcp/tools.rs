@@ -600,8 +600,9 @@ impl DigiornosMcp {
     }
 
     #[tool(
-        description = "Burn your property for 1.6x the worth not added by investments since its last burn (worth - uninsured) in insurance; it stays yours, burnt, at 25% worth. \
-                          Only once you've held it 2 in-game hours (its burnable_at in get_game). \
+        description = "Burn your property for 1.2x the worth not added by investments since its last burn (worth - uninsured) in insurance; it stays yours, burnt, at 25% worth. \
+                          Only once you've held it 2 in-game hours (its burnable_at in get_game), and once per ownership: \
+                          after burning it you can't burn it again while you own it, even repaired (insurance_claimed). \
                           From its 4th burn, 50% chance the bank forecloses (no payout)."
     )]
     async fn burn(

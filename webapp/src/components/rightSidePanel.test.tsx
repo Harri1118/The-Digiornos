@@ -34,7 +34,16 @@ test("Burn is disabled during the insurance waiting period, with the countdown a
 test("Burn is enabled once burnable_at has passed", () => {
     const button = burnButton(render(prop({ burnable_at: new Date(Date.now() - 1000).toISOString() })));
     expect(button).not.toContain("disabled");
-    expect(button).toContain('title="Collect 60% over its worth in insurance"');
+    expect(button).toContain('title="Collect 20% over its worth in insurance; once while you own it"');
+});
+
+test("Burn is disabled once I've claimed the insurance, repaired or not, with the reason", () => {
+    const reason = 'title="You already claimed the insurance on 1320 BROADWAY: it can\'t be burnt again while you own it."';
+    for (const health of [HEALTH.DISREPAIR, HEALTH.INTACT]) {
+        const button = burnButton(render(prop({ insurance_claimed: true, status_health: health })));
+        expect(button).toContain("disabled");
+        expect(button).toContain(reason);
+    }
 });
 
 test("a listing someone invested in says so; one nobody did doesn't", () => {

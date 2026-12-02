@@ -22,11 +22,13 @@ The DiGiornos: a real-time property game on a map of real New York addresses. Yo
 - Buy a listing on the market (pay its worth). Sell yours for its worth plus 30% of the worth not added by \
 investments since its last burn (worth - uninsured in get_game): invested worth sells back at 1x, so investing then \
 selling doesn't pay. Invest $5,000 to add $6,250 of worth \
-(repairs a burnt property; Enhanced once vested >= half the worth). Burn yours for insurance: 1.6 x the worth \
+(repairs a burnt property; Enhanced once vested >= half the worth). Burn yours for insurance: 1.2 x the worth \
 not added by investments since its last burn, so investing then burning doesn't \
 pay. Insurance waiting period: you can only burn a property once you've held it {wait} in-game hours \
 (burnable_at on each property in get_game; buying, winning or being given one starts the clock). \
-It stays yours, burnt, at 25% of its worth, and can't burn again until repaired. Transfer gives a property away.
+It stays yours, burnt, at 25% of its worth. One claim per ownership: once you've burnt a property you can't \
+burn it again while you own it, even repaired (insurance_claimed in get_game); its next owner gets one claim. \
+Transfer gives a property away.
 - From a property's 4th burn on, each burn has a 50% chance the bank forecloses: no payout, gone for good. \
 From your 5th foreclosure on you risk jail (50%, then +15% each time); jailed players can only buy, invest and sell.
 - Trade cooldown: after a buy or sell, you (only you) wait 3 minutes before your next buy or sell. Burn, invest \

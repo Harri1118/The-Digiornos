@@ -61,6 +61,9 @@ export type Property = {
   // Online: when its owner may burn it (the server's insurance waiting period, BURN_WAIT_GAME_HOURS after
   // they got it). Absent / null: no wait (no owner, or a dev game: local games have no game hours).
   burnable_at?: string | null;
+  // Its owner has burnt it (one insurance claim per ownership): they can't burn it again while they own
+  // it, repaired or not. Cleared on every change of owner. Absent = false.
+  insurance_claimed?: boolean;
 };
 
 // Dev games are local: no server game id.

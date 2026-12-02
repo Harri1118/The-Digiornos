@@ -83,3 +83,8 @@
 - The index is a superset of `game_property`: a listing a refresh took off stays indexed until teardown (its address still shows in "no longer on the market"). Startup syncs the index from `game_property` (backfill, drop games gone, purge orphans), so a deploy onto an old volume doesn't re-fetch live games.
 - A BBL looked up for a game it isn't in is not served (warn `parcels asked for a game they aren't in`). Messages about such a BBL say `BBL <n>` instead of fetching its address from the parcel API.
 - Live MCP runs without `/tmp/dev-agents/mcp.sh`: a stdlib Python JSON-RPC client (initialize → `mcp-session-id` header → `tools/call` with `session_token`) is ~30 lines. To act as players of an existing game after a restart, insert `session (token, account_id)` rows for them (tokens are plain text for now).
+
+## Per-ownership flags follow acquired_at (2026-12-02)
+- The burn rebalance added `game_property.insurance_claimed` (one insurance claim per ownership, economy.md §2f). Like `acquired_at`, it must be reset at **every** change of owner: `game::act` (one spot: `owner changed` after the rule runs), auction `settle` (only when the winner differs from the seller), the out-player release, and joins (column default). Grep `acquired_at` to find them all; a new owner-changing path must set both.
+- Order of refusals matters for the message: a permanent refusal (claimed) goes before one whose text suggests a fix that wouldn't work ("already burnt: invest to repair it first").
+- Integration tests that need several waiting periods in one 10-minute game: `UPDATE game SET seconds_per_game_hour = 30` after `start_game` (the wait becomes 60 s), instead of running `now` past `ends_at`.

@@ -69,17 +69,17 @@ async fn invest_then_burn_only_insures_the_worth_from_before_the_investments() {
     );
 
     let burnt = act(Action::Burn).await.unwrap();
-    assert!(burnt.message.contains("$16,000"), "{}", burnt.message);
+    assert!(burnt.message.contains("$12,000"), "{}", burnt.message);
     assert_eq!(
         state(&pool, game_id, a_id, home).await,
-        (start - 10_000 + 16_000, 5_625, 0, "burnt".into())
+        (start - 10_000 + 12_000, 5_625, 0, "burnt".into())
     );
 
-    // The repair is an investment: the next burn insures the burnt worth only.
+    // The repair is an investment: a later owner's burn insures the burnt worth only.
     act(Action::Invest).await.unwrap();
     assert_eq!(
         state(&pool, game_id, a_id, home).await,
-        (start + 1_000, 11_875, 6_250, "enhanced".into()) // repaired; vested 15,000 >= half
+        (start - 3_000, 11_875, 6_250, "enhanced".into()) // repaired; vested 15,000 >= half
     );
 
     // Giving it away doesn't launder it: B's burn pays on the insured part too.
@@ -92,7 +92,7 @@ async fn invest_then_burn_only_insures_the_worth_from_before_the_investments() {
         .unwrap();
     assert_eq!(
         state(&pool, game_id, b_id, home).await,
-        (b_start + 9_000, 2_969, 0, "burnt".into())
+        (b_start + 6_750, 2_969, 0, "burnt".into())
     );
     assert_ledger_matches(&pool, game_id).await;
 }

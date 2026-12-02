@@ -10,7 +10,7 @@ use crate::entities::game::property::{BURNT, ENHANCED, INTACT, Property};
 
 // TODO: the 10% "close by" discount (NEARBY_DISCOUNT) needs player locations, which the server doesn't have yet.
 pub const SELL_MARKUP: f64 = 1.3; // selling pays 30% over the property's worth (not over what investing added since the last burn)
-pub const BURN_MARKUP: f64 = 1.6; // burning pays 60% over its insured worth (not what investing added since the last burn)
+pub const BURN_MARKUP: f64 = 1.2; // burning pays 20% over its insured worth (not what investing added since the last burn)
 pub const BURNT_WORTH: f64 = 0.25; // a burnt property is worth 25% of what it was
 pub const FORECLOSURE_FROM_BURN: i32 = 4; // from a property's 4th burn on...
 pub const FORECLOSURE_CHANCE: f64 = 0.5; // ...each burn has a 50% chance of foreclosure (no payout)
@@ -145,6 +145,13 @@ pub fn with_burnable_at(p: Property, seconds_per_game_hour: i32) -> Property {
         ..p
     }
 }
+/// Why its owner can't burn it again: one insurance claim per ownership (the webapp's
+/// insuranceClaimedError says the same).
+pub fn claimed_message(address: &str) -> String {
+    format!(
+        "You already claimed the insurance on {address}: it can't be burnt again while you own it."
+    )
+}
 /// Chance that burning this property (again) makes the bank foreclose on it.
 pub fn foreclosure_chance(p: &Property) -> f64 {
     if p.burns + 1 >= FORECLOSURE_FROM_BURN {
@@ -277,6 +284,10 @@ pub fn burn(
     if is_jailed(me) {
         return Err(JAIL_MESSAGE.into());
     }
+    // Before "already burnt": that one says "invest to repair it first", which wouldn't help here.
+    if p.insurance_claimed {
+        return Err(claimed_message(address));
+    }
     if p.health == BURNT {
         return Err(format!(
             "{address} is already burnt: invest to repair it first."
@@ -327,6 +338,7 @@ pub fn burn(
             burns,
             health: BURNT.into(),
             uninsured: 0,
+            insurance_claimed: true, // no owner now: game::act clears it with the owner
             ..p.clone()
         };
         return Ok(Outcome {
@@ -349,6 +361,7 @@ pub fn burn(
             health: BURNT.into(),
             worth: js_round(p.worth as f64 * BURNT_WORTH),
             uninsured: 0,
+            insurance_claimed: true,
             ..p.clone()
         },
         cash: Some((payout, "burn_payout")),
@@ -507,6 +520,7 @@ mod tests {
             foreclosed: false,
             on_auction: false,
             acquired_at: None,
+            insurance_claimed: false,
             burnable_at: None,
         }
     }
@@ -633,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn burn_pays_1_6_keeps_it_burnt_at_25_percent_and_counts_the_burn() {
+    fn burn_pays_1_2_keeps_it_burnt_at_25_percent_and_counts_the_burn() {
         let me = player("Antonio Alto");
         let a = ok(burn(
             &me,
@@ -643,7 +657,8 @@ mod tests {
             120,
             &mut rolls(&[0.0]),
         ));
-        assert_eq!(a.player.balance, 132_000);
+        assert_eq!(a.player.balance, 124_000); // 1.2 x 20,000
+        assert!(a.property.insurance_claimed);
         assert_eq!(a.property.owner_player_id, Some(me.id));
         assert_eq!(
             (
@@ -862,14 +877,14 @@ mod tests {
             worth: 10_000,
             ..property(Some(&me))
         };
-        assert_eq!(burn_payout(&lot), 16_000);
+        assert_eq!(burn_payout(&lot), 12_000);
         let once = ok(invest(&me, &lot, ADDRESS));
         let twice = ok(invest(&once.player, &once.property, ADDRESS));
         assert_eq!(
             (twice.property.worth, twice.property.uninsured),
             (22_500, 12_500)
         );
-        assert_eq!(burn_payout(&twice.property), 16_000);
+        assert_eq!(burn_payout(&twice.property), 12_000);
 
         let burnt = ok(burn(
             &twice.player,
@@ -879,27 +894,78 @@ mod tests {
             120,
             &mut rolls(&[0.99]),
         ));
-        assert_eq!(burnt.cash, Some((16_000, "burn_payout")));
-        assert_eq!(burnt.player.balance, 1_000_000 - 10_000 + 16_000);
+        assert_eq!(burnt.cash, Some((12_000, "burn_payout")));
+        assert_eq!(burnt.player.balance, 1_000_000 - 10_000 + 12_000);
         assert_eq!((burnt.property.worth, burnt.property.uninsured), (5_625, 0));
 
-        // Repairing it is an investment too: the next burn only insures the burnt worth.
+        // Repairing it is an investment too: a later owner's burn only insures the burnt worth.
         let repaired = ok(invest(&burnt.player, &burnt.property, ADDRESS));
         assert_eq!(
             (repaired.property.worth, repaired.property.uninsured),
             (11_875, 6_250)
         );
-        assert_eq!(burn_payout(&repaired.property), 9_000);
-        let again = ok(burn(
-            &repaired.player,
-            &repaired.property,
+        assert_eq!(burn_payout(&repaired.property), 6_750); // 1.2 x 5,625
+    }
+
+    /// One insurance claim per ownership: after a burn, its owner can't burn it again, even once
+    /// it's repaired (repair-then-reburn paid 1.6x the burnt worth for $5k, at once).
+    #[test]
+    fn an_owner_claims_the_insurance_once() {
+        let me = player("Antonio Alto");
+        let burnt = ok(burn(
+            &me,
+            &property(Some(&me)),
             ADDRESS,
             Utc::now(),
             120,
             &mut rolls(&[0.99]),
         ));
-        assert_eq!(again.cash, Some((9_000, "burn_payout")));
-        assert_eq!(again.property.uninsured, 0);
+        assert!(burnt.property.insurance_claimed);
+        let refused = "You already claimed the insurance on 1 Test St: it can't be burnt again while you own it.";
+        // Burnt: the claim's message, not "invest to repair it first" (repairing wouldn't help).
+        assert_eq!(
+            err(burn(
+                &burnt.player,
+                &burnt.property,
+                ADDRESS,
+                Utc::now(),
+                120,
+                &mut rolls(&[0.99])
+            )),
+            refused
+        );
+        let repaired = ok(invest(&burnt.player, &burnt.property, ADDRESS));
+        assert!(
+            repaired.property.insurance_claimed,
+            "a repair keeps the claim"
+        );
+        assert_eq!(
+            err(burn(
+                &repaired.player,
+                &repaired.property,
+                ADDRESS,
+                Utc::now(),
+                120,
+                &mut rolls(&[0.99])
+            )),
+            refused
+        );
+        // Jail still comes first.
+        let jailed = Player {
+            status: JAILED.into(),
+            ..repaired.player.clone()
+        };
+        assert_eq!(
+            err(burn(
+                &jailed,
+                &repaired.property,
+                ADDRESS,
+                Utc::now(),
+                120,
+                &mut rolls(&[0.99])
+            )),
+            JAIL_MESSAGE
+        );
     }
 
     /// The insurance waiting period: the owner must hold it BURN_WAIT_GAME_HOURS in-game hours
@@ -929,7 +995,7 @@ mod tests {
                 .is_some()
         );
         let burnt = ok(burn(&me, &p, ADDRESS, at(240), 120, &mut rolls(&[0.0])));
-        assert_eq!(burnt.cash, Some((32_000, "burn_payout")));
+        assert_eq!(burnt.cash, Some((24_000, "burn_payout")));
     }
 
     #[test]
@@ -950,6 +1016,7 @@ mod tests {
         ));
         assert!(seized.property.foreclosed);
         assert_eq!(seized.property.uninsured, 0);
+        assert!(seized.property.insurance_claimed); // game::act clears it with the owner
     }
 
     #[test]
@@ -963,14 +1030,14 @@ mod tests {
         };
         let given = ok(transfer(&me, &p, ADDRESS, Some(&tony))).property;
         assert_eq!(given.uninsured, 12_500);
-        assert_eq!(burn_payout(&given), 16_000);
+        assert_eq!(burn_payout(&given), 12_000);
         let listed = ok(sell(&me, &p, ADDRESS)).property;
         let bought = ok(buy(&tony, &listed, ADDRESS)).property;
         assert_eq!(
             (bought.owner_player_id, bought.uninsured),
             (Some(tony.id), 12_500)
         );
-        assert_eq!(burn_payout(&bought), 16_000);
+        assert_eq!(burn_payout(&bought), 12_000);
     }
 
     #[test]

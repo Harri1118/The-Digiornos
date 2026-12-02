@@ -117,9 +117,11 @@ pub async fn act(
         }
     }
     .map_err(ApiError::conflict)?;
-    // A new owner (buy, transfer) starts the insurance waiting period; no owner (sold, foreclosed) clears it.
+    // A new owner (buy, transfer) starts the insurance waiting period and has a claim of their own;
+    // no owner (sold, foreclosed) clears both.
     if outcome.property.owner_player_id != property.owner_player_id {
         outcome.property.acquired_at = outcome.property.owner_player_id.map(|_| now);
+        outcome.property.insurance_claimed = false;
     }
 
     let cooldown = trades.then(|| now + TRADE_COOLDOWN);
@@ -158,7 +160,7 @@ async fn write_outcome(
     let (p, me) = (&o.property, &o.player);
     sqlx::query(
         "UPDATE game_property SET owner_player_id = $3, worth = $4, health = $5, vested = $6, burns = $7, \
-         foreclosed = $8, uninsured = $9, acquired_at = $10 WHERE game_id = $1 AND bbl = $2",
+         foreclosed = $8, uninsured = $9, acquired_at = $10, insurance_claimed = $11 WHERE game_id = $1 AND bbl = $2",
     )
     .bind(p.game_id)
     .bind(p.bbl)
@@ -170,6 +172,7 @@ async fn write_outcome(
     .bind(p.foreclosed)
     .bind(p.uninsured)
     .bind(p.acquired_at)
+    .bind(p.insurance_claimed)
     .execute(&mut *tx)
     .await?;
     sqlx::query(

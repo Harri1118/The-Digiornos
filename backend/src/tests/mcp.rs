@@ -828,6 +828,7 @@ async fn the_game_guide_names_only_real_tools_and_the_social_ones() {
                 "ends_at",
                 "my_next_amount",
                 "burnable_at",
+                "insurance_claimed",
                 "game_over",
                 "out_reason",
             ]

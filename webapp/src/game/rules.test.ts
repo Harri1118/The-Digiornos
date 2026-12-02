@@ -95,10 +95,10 @@ describe("sell", () => {
 });
 
 describe("burn", () => {
-    test("pays worth x 1.6, keeps it burnt at 25% worth, and counts the burn", () => {
+    test("pays worth x 1.2, keeps it burnt at 25% worth, and counts the burn", () => {
         const a = ok(rules.burn(game([property(1, ME)]), 1, rolls(0)));
-        expect(meOf(a).balance).toBe(132_000);
-        expect(prop(a, 1)).toMatchObject({ owned_by: ME, status_health: HEALTH.DISREPAIR, worth: 5_000, burns: 1 });
+        expect(meOf(a).balance).toBe(124_000);
+        expect(prop(a, 1)).toMatchObject({ owned_by: ME, status_health: HEALTH.DISREPAIR, worth: 5_000, burns: 1, insurance_claimed: true });
         expect(a.news.at(-1)!.kind).toBe("burn");
     });
     test("can't burn a burnt property until it's repaired", () => {
@@ -167,7 +167,7 @@ describe("insurance waiting period", () => {
             "Insurance waiting period: you can burn 1 Test St in 1:24 (owners must hold a property 2 in-game hours first).",
         );
         expect(err(rules.burn(s, 1, rolls(0.99), NOW + 83_500))).toContain(" in 0:01 ");
-        expect(meOf(ok(rules.burn(s, 1, rolls(0.99), NOW + 84_000))).balance).toBe(132_000);
+        expect(meOf(ok(rules.burn(s, 1, rolls(0.99), NOW + 84_000))).balance).toBe(124_000);
     });
     test("no burnable_at (dev games, no game hours): no wait", () => {
         expect(rules.burnWaitError(property(1, ME), NOW)).toBeNull();
@@ -184,21 +184,19 @@ describe("burn insurance", () => {
         expect(meOf(a).balance - before).toBe(quote);
         return { a, quote };
     };
-    test("a $10,000 lot, $5k invested twice: the burn pays on the $10,000, then on the burnt worth", () => {
+    test("a $10,000 lot, $5k invested twice: the burn pays on the $10,000, then (next owner) on the burnt worth", () => {
         let s = game([property(1, ME, { worth: 10_000 })]);
-        expect(rules.burnPayout(prop(s, 1))).toBe(16_000);
+        expect(rules.burnPayout(prop(s, 1))).toBe(12_000);
         s = ok(rules.invest(ok(rules.invest(s, 1)), 1));
         expect(prop(s, 1)).toMatchObject({ worth: 22_500, uninsured: 12_500 });
         const first = quoteThenBurn(s);
-        expect(first.quote).toBe(16_000);
-        expect(meOf(first.a).balance).toBe(100_000 - 10_000 + 16_000);
+        expect(first.quote).toBe(12_000);
+        expect(meOf(first.a).balance).toBe(100_000 - 10_000 + 12_000);
         expect(prop(first.a, 1)).toMatchObject({ worth: 5_625, uninsured: 0, status_health: HEALTH.DISREPAIR });
 
         const repaired = ok(rules.invest(first.a, 1));
         expect(prop(repaired, 1)).toMatchObject({ worth: 11_875, uninsured: 6_250, status_health: HEALTH.ENHANCED }); // repaired; vested 15,000 >= half
-        const second = quoteThenBurn(repaired);
-        expect(second.quote).toBe(9_000);
-        expect(prop(second.a, 1).uninsured).toBe(0);
+        expect(rules.burnPayout(prop(repaired, 1))).toBe(6_750); // 1.2 x 5,625, for a later owner
     });
     test("a foreclosure resets it too", () => {
         const a = ok(rules.burn(game([property(1, ME, { burns: 3, uninsured: 6_250 })]), 1, rolls(0, 0.99)));
@@ -208,10 +206,30 @@ describe("burn insurance", () => {
         const s = game([property(1, ME, { worth: 22_500, uninsured: 12_500 })]);
         const given = prop(ok(rules.transfer(s, 1, TONY)), 1);
         expect(given).toMatchObject({ owned_by: TONY, uninsured: 12_500 });
-        expect(rules.burnPayout(given)).toBe(16_000);
+        expect(rules.burnPayout(given)).toBe(12_000);
     });
     test("never negative", () => {
         expect(rules.burnPayout(property(1, ME, { worth: 5_000, uninsured: 6_250 }))).toBe(0);
+    });
+});
+
+// One insurance claim per ownership (backend rules.rs, economy.md §2f): repair-then-reburn is gone.
+describe("one insurance claim per ownership", () => {
+    const refused = "You already claimed the insurance on 1 Test St: it can't be burnt again while you own it.";
+    test("after a burn its owner can't burn it again, burnt or repaired", () => {
+        const burnt = ok(rules.burn(game([property(1, ME)]), 1, rolls(0.99)));
+        expect(err(rules.burn(burnt, 1, rolls(0.99)))).toBe(refused);
+        const repaired = ok(rules.invest(burnt, 1));
+        expect(prop(repaired, 1).insurance_claimed).toBe(true);
+        expect(err(rules.burn(repaired, 1, rolls(0.99)))).toBe(refused);
+    });
+    test("every change of owner clears it", () => {
+        const claimed = { insurance_claimed: true };
+        expect(prop(ok(rules.transfer(game([property(1, ME, claimed)]), 1, TONY)), 1).insurance_claimed).toBe(false);
+        expect(prop(ok(rules.sell(game([property(1, ME, claimed)]), 1)), 1).insurance_claimed).toBe(false);
+        expect(prop(ok(rules.buy(game([property(1, null, claimed)]), 1, false)), 1).insurance_claimed).toBe(false);
+        const seized = ok(rules.burn(game([property(1, ME, { burns: 3 })]), 1, rolls(0, 0.99)));
+        expect(prop(seized, 1)).toMatchObject({ foreclosed: true, owned_by: null, insurance_claimed: false });
     });
 });
 

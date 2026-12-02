@@ -6,7 +6,7 @@ import { HEALTH, type Property } from "@/entities/property/property";
 import { propertyPicture } from "@/data/propertyArt";
 import type { Player } from "@/entities/player/player";
 import { useGame, type ActionResult } from "@/context/gameContext";
-import { buyPrice, burnPayout, burnWaitError, foreclosureChance, GAME_OVER_MESSAGE, incomePerTick, INCOME_INTERVAL_SECONDS, INCOME_RATE, INVEST_STEP, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
+import { buyPrice, burnPayout, burnWaitError, foreclosureChance, GAME_OVER_MESSAGE, incomePerTick, INCOME_INTERVAL_SECONDS, INCOME_RATE, INVEST_STEP, insuranceClaimedError, isJailed, JAIL_MESSAGE, NEARBY_DISCOUNT, sellPrice } from "@/game/rules";
 
 type RightSidePanelProps = {
     property: Property | null;
@@ -80,7 +80,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
         auction: viewAuction ? null : !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
         invest: !mine ? notMine : auctioned ?? (me.balance < INVEST_STEP ? `Not enough money (${formatUSD(INVEST_STEP)})` : null),
         sell: !mine ? notMine : auctioned,
-        burn: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned ?? (burnt ? "Already burnt: invest to repair it first" : burnWaitError(property, now)),
+        burn: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned ?? (property.insurance_claimed ? insuranceClaimedError(property) : burnt ? "Already burnt: invest to repair it first" : burnWaitError(property, now)),
         transfer: !mine ? notMine : jailed ? JAIL_MESSAGE : auctioned,
     };
     // Async: online, the action is a server call. The result is shown for the property it was about.
@@ -225,7 +225,7 @@ export default function RightSidePanel({ property, me, players, onAuction, onTra
                     type="button"
                     className="panel-btn panel-btn-burn panel-btn-priced"
                     disabled={!!reasons.burn}
-                    title={reasons.burn ?? (risk > 0 ? `${Math.round(risk * 100)}% chance the bank forecloses instead (no payout)` : (property.uninsured > 0 ? "Collect 60% over its insured worth (investments since the last burn aren't insured)" : "Collect 60% over its worth in insurance"))}
+                    title={reasons.burn ?? (risk > 0 ? `${Math.round(risk * 100)}% chance the bank forecloses instead (no payout)` : (property.uninsured > 0 ? "Collect 20% over its insured worth (investments since the last burn aren't insured); once while you own it" : "Collect 20% over its worth in insurance; once while you own it"))}
                     onClick={() => run(actions.burn)}
                 >
                     <span className="panel-btn-label"><Flame size={16} aria-hidden="true" /> Burn (Collect Insurance)</span>
