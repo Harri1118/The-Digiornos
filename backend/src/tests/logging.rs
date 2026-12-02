@@ -100,6 +100,7 @@ async fn request_lines_carry_the_route_status_request_id_and_account() {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: Arc::new(FakeParcels::new()),
+        guard: crate::limits::Guard::off(),
     });
     let account = human(&pool).await;
     let token = token(&pool, &account).await;
@@ -153,6 +154,7 @@ async fn no_password_or_session_token_reaches_the_logs() {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: fake.clone(),
+        guard: crate::limits::Guard::off(),
     });
     let host = human(&pool).await;
     let game = game::create_game(&pool, &host, NewGame::default())

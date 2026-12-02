@@ -225,6 +225,7 @@ async fn flip_puts_you_out_and_the_last_one_standing_wins() {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: fake.clone(),
+        guard: crate::limits::Guard::off(),
     });
     let (game_id, accounts) = lobby(&pool, &fake, 3).await;
     let [a, b, c] = [&accounts[0], &accounts[1], &accounts[2]];

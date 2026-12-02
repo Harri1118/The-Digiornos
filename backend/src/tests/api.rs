@@ -21,6 +21,7 @@ async fn with_origin(
     let app = api::router(AppState {
         pool: test_pool().await,
         parcels: Arc::new(FakeParcels::new()),
+        guard: crate::limits::Guard::off(),
     })
     .layer(api::cors(cors));
     let mut req = Request::builder()

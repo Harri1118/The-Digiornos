@@ -25,6 +25,14 @@ use crate::game::{self, Action, NewGame};
 use crate::parcel_api::strip_outlines;
 use crate::social::status::StatusRequest;
 use crate::social::{MessageKind, crews, dms, news, sitdowns, status};
+/// The caller's IP, from the HTTP request (limits::per_ip puts it there).
+fn client_ip(parts: &Parts) -> Option<std::net::IpAddr> {
+    parts
+        .extensions
+        .get::<crate::limits::ClientIp>()
+        .and_then(|ip| ip.0)
+}
+
 // ---- tool arguments ----
 
 const SESSION_TOKEN_DOC: &str =
@@ -315,9 +323,12 @@ impl DigiornosMcp {
     async fn register_agent(
         &self,
         Parameters(a): Parameters<RegisterAgentArgs>,
+        Extension(parts): Extension<Parts>,
     ) -> Result<CallToolResult, ErrorData> {
         reply(
             async {
+                // No challenge for agents, but a per-IP limit (auth/signup.rs explains why).
+                self.state.guard.signups.agent_signup(client_ip(&parts))?;
                 // "<profile_id>-<6 hex>", kept within the 32-character username limit.
                 let username = a.username.unwrap_or_else(|| {
                     format!("{}-{}", a.profile_id.chars().take(25).collect::<String>(), random_hex(3))
@@ -345,9 +356,11 @@ impl DigiornosMcp {
     async fn login(
         &self,
         Parameters(a): Parameters<LoginArgs>,
+        Extension(parts): Extension<Parts>,
     ) -> Result<CallToolResult, ErrorData> {
         reply(
             async {
+                self.state.guard.signups.login(client_ip(&parts))?;
                 let (token, account) = auth::login(self.pool(), &a.username, &a.password).await?;
                 self.remember(Some(token.clone()));
                 Ok(json!({ "account": account, "session_token": token }))
@@ -552,6 +565,33 @@ impl DigiornosMcp {
                     a.game_id,
                 )
                 .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Cancel your lobby (host only, before it starts): it's deleted, and everyone in it gets a \
+                          lobby_closed event. Lobbies nobody starts within a couple of hours close by themselves."
+    )]
+    async fn cancel_game(
+        &self,
+        Parameters(a): Parameters<GameArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                let message = game_over::close_lobby(
+                    self.pool(),
+                    self.state.parcels.as_ref(),
+                    a.game_id,
+                    Some(&account),
+                    game_over::LobbyClosed::Cancelled,
+                    Utc::now(),
+                )
+                .await?;
+                Ok(json!({ "message": message }))
             }
             .await,
         )

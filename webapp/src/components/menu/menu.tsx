@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Globe, Info, LogIn, LogOut, Play, Settings, ShieldCheck, UserRound, X } from "lucide-react";
 import { loadSettings, type UserSettings } from "@/game/setup";
 import { useRoster } from "@/data/roster";
@@ -48,6 +48,11 @@ export default function Menu() {
     if (lobbyId) navigate("/"); // leave the lobby view for the chosen panel
     setPanel((p) => (p === next && !lobbyId ? null : next));
   };
+  // The lobby was cancelled or expired: back to the menu, saying why.
+  const leaveLobby = useCallback((why: string) => {
+    setNote(why);
+    navigate("/");
+  }, []);
   const openAccount = () => {
     if (lobbyId) navigate("/");
     setPanel("account");
@@ -132,7 +137,7 @@ export default function Menu() {
         </section>
 
         {lobbyId ? (
-          <LobbyPanel key={lobbyId} gameId={lobbyId} onLogIn={openAccount} />
+          <LobbyPanel key={lobbyId} gameId={lobbyId} onLogIn={openAccount} onClosed={leaveLobby} />
         ) : (
           <>
             {panel === "new-game" && <NewGamePanel onClose={close} onLogIn={() => setPanel("account")} />}

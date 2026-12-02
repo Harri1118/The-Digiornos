@@ -222,6 +222,9 @@ export type Parcel = PropertyDetails;
 // The snapshot's property fields (no game, no owner clock: dev games have no burn wait) + how it was dealt + the whole parcel.
 export type DevProperty = Omit<ServerProperty, "game_id" | "acquired_at" | "burnable_at" | "insurance_claimed"> & { state: "vacant" | "owned" | "destroyed"; parcel: Parcel };
 
+// GET /auth/challenge: a question to answer when registering; send its token with the answer.
+export type Challenge = { token: string; question: string; expires_at: string };
+
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
 // ---- transport ----
@@ -261,8 +264,9 @@ const backend = <T>(path: string, init?: Parameters<typeof call>[2]) => call<T>(
 // ---- endpoints ----
 
 export const api = {
-  register: (username: string, password: string, avatar: string) =>
-    backend<Account>("/auth/register", { method: "POST", body: { username, password, avatar } }),
+  challenge: () => backend<Challenge>("/auth/challenge"),
+  register: (username: string, password: string, avatar: string, challengeToken: string, answer: string) =>
+    backend<Account>("/auth/register", { method: "POST", body: { username, password, avatar, challenge_token: challengeToken, answer } }),
   login: (username: string, password: string) =>
     backend<{ token: string; account: Account }>("/auth/login", { method: "POST", body: { username, password } }),
   logout: (token: string) => backend<null>("/auth/logout", { method: "POST", token }),
@@ -274,6 +278,8 @@ export const api = {
   snapshot: (token: string, gameId: string) => backend<Snapshot>(`/games/${gameId}`, { token }),
   join: (token: string, gameId: string) => backend<unknown>(`/games/${gameId}/join`, { method: "POST", token }),
   start: (token: string, gameId: string) => backend<Game>(`/games/${gameId}/start`, { method: "POST", token }),
+  // Host only, lobby only: deletes the lobby; everyone in it gets a `lobby_closed` event.
+  cancel: (token: string, gameId: string) => backend<{ message: string }>(`/games/${gameId}/cancel`, { method: "POST", token }),
   act: (token: string, gameId: string, bbl: number, action: "buy" | "sell" | "burn" | "invest") =>
     backend<ServerActionResult>(`/games/${gameId}/properties/${bbl}/${action}`, { method: "POST", token }),
   flip: (token: string, gameId: string) => backend<FlipResult>(`/games/${gameId}/flip`, { method: "POST", token }),

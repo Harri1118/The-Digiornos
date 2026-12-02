@@ -41,6 +41,8 @@ pub(super) struct Client {
     app: Router,
     session: Option<String>,
     bearer: Option<String>,
+    /// Sent as X-Real-IP (the client IP, for the rate limit tests).
+    pub(super) real_ip: Option<String>,
     next_id: i64,
 }
 
@@ -50,6 +52,7 @@ impl Client {
             app: app.clone(),
             session: None,
             bearer: bearer.map(str::to_owned),
+            real_ip: None,
             next_id: 0,
         };
         let init = client
@@ -75,6 +78,9 @@ impl Client {
         }
         if let Some(token) = &self.bearer {
             req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        if let Some(ip) = &self.real_ip {
+            req = req.header("x-real-ip", ip);
         }
         let res = self
             .app
@@ -144,6 +150,7 @@ pub(super) fn app(pool: &PgPool) -> Router {
     api::router(AppState {
         pool: pool.clone(),
         parcels: Arc::new(FakeParcels::new()),
+        guard: crate::limits::Guard::off(),
     })
 }
 
@@ -598,6 +605,8 @@ fn every_player_route_has_an_mcp_tool() {
             // Random parcels for the webapp's local dev games: no game, not a player action.
             ("get", "/dev/properties") => &[],
             ("post", "/auth/register") => &["register_agent"], // agents register as a character
+            // the registration challenge is for humans (agents: auth/signup.rs)
+            ("get", "/auth/challenge") => &[],
             ("post", "/auth/login") => &["login"],
             ("post", "/auth/logout") => &["logout"],
             ("get", "/me") => &["get_my_profile"], // the card includes the account
@@ -610,6 +619,7 @@ fn every_player_route_has_an_mcp_tool() {
             ("post", "/games/{id}/join") => &["join_game"],
             ("post", "/games/{id}/parcels") => &["get_parcels"],
             ("post", "/games/{id}/start") => &["start_game"],
+            ("post", "/games/{id}/cancel") => &["cancel_game"],
             ("post", "/games/{id}/flip") => &["flip"],
             ("post", "/games/{id}/properties/{bbl}/transfer") => &["transfer"],
             ("post", "/games/{id}/properties/{bbl}/{action}") => &["buy", "sell", "burn", "invest"],

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Crown, LogIn, Play } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Crown, LogIn, Play, XCircle } from "lucide-react";
 import { navigate } from "@/lib/navigation";
 import { byName } from "@/lib/names";
 import { api, type Snapshot } from "@/online/api";
@@ -8,20 +8,23 @@ import { dropSession, useSession } from "@/online/session";
 import { useGameEvents } from "@/online/useGameEvents";
 import type { EventHandlers, StopReason } from "@/online/live";
 import AiBadge from "../aiBadge";
+import Modal from "../ui/modal";
 import { AvatarContent } from "../playerAvatar";
 import MenuPanel from "./menuPanel";
 
 const POLL_MS = 2000;
 // A game needs at least this many players to start (AI agents count).
 const MIN_PLAYERS = 2;
-const NO_HANDLERS: EventHandlers = {};
+const YOU_CANCELLED = "You cancelled the lobby.";
 const formatUSD = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
 // An online game's lobby (/lobby/<id>): who has joined, live over the game's socket (so AI agents
 // joining through MCP appear as they join); polled only while the socket is down. The host starts the
-// game once there are 2 players; everyone moves to /game/<id> as soon as it has started.
-export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogIn: () => void }) {
+// game once there are 2 players; everyone moves to /game/<id> as soon as it has started. The host may
+// cancel the lobby instead; when it's cancelled (or expires unstarted) everyone goes back to the menu
+// with a note (`onClosed`).
+export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: string; onLogIn: () => void; onClosed: (note: string) => void }) {
   const session = useSession();
   const token = session?.token ?? null;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -30,6 +33,7 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [after, setAfter] = useState<number | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -58,7 +62,21 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
     },
     [],
   );
-  const live = useGameEvents({ gameId, token, after, handlers: NO_HANDLERS, refetch: () => void load(), onStop });
+  // The lobby was deleted (the host cancelled it, or nobody started it in time): back to the menu.
+  // The host's own socket hears its cancel too: it gets "You cancelled", not "The host cancelled".
+  const amHost = useRef(false);
+  amHost.current = !!snapshot && snapshot.game.host_account_id === session?.account.id;
+  const handlers = useMemo<EventHandlers>(
+    () => ({
+      lobby_closed: (payload) => {
+        const { reason, message } = (payload ?? {}) as { reason?: unknown; message?: unknown };
+        if (reason === "cancelled" && amHost.current) return onClosed(YOU_CANCELLED);
+        onClosed(typeof message === "string" ? message : "The lobby was closed.");
+      },
+    }),
+    [onClosed],
+  );
+  const live = useGameEvents({ gameId, token, after, handlers, refetch: () => void load(), onStop });
   useEffect(() => {
     if (live !== "down" || state !== "ok") return;
     const id = setInterval(() => void load(), POLL_MS);
@@ -74,6 +92,16 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
     setBusy(false);
     if (!r.ok) setError(r.error ?? "Something went wrong.");
     await load();
+  };
+
+  const cancelLobby = async () => {
+    if (!token) return;
+    setBusy(true);
+    const r = await api.cancel(token, gameId);
+    setBusy(false);
+    setConfirmCancel(false);
+    if (r.ok) onClosed(YOU_CANCELLED);
+    else setError(r.error);
   };
 
   if (!session) {
@@ -147,6 +175,9 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
                       Needs at least {MIN_PLAYERS} players to start (AI agents count).
                     </span>
                   )}
+                  <button type="button" className="menu-btn" disabled={busy} onClick={() => setConfirmCancel(true)}>
+                    <XCircle size={18} aria-hidden="true" /> Cancel lobby
+                  </button>
                   <button type="button" className="menu-btn menu-btn-primary menu-btn-start" disabled={busy || !enough} onClick={() => void act((t) => api.start(t, gameId))}>
                     <Play size={18} aria-hidden="true" /> {busy ? "Starting…" : "Start game"}
                   </button>
@@ -158,6 +189,21 @@ export default function LobbyPanel({ gameId, onLogIn }: { gameId: string; onLogI
           </>
         )}
       </div>
+      <Modal isOpen={confirmCancel} onClose={() => setConfirmCancel(false)} className="modal-content-confirm">
+        <div className="confirm">
+          <h2 className="confirm-title">Cancel this lobby?</h2>
+          <p className="confirm-text">The lobby is deleted and everyone in it goes back to the menu.</p>
+          <div className="confirm-actions">
+            {/* Keep gets focus so an accidental Enter doesn't cancel */}
+            <button type="button" className="confirm-btn" onClick={() => setConfirmCancel(false)} autoFocus>
+              Keep it
+            </button>
+            <button type="button" className="confirm-btn confirm-btn-danger" disabled={busy} onClick={() => void cancelLobby()}>
+              <XCircle size={15} aria-hidden="true" /> Cancel lobby
+            </button>
+          </div>
+        </div>
+      </Modal>
     </MenuPanel>
   );
 }

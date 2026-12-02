@@ -88,3 +88,8 @@
 - The burn rebalance added `game_property.insurance_claimed` (one insurance claim per ownership, economy.md §2f). Like `acquired_at`, it must be reset at **every** change of owner: `game::act` (one spot: `owner changed` after the rule runs), auction `settle` (only when the winner differs from the seller), the out-player release, and joins (column default). Grep `acquired_at` to find them all; a new owner-changing path must set both.
 - Order of refusals matters for the message: a permanent refusal (claimed) goes before one whose text suggests a fix that wouldn't work ("already burnt: invest to repair it first").
 - Integration tests that need several waiting periods in one 10-minute game: `UPDATE game SET seconds_per_game_hour = 30` after `start_game` (the wait becomes 60 s), instead of running `now` past `ends_at`.
+
+## Abuse limits: testing buckets, events of deleted games (2026-12-02)
+- **Token-bucket tests:** "send `burst` requests, the next is refused" is flaky: the bucket refills while the requests run (60 requests at 20/s refill ~1 token). Test at a fraction of the rates (`RATE_LIMIT_SCALE`-style scale) and count "until refused" within burst..burst+slack; unit-test exact numbers with an explicit `Instant`.
+- **Events about a game you're deleting** can't be GAME_EVENT rows: the cascade deletes the row before the NOTIFY listener loads it. `events::announce` puts them straight on the hub (id from the events' sequence); the socket then closes 4404.
+- Rate limits live in `AppState.guard`: tests that aren't about limits use `Guard::off()` (no limits, no challenge). A new `AppState { … }` in a test needs that field.

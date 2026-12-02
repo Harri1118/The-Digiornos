@@ -9,6 +9,7 @@ mod db;
 mod entities;
 mod error;
 mod game;
+mod limits;
 mod logging;
 mod mcp;
 mod parcel_api;
@@ -29,6 +30,7 @@ async fn main() {
         .expect("failed to connect to or migrate the database");
     let parcel_url = env::var("PARCEL_URL").unwrap_or_else(|_| "http://localhost:4000".into());
     let grace = game_over_grace();
+    let lobby_ttl = lobby_ttl();
     // Parcels that enter a game are saved to the backend's own SQLite file and served from there.
     let parcel_db_path =
         env::var("PARCEL_DB_PATH").unwrap_or_else(|_| "data/parcels.sqlite".into());
@@ -47,7 +49,12 @@ async fn main() {
     let parcels_stored = storing.count().await;
     let parcels: Arc<dyn parcel_api::ParcelApi> = Arc::new(storing);
     tokio::spawn(game::market::run(pool.clone(), parcels.clone()));
-    tokio::spawn(game::game_over::run(pool.clone(), parcels.clone(), grace));
+    tokio::spawn(game::game_over::run(
+        pool.clone(),
+        parcels.clone(),
+        grace,
+        lobby_ttl,
+    ));
     // Realtime: committed events pushed by Postgres (LISTEN/NOTIFY) to the WebSocket and MCP.
     game::events::start_listener(&database_url);
     tokio::spawn(game::presence::run(pool.clone()));
@@ -57,6 +64,7 @@ async fn main() {
         .unwrap_or(8080);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let tls = env::var("TLS_CERT_PATH").is_ok() && env::var("TLS_KEY_PATH").is_ok();
+    let guard = limits::Guard::from_env();
     log_startup(
         &pool,
         port,
@@ -64,11 +72,18 @@ async fn main() {
         cors_origins.as_deref(),
         &parcel_url,
         (&parcel_db_path, parcels_stored),
-        grace,
+        (grace, lobby_ttl),
+        &guard,
     )
     .await;
-    let app =
-        api::router(api::AppState { pool, parcels }).layer(api::cors(cors_origins.as_deref()));
+    let app = api::router(api::AppState {
+        pool,
+        parcels,
+        guard,
+    })
+    .layer(api::cors(cors_origins.as_deref()));
+    // The socket address: the client IP when no proxy header says otherwise (limits.rs).
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
 
     // HTTPS when given a certificate; plain HTTP otherwise (e.g. behind Railway, which terminates TLS).
     match (env::var("TLS_CERT_PATH"), env::var("TLS_KEY_PATH")) {
@@ -85,7 +100,7 @@ async fn main() {
             });
             axum_server::bind_rustls(addr, tls)
                 .handle(handle)
-                .serve(app.into_make_service())
+                .serve(app)
                 .await
                 .unwrap();
         }
@@ -103,6 +118,7 @@ async fn main() {
 
 /// One line with how this copy is set up (never a secret's value: ADMIN_USERNAMES is a count,
 /// the parcel API just its host).
+#[allow(clippy::too_many_arguments)]
 async fn log_startup(
     pool: &sqlx::PgPool,
     port: u16,
@@ -110,7 +126,8 @@ async fn log_startup(
     cors_origins: Option<&str>,
     parcel_url: &str,
     (parcel_db, parcels_stored): (&str, i64),
-    grace: chrono::Duration,
+    (grace, lobby_ttl): (chrono::Duration, chrono::Duration),
+    guard: &limits::Guard,
 ) {
     let (migrations, latest_migration): (i64, Option<i64>) =
         sqlx::query_as("SELECT count(*), max(version) FROM _sqlx_migrations WHERE success")
@@ -166,6 +183,9 @@ async fn log_startup(
         latest_migration,
         db_pool_max = pool.options().get_max_connections(),
         game_over_grace_seconds = grace.num_seconds(),
+        lobby_ttl_hours = lobby_ttl.num_hours(),
+        rate_limits = guard.rate_limits_on(),
+        client_ip_header = guard.ip_header(),
         "starting"
     );
 }
@@ -191,6 +211,20 @@ fn game_over_grace() -> chrono::Duration {
             }),
     };
     chrono::Duration::seconds(secs)
+}
+
+/// How long a lobby may wait to be started before the game-over loop deletes it: LOBBY_TTL_HOURS,
+/// default limits::LOBBY_TTL_HOURS. A bad value falls back to the default.
+fn lobby_ttl() -> chrono::Duration {
+    let default = limits::LOBBY_TTL_HOURS;
+    let hours = match env::var("LOBBY_TTL_HOURS") {
+        Err(_) => default,
+        Ok(v) => v.trim().parse().ok().filter(|h: &i64| *h > 0).unwrap_or_else(|| {
+            tracing::warn!(value = %v, default, "LOBBY_TTL_HOURS isn't a number of hours (> 0); using the default");
+            default
+        }),
+    };
+    chrono::Duration::hours(hours)
 }
 
 // Resolves on Ctrl-C or SIGTERM. In a container the server is PID 1, which ignores SIGTERM unless it

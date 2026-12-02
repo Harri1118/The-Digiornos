@@ -33,6 +33,9 @@ const SAFETY_RECHECK: Duration = Duration::from_secs(5);
 /// Events a slow subscriber may fall behind by before it catches up from the table instead.
 const HUB_CAPACITY: usize = 4096;
 const CHANNEL: &str = "game_events";
+/// A lobby was deleted (cancelled by its host, or not started in time): `{ reason, message }`.
+/// Never a GAME_EVENT row (the game's deletion takes its rows): `announce`d straight to the hub.
+pub const LOBBY_CLOSED: &str = "lobby_closed";
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Event {
@@ -161,6 +164,12 @@ async fn listen(url: &str, last_seen: &mut Option<i64>) -> Result<(), sqlx::Erro
     Ok(())
 }
 
+/// Puts an event on the hub without a GAME_EVENT row (LOBBY_CLOSED: its game is gone). Only this
+/// process's sockets and waits get it; there's one process.
+pub fn announce(event: LiveEvent) {
+    let _ = hub().send(Arc::new(event));
+}
+
 fn publish(event: LiveEvent, last_seen: &mut Option<i64>) {
     *last_seen = Some(last_seen.unwrap_or(0).max(event.id));
     let _ = hub().send(Arc::new(event)); // no subscribers is fine
@@ -217,7 +226,8 @@ pub struct Events {
 /// Which event types a `wait` returns and wakes for. Skipped ones still advance `last_id`.
 #[derive(Debug, Clone, Copy)]
 pub enum Wanted<'a> {
-    /// Only these types, plus `game_over` (an agent must never sleep through the end).
+    /// Only these types, plus `game_over` and `lobby_closed` (an agent must never sleep through
+    /// the end).
     Only(&'a [String]),
     /// Every type but these (MCP agents by default: not `presence`, which is only noise to them;
     /// `AllBut(&[])` is every type).
@@ -227,7 +237,9 @@ pub enum Wanted<'a> {
 impl Wanted<'_> {
     fn wants(&self, kind: &str) -> bool {
         match self {
-            Wanted::Only(kinds) => kind == "game_over" || kinds.iter().any(|k| k == kind),
+            Wanted::Only(kinds) => {
+                kind == "game_over" || kind == LOBBY_CLOSED || kinds.iter().any(|k| k == kind)
+            }
             Wanted::AllBut(kinds) => !kinds.contains(&kind),
         }
     }
@@ -284,6 +296,20 @@ pub async fn wait(
         let wake_at = deadline.min(now + SAFETY_RECHECK);
         loop {
             match tokio::time::timeout_at(wake_at, announced.recv()).await {
+                // Not in the table (the game is gone): returned as it came.
+                Ok(Ok(event))
+                    if event.kind == LOBBY_CLOSED && event.visible_to(game_id, player_id) =>
+                {
+                    return Ok(Events {
+                        events: vec![Event {
+                            id: event.id,
+                            kind: event.kind.clone(),
+                            payload: event.payload.clone(),
+                            at: event.at,
+                        }],
+                        last_id: event.id,
+                    });
+                }
                 Ok(Ok(event))
                     if event.id > covered
                         && event.visible_to(game_id, player_id)

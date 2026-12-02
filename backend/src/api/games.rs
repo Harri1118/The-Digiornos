@@ -160,3 +160,23 @@ pub async fn flip(
         game_over::flip(&state.pool, &current.account, id, Utc::now()).await?,
     ))
 }
+
+/// POST /games/{id}/cancel (host only, lobby only) → `{ message }`: the lobby is deleted and
+/// everyone in it gets a `lobby_closed` event.
+pub async fn cancel(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let Path(id) = path?;
+    let message = game_over::close_lobby(
+        &state.pool,
+        state.parcels.as_ref(),
+        id,
+        Some(&current.account),
+        game_over::LobbyClosed::Cancelled,
+        Utc::now(),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "message": message })))
+}

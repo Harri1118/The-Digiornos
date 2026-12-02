@@ -1,8 +1,8 @@
-import { useEffect, useState, type SubmitEvent } from "react";
-import { LogIn, LogOut, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useState, type SubmitEvent } from "react";
+import { LogIn, LogOut, RefreshCw, UserPlus } from "lucide-react";
 import { DEFAULT_SETTINGS, nameError } from "@/game/setup";
 import { logIn, logOut, register, useSession } from "@/online/session";
-import { api, type GameRecord } from "@/online/api";
+import { api, type Challenge, type GameRecord } from "@/online/api";
 import { ProfileIconView } from "../playerAvatar";
 import IconPicker from "./iconPicker";
 import MenuPanel from "./menuPanel";
@@ -118,18 +118,37 @@ function RegisterForm() {
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The server's question (GET /auth/challenge): one try each, so a new one after every failed attempt.
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [challengeError, setChallengeError] = useState<string | null>(null);
+  const [answer, setAnswer] = useState("");
   // Same name rules as the dev name (1–24 characters, not a bot character's name).
   const nameProblem = nameError(username);
+
+  const newChallenge = useCallback(async () => {
+    setAnswer("");
+    const r = await api.challenge();
+    setChallenge(r.ok ? r.data : null);
+    setChallengeError(r.ok ? null : r.error);
+  }, []);
+  useEffect(() => {
+    void newChallenge();
+  }, [newChallenge]);
 
   const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setTouched(true);
     if (nameProblem) return;
     if (!password) return setError("Choose a password.");
+    if (!challenge) return setError("Couldn't load the question: try again.");
+    if (!answer.trim()) return setError("Answer the question.");
     setBusy(true);
-    const r = await register(username.trim(), password, iconId);
+    const r = await register(username.trim(), password, iconId, challenge.token, answer.trim());
     setBusy(false);
-    if (!r.ok) setError(r.status === 409 ? "That name is taken." : r.error);
+    if (!r.ok) {
+      setError(r.status === 409 ? "That name is taken." : r.error);
+      void newChallenge(); // the question was used up by this attempt
+    }
   };
 
   return (
@@ -158,6 +177,27 @@ function RegisterForm() {
         <input id="register-password" type="password" className="menu-input" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
       </div>
       <IconPicker name="register-icon" value={iconId} onChange={setIconId} />
+      <div className="menu-field">
+        <label htmlFor="register-answer" className="menu-label">
+          Quick check: {challenge ? challenge.question : challengeError ? "couldn't load the question." : "loading…"}
+        </label>
+        <div className="register-challenge">
+          <input
+            id="register-answer"
+            className="menu-input"
+            inputMode="numeric"
+            autoComplete="off"
+            value={answer}
+            onChange={(e) => setAnswer(e.target.value)}
+            aria-describedby="register-answer-hint"
+            required
+          />
+          <button type="button" className="icon-btn" onClick={() => void newChallenge()} aria-label="Another question" title="Another question">
+            <RefreshCw size={15} aria-hidden="true" />
+          </button>
+        </div>
+        <span id="register-answer-hint" className="menu-hint">Answer in digits. It keeps bots from signing up.</span>
+      </div>
       <div className="menu-form-actions">
         {error && <span className="menu-hint is-error" role="alert">{error}</span>}
         <button type="submit" className="menu-btn menu-btn-primary" disabled={busy || (touched && !!nameProblem)}>

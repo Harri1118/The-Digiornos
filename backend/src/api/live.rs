@@ -240,6 +240,9 @@ async fn stream(
                         if socket.send(frame(&event)).await.is_err() {
                             return (0, "send failed");
                         }
+                        if event.kind == events::LOBBY_CLOSED {
+                            return (4404, "No such game."); // the lobby was deleted
+                        }
                     }
                 }
                 // Fell behind the hub: catch up from the table (`sent` skips what already went out).

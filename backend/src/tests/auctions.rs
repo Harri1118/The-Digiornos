@@ -583,6 +583,7 @@ async fn auction_routes_over_rest() {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: fake.clone(),
+        guard: crate::limits::Guard::off(),
     });
     let (game_id, accounts, ids) = running(&pool, &fake, 2).await;
     let (a, b) = (

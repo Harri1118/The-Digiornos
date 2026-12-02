@@ -1,15 +1,18 @@
 //! Accounts and sessions: the service layer shared by REST (now) and MCP (phase 4).
 
+pub mod signup;
+
 use axum::{
     extract::{FromRef, FromRequestParts},
     http::{header::AUTHORIZATION, request::Parts},
 };
 use sqlx::PgPool;
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::entities::account::{Account, account_columns};
 use crate::error::{ApiError, ApiResult};
+use crate::limits::Guard;
 
 const MAX_USERNAME: usize = 32;
 
@@ -164,7 +167,8 @@ fn new_token() -> String {
 }
 
 /// Extractor for handlers that need a logged-in account (`Authorization: Bearer <token>`).
-/// Rejects with a 401 JSON error otherwise.
+/// Rejects with a 401 JSON error otherwise. A call that changes something (any method but GET)
+/// counts against the account's rate limit (limits.rs): a 429 past it.
 pub struct CurrentAccount {
     pub account: Account,
     pub token: String,
@@ -173,6 +177,7 @@ pub struct CurrentAccount {
 impl<S> FromRequestParts<S> for CurrentAccount
 where
     PgPool: FromRef<S>,
+    Arc<Guard>: FromRef<S>,
     S: Send + Sync,
 {
     type Rejection = ApiError;
@@ -192,6 +197,9 @@ where
             .await?
             .ok_or_else(|| ApiError::unauthorized("invalid or expired session"))?;
         crate::logging::record_account(&account); // on the request's log line
+        if parts.method != axum::http::Method::GET {
+            Arc::<Guard>::from_ref(state).account_action(account.id)?;
+        }
         Ok(Self { account, token })
     }
 }

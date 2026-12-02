@@ -17,6 +17,7 @@ async fn setup() -> (Arc<FakeParcels>, Router) {
     let app = api::router(AppState {
         pool: test_pool().await,
         parcels: fake.clone(),
+        guard: crate::limits::Guard::off(),
     });
     (fake, app)
 }

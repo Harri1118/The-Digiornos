@@ -22,19 +22,28 @@ use sqlx::PgPool;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::error::ApiError;
+use crate::limits::{self, Guard};
 use crate::parcel_api::ParcelApi;
 
-/// What handlers share: the database and the parcel API client (a fake in tests).
+/// What handlers share: the database, the parcel API client (a fake in tests), and the rate
+/// limits and signup checks (limits.rs; `Guard::off()` in tests that aren't about them).
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
     pub parcels: Arc<dyn ParcelApi>,
+    pub guard: Arc<Guard>,
 }
 
 // Lets `State<PgPool>` and the auth extractor keep working on the bigger state.
 impl FromRef<AppState> for PgPool {
     fn from_ref(state: &AppState) -> PgPool {
         state.pool.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<Guard> {
+    fn from_ref(state: &AppState) -> Arc<Guard> {
+        state.guard.clone()
     }
 }
 
@@ -46,6 +55,7 @@ pub async fn root_handler() -> (Extension<trace::Quiet>, &'static str) {
 pub fn router(state: AppState) -> Router {
     let routes = Router::new()
         .route("/", get(root_handler))
+        .route("/auth/challenge", get(accounts::challenge))
         .route("/auth/register", post(accounts::register))
         .route("/auth/login", post(accounts::login))
         .route("/auth/logout", post(accounts::logout))
@@ -60,6 +70,8 @@ pub fn router(state: AppState) -> Router {
         // parcel details (address, coordinates…) of the game's BBLs: the browser's only source
         .route("/games/{id}/parcels", post(games::parcels))
         .route("/games/{id}/start", post(games::start))
+        // the host calls off a lobby (deleted like an expired one: game/lifecycle.rs)
+        .route("/games/{id}/cancel", post(games::cancel))
         .route("/games/{id}/flip", post(games::flip))
         // the game's events over a WebSocket (api/live.rs)
         .route("/games/{id}/live", get(live::live))
@@ -159,6 +171,11 @@ pub fn router(state: AppState) -> Router {
         )
         // unknown routes get the same JSON error shape as everything else
         .fallback(|| async { ApiError::not_found("not found") })
+        // per-IP rate limit on every request, and the client's IP for the handlers (limits.rs)
+        .layer(middleware::from_fn_with_state(
+            state.guard.clone(),
+            limits::per_ip,
+        ))
         .with_state(state);
     // a request id and one log line per request (api/trace.rs)
     trace::layer(routes)

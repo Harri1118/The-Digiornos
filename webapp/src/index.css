@@ -410,6 +410,16 @@ body {
   color: var(--chat-error-text);
 }
 
+/* Registration: the challenge's answer next to "another question" */
+.register-challenge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.register-challenge .menu-input {
+  flex: 1;
+}
+
 .menu-note {
   display: flex;
   align-items: center;

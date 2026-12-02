@@ -156,6 +156,8 @@ impl DigiornosMcp {
             .await?
             .ok_or_else(|| ApiError::unauthorized("That session has ended: call login again."))?;
         crate::logging::record_account(&account); // on the tool call's log line
+        // Every logged-in tool call counts against the account's rate limit (limits.rs).
+        self.state.guard.account_action(account.id)?;
         // Any MCP call counts as being at the table (presence.rs).
         crate::game::presence::agent_called(self.pool(), account.id).await;
         Ok(account)

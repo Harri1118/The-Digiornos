@@ -352,6 +352,30 @@ pub async fn teardown_if_due(
     if ended_at.is_none_or(|ended_at| ended_at + grace > now) {
         return Ok(false);
     }
+    let removed = remove_game(&mut tx, game_id).await?;
+    tx.commit().await?;
+    tracing::info!(
+        %game_id,
+        players = removed.players,
+        properties = removed.properties,
+        events = removed.events,
+        agent_accounts = removed.agent_accounts,
+        "game torn down"
+    );
+    Ok(true)
+}
+
+/// What deleting a game took with it (for the log line).
+struct Removed {
+    players: i64,
+    properties: i64,
+    events: i64,
+    agent_accounts: u64,
+}
+
+/// Deletes a game (everything in it goes by cascade) and the agent accounts that played only it.
+/// Placements and human accounts stay. The caller holds the game's row lock.
+async fn remove_game(tx: &mut PgConnection, game_id: Uuid) -> ApiResult<Removed> {
     // What the cascade takes with it, for the log line.
     let (players, properties, events): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_player WHERE game_id = $1), \
@@ -381,16 +405,96 @@ pub async fn teardown_if_due(
     .execute(&mut *tx)
     .await?
     .rows_affected();
-    tx.commit().await?;
-    tracing::info!(
-        %game_id,
+    Ok(Removed {
         players,
         properties,
         events,
         agent_accounts,
-        "game torn down"
+    })
+}
+
+/// Why a lobby was closed (the `lobby_closed` event's `reason`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LobbyClosed {
+    /// The host called it off (POST /games/{id}/cancel, MCP cancel_game).
+    Cancelled,
+    /// Not started within LOBBY_TTL_HOURS (the game-over loop).
+    Expired { ttl_hours: i64 },
+}
+
+impl LobbyClosed {
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Cancelled => "cancelled",
+            Self::Expired { .. } => "expired",
+        }
+    }
+    fn message(self) -> String {
+        match self {
+            Self::Cancelled => "The host cancelled the lobby.".to_owned(),
+            Self::Expired { ttl_hours } => format!(
+                "The lobby closed: it wasn't started within {ttl_hours} {}.",
+                if ttl_hours == 1 { "hour" } else { "hours" }
+            ),
+        }
+    }
+}
+
+/// Deletes a lobby, the same way an ended game is torn down (cascade, agent accounts, parcel
+/// store), and tells everyone connected with a `lobby_closed` event. `by`: the account cancelling
+/// it, who must be its host (403); None for the expiry loop. 409 if it has started. The event
+/// can't be a GAME_EVENT row (the cascade deletes it), so it goes straight to this process's hub,
+/// with an id from the events' sequence (clients' cursors stay in order).
+pub async fn close_lobby(
+    pool: &PgPool,
+    parcels: &dyn ParcelApi,
+    game_id: Uuid,
+    by: Option<&Account>,
+    why: LobbyClosed,
+    now: DateTime<Utc>,
+) -> ApiResult<String> {
+    let mut tx = pool.begin().await?;
+    let game = lock_game(&mut tx, game_id).await?;
+    if let Some(account) = by
+        && game.host_account_id != account.id
+    {
+        return Err(ApiError::new(
+            axum::http::StatusCode::FORBIDDEN,
+            "Only the host can cancel the lobby.",
+        ));
+    }
+    if game.status != LOBBY {
+        return Err(ApiError::conflict(
+            "This game has already started: only a lobby can be cancelled.",
+        ));
+    }
+    let event_id: i64 =
+        sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('game_event', 'id'))")
+            .fetch_one(&mut *tx)
+            .await?;
+    let removed = remove_game(&mut tx, game_id).await?;
+    tx.commit().await?;
+    let message = why.message();
+    tracing::info!(
+        %game_id,
+        reason = why.reason(),
+        age_minutes = (now - game.created_at).num_minutes(),
+        players = removed.players,
+        agent_accounts = removed.agent_accounts,
+        "lobby deleted"
     );
-    Ok(true)
+    crate::game::events::announce(crate::game::events::LiveEvent {
+        id: event_id,
+        game_id,
+        kind: crate::game::events::LOBBY_CLOSED.to_owned(),
+        payload: json!({ "reason": why.reason(), "message": message }),
+        audience: None,
+        at: now,
+    });
+    if let Err(err) = purge_parcels(pool, parcels, game_id).await {
+        tracing::error!(%game_id, error = %err, "purging the parcel store failed");
+    }
+    Ok(message)
 }
 
 /// After a game is torn down: the parcel store (the backend's SQLite) drops this game's index and
@@ -410,11 +514,11 @@ pub async fn purge_parcels(
 
 /// The background task (spawned in main): ends games that are due and tears down ended games past
 /// the grace period. Restart-safe: it works only from what's in the database.
-pub async fn run(pool: PgPool, parcels: Arc<dyn ParcelApi>, grace: Duration) {
+pub async fn run(pool: PgPool, parcels: Arc<dyn ParcelApi>, grace: Duration, lobby_ttl: Duration) {
     let mut every = tokio::time::interval(TICK);
     loop {
         every.tick().await;
-        let ticked = tick(&pool, parcels.as_ref(), Utc::now(), grace);
+        let ticked = tick(&pool, parcels.as_ref(), Utc::now(), grace, lobby_ttl);
         if let Err(err) = crate::logging::tick("game_over", ticked).await {
             tracing::error!(error = %err, "game-over loop tick failed");
         }
@@ -426,6 +530,7 @@ async fn tick(
     parcels: &dyn ParcelApi,
     now: DateTime<Utc>,
     grace: Duration,
+    lobby_ttl: Duration,
 ) -> ApiResult<()> {
     // Auctions whose time is up, then the hourly tax and upkeep, then income, then the game itself (economy.md).
     if let Err(err) = crate::game::auctions::tick(pool, now).await {
@@ -488,5 +593,33 @@ async fn tick(
             Err(err) => tracing::error!(%game_id, error = %err, "tearing down a game failed"),
         }
     }
+    expire_lobbies(pool, parcels, now, lobby_ttl).await?;
     Ok(())
+}
+
+/// Deletes the lobbies nobody started within `ttl` (close_lobby logs each one). Returns how many.
+pub async fn expire_lobbies(
+    pool: &PgPool,
+    parcels: &dyn ParcelApi,
+    now: DateTime<Utc>,
+    ttl: Duration,
+) -> ApiResult<usize> {
+    let stale: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM game WHERE status = 'lobby' AND created_at <= $1")
+            .bind(now - ttl)
+            .fetch_all(pool)
+            .await?;
+    let why = LobbyClosed::Expired {
+        ttl_hours: ttl.num_hours(),
+    };
+    let mut closed = 0;
+    for game_id in stale {
+        match close_lobby(pool, parcels, game_id, None, why, now).await {
+            Ok(_) => closed += 1,
+            // started or deleted meanwhile
+            Err(err) if err.status.is_client_error() => {}
+            Err(err) => tracing::error!(%game_id, error = %err, "deleting an expired lobby failed"),
+        }
+    }
+    Ok(closed)
 }

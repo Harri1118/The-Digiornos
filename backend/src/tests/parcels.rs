@@ -48,6 +48,7 @@ async fn setup() -> Setup {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: parcels.clone(),
+        guard: crate::limits::Guard::off(),
     });
     Setup {
         pool,

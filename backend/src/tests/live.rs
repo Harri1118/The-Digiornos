@@ -30,6 +30,7 @@ async fn serve() -> (SocketAddr, PgPool, Arc<FakeParcels>) {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: fake.clone(),
+        guard: crate::limits::Guard::off(),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -531,6 +532,7 @@ async fn wait_for_events_skips_presence_and_filters_by_type() {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: fake,
+        guard: crate::limits::Guard::off(),
     });
     let (mut agent, _) =
         super::mcp::Client::connect(&app, Some(&token(&pool, &accounts[0]).await)).await;
@@ -741,4 +743,45 @@ async fn mcp_events_carry_parcels_without_outlines_the_websocket_keeps_them() {
             }
         }
     }
+}
+
+/// A cancelled lobby: members connected to it get `lobby_closed` (with the note for the menu),
+/// then the socket closes with 4404 (the game is gone).
+#[tokio::test]
+async fn cancelling_a_lobby_tells_connected_members_then_closes_their_sockets() {
+    let (addr, pool, fake) = serve().await;
+    let (game_id, accounts) = lobby(&pool, &fake, 2).await;
+    listener_ready(&pool, game_id).await;
+    let member = token(&pool, &accounts[1]).await;
+    let mut ws = connect(addr, game_id, &member, None).await;
+    read_until(&mut ws, |f| f["type"] == "ready").await;
+
+    let message = crate::game::game_over::close_lobby(
+        &pool,
+        fake.as_ref(),
+        game_id,
+        Some(&accounts[0]),
+        crate::game::game_over::LobbyClosed::Cancelled,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(message, "The host cancelled the lobby.");
+    let closed = read_until(&mut ws, |f| f["type"] == "lobby_closed").await;
+    let frame = closed.last().unwrap();
+    assert_eq!(frame["payload"]["reason"], "cancelled");
+    assert_eq!(frame["payload"]["message"], "The host cancelled the lobby.");
+    assert!(frame["id"].as_i64().unwrap() > 0);
+    let close = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Close(frame))) => return frame.map(|f| u16::from(f.code)),
+                Some(Ok(_)) => continue,
+                _ => return None,
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(close, Some(4404));
 }

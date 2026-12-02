@@ -138,6 +138,7 @@ async fn income_pays_one_percent_of_unburnt_worth_once_per_tick_to_players_still
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: fake.clone(),
+        guard: crate::limits::Guard::off(),
     });
     let (_, rest) = call(
         &app,

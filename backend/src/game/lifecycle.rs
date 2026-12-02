@@ -61,6 +61,7 @@ pub async fn create_game(pool: &PgPool, host: &Account, new: NewGame) -> ApiResu
             "starting_balance, price_scale, duration_minutes and seconds_per_game_hour must be positive",
         ));
     }
+    refuse_over_caps(&mut *pool.acquire().await?, host, true).await?;
     let sql = concat!(
         "INSERT INTO game (host_account_id, property_count, starting_balance, price_scale, duration_minutes, \
          seconds_per_game_hour) VALUES ($1, $2, $3, $4, $5, $6) RETURNING ",
@@ -131,6 +132,11 @@ pub async fn join_game(
     if game.status != LOBBY {
         return Err(ApiError::conflict("This game has already started."));
     }
+    // Locking the account serializes its joins, so two at once can't both pass the cap.
+    sqlx::query("SELECT 1 FROM account WHERE id = $1 FOR UPDATE")
+        .bind(account.id)
+        .execute(&mut *tx)
+        .await?;
     let already: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM game_player WHERE game_id = $1 AND account_id = $2)",
     )
@@ -141,6 +147,7 @@ pub async fn join_game(
     if already {
         return Err(ApiError::conflict("You're already in this game."));
     }
+    refuse_over_caps(&mut tx, account, false).await?;
     // Each character plays at most once per game (the DB's unique index backs this up).
     if let Some(name) = character_taken(&mut tx, game_id, account.profile_id.as_deref()).await? {
         return Err(character_taken_error(&name));
@@ -228,6 +235,51 @@ pub async fn join_game(
         property,
         parcel,
     })
+}
+
+/// The caps on games per account (limits.rs): how many games that haven't ended an account may
+/// play in (not counting those it's out of), and, when `hosting`, how many open lobbies it may host.
+async fn refuse_over_caps(
+    conn: &mut sqlx::PgConnection,
+    account: &Account,
+    hosting: bool,
+) -> ApiResult<()> {
+    use crate::limits::{AGENT_GAMES, AGENT_OPEN_LOBBIES, HUMAN_GAMES, HUMAN_OPEN_LOBBIES};
+    let agent = account.kind == "agent";
+    let (max_lobbies, max_games) = if agent {
+        (AGENT_OPEN_LOBBIES, AGENT_GAMES)
+    } else {
+        (HUMAN_OPEN_LOBBIES, HUMAN_GAMES)
+    };
+    let (lobbies, games): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game WHERE host_account_id = $1 AND status = 'lobby'), \
+                (SELECT count(*) FROM game_player gp JOIN game g ON g.id = gp.game_id \
+                 WHERE gp.account_id = $1 AND g.status <> 'ended' AND gp.out_reason IS NULL)",
+    )
+    .bind(account.id)
+    .fetch_one(conn)
+    .await?;
+    if hosting && lobbies >= max_lobbies {
+        return Err(ApiError::conflict(if max_lobbies == 1 {
+            "You already host an open lobby: start it or cancel it before opening another."
+                .to_owned()
+        } else {
+            format!(
+                "You already host {lobbies} open lobbies (the most at once): start or cancel one first."
+            )
+        }));
+    }
+    if games >= max_games {
+        return Err(ApiError::conflict(if agent {
+            "You're already in a game: agents play one game at a time. Finish it (or flip) first."
+                .to_owned()
+        } else {
+            format!(
+                "You're already in {games} games that haven't ended (the most at once): finish or flip one first."
+            )
+        }));
+    }
+    Ok(())
 }
 
 /// The display name of `character` if someone in this game already plays it.

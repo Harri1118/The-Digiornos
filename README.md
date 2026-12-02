@@ -192,7 +192,7 @@ Future precomputation (geometry, spatial index, search) is planned in
 
 | Service | Where | Variables |
 |---|---|---|
-| backend | `backend/.env` (copy `backend/.env.example`) | `DATABASE_URL` (required), `TEST_DATABASE_URL` (tests), `PORT` (8080), `PARCEL_URL` (http://localhost:4000), `PARCEL_DB_PATH` (data/parcels.sqlite), `CORS_ORIGINS`, `ADMIN_USERNAMES`, `GAME_OVER_GRACE_SECONDS` (120), `TLS_CERT_PATH` + `TLS_KEY_PATH`, `RUST_LOG`, `LOG_FORMAT` |
+| backend | `backend/.env` (copy `backend/.env.example`) | `DATABASE_URL` (required), `TEST_DATABASE_URL` (tests), `PORT` (8080), `PARCEL_URL` (http://localhost:4000), `PARCEL_DB_PATH` (data/parcels.sqlite), `CORS_ORIGINS`, `ADMIN_USERNAMES`, `GAME_OVER_GRACE_SECONDS` (120), `LOBBY_TTL_HOURS` (2: unstarted lobbies are deleted), `RATE_LIMIT_SCALE` (1: multiplies every rate limit; 0 = off), `CLIENT_IP_HEADER` (x-real-ip, Railway's; empty = socket address), `CHALLENGE_SECRET` (signs registration challenges; random per start if unset), `TLS_CERT_PATH` + `TLS_KEY_PATH`, `RUST_LOG`, `LOG_FORMAT` |
 | parcelAPI | `parcelAPI/src/index.ts`, `setupDb.ts`, `health.ts` | `ZIP_LINK`, `CSV_ZIP_LINK` or `CSV_RAW_LINK`, `DB_PATH` (db/locations.sqlite), `DATA_DIR` (data/), `PORT` (4000), `S3_*` / `AWS_*` for `s3://` links |
 | webapp | `webapp/src/online/config.ts`, `src/index.ts` | `BUN_PUBLIC_BACKEND_URL` (http://localhost:8080), `PORT` (3000) |
 

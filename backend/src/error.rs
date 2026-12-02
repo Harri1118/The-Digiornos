@@ -15,6 +15,8 @@ pub struct ApiError {
     /// For the logs only, never sent: what they show instead of `message` (the underlying error
     /// chain of a 5xx, or a summary where `message` could echo the request back, e.g. a bad body).
     log_as: Option<String>,
+    /// A 429's `Retry-After` (seconds).
+    retry_after: Option<u64>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -25,7 +27,13 @@ impl ApiError {
             status,
             message: message.into(),
             log_as: None,
+            retry_after: None,
         }
+    }
+    /// The same error with a `Retry-After` header (a 429).
+    pub fn retry_after(mut self, secs: u64) -> Self {
+        self.retry_after = Some(secs);
+        self
     }
     /// The same error, logged as `log_as` (see the field) instead of its message.
     pub fn log_as(mut self, log_as: impl Into<String>) -> Self {
@@ -67,7 +75,13 @@ impl ApiError {
 
     /// The JSON response, without logging (for refusals that log themselves).
     pub fn response(&self) -> Response {
-        (self.status, Json(json!({ "error": self.message }))).into_response()
+        let mut response = (self.status, Json(json!({ "error": self.message }))).into_response();
+        if let Some(secs) = self.retry_after {
+            response
+                .headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, secs.into());
+        }
+        response
     }
 }
 

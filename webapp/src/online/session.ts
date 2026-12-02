@@ -48,9 +48,9 @@ export async function logIn(username: string, password: string): Promise<Result<
   return { ok: true, data: session };
 }
 
-// Registers, then logs straight in (registering doesn't open a session by itself).
-export async function register(username: string, password: string, avatar: string): Promise<Result<Session>> {
-  const r = await api.register(username, password, avatar);
+// Registers (with an answered challenge), then logs straight in (registering doesn't open a session by itself).
+export async function register(username: string, password: string, avatar: string, challengeToken: string, answer: string): Promise<Result<Session>> {
+  const r = await api.register(username, password, avatar, challengeToken, answer);
   if (!r.ok) return r;
   return logIn(username, password);
 }

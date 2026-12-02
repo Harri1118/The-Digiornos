@@ -115,6 +115,7 @@ async fn records_add_up() {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: Arc::new(FakeParcels::new()),
+        guard: crate::limits::Guard::off(),
     });
     let me = human(&pool).await;
     let places = [1, 3, 4, 2, 1, 5, 2, 6, 3, 1, 4, 2];

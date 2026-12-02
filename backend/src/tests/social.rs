@@ -84,6 +84,7 @@ impl Game {
         let app = crate::api::router(crate::api::AppState {
             pool: pool.clone(),
             parcels: fake,
+            guard: crate::limits::Guard::off(),
         });
         Game {
             pool,

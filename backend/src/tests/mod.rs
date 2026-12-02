@@ -1,6 +1,7 @@
 //! Integration tests against TEST_DATABASE_URL (digiornos_test). Tests share the database and
 //! run in parallel, so each one uses its own random usernames and only checks rows it created.
 
+mod abuse;
 mod admin;
 mod api;
 mod auctions;
@@ -56,6 +57,7 @@ pub(crate) async fn test_app() -> Router {
     crate::api::router(crate::api::AppState {
         pool: test_pool().await,
         parcels: Arc::new(FakeParcels::new()),
+        guard: crate::limits::Guard::off(),
     })
 }
 

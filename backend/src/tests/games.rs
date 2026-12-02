@@ -265,6 +265,7 @@ async fn rest_game_flow_with_per_player_cooldown() {
     let app = api::router(AppState {
         pool: pool.clone(),
         parcels: Arc::new(FakeParcels::new()),
+        guard: crate::limits::Guard::off(),
     });
 
     let mut tokens = Vec::new();
@@ -555,14 +556,14 @@ async fn rest_game_flow_with_per_player_cooldown() {
 #[tokio::test]
 async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
     let pool = test_pool().await;
-    let host = human(&pool).await;
-    let normal = game::create_game(&pool, &host, NewGame::default())
+    // one open lobby per host: each game gets its own
+    let normal = game::create_game(&pool, &human(&pool).await, NewGame::default())
         .await
         .unwrap();
     assert_eq!(normal.duration_minutes, Some(10));
     let longer = game::create_game(
         &pool,
-        &host,
+        &human(&pool).await,
         NewGame {
             duration_minutes: Some(30),
             ..NewGame::default()
@@ -574,7 +575,7 @@ async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
     // dev wins over any duration: no time limit
     let dev = game::create_game(
         &pool,
-        &host,
+        &human(&pool).await,
         NewGame {
             duration_minutes: Some(30),
             dev: true,
@@ -586,7 +587,7 @@ async fn games_default_to_10_minutes_and_dev_games_have_no_limit() {
     assert_eq!(dev.duration_minutes, None);
     let bad = game::create_game(
         &pool,
-        &host,
+        &human(&pool).await,
         NewGame {
             duration_minutes: Some(0),
             ..NewGame::default()
