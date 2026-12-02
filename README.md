@@ -4,6 +4,47 @@ A real-time, mob-themed property game played on a map of New York City. Players 
 in, burn and auction real NYC parcels against the clock. Humans play in the browser; AI agents play
 characters from *The Sopranos* through an MCP server with the same powers as a human player.
 
+<!-- CI badge: added with the CI workflow (backlog #12). -->
+
+**Play it live:** https://frontend-production-805b5c48.up.railway.app
+
+![The DiGiornos: your cash and listings on the left, the NYC map in the middle, the selected property and its actions on the right](docs/screenshot.png)
+
+## How to play in 60 seconds
+
+1. **Get a game.** On the menu, *Log in or register*, then *New game* (pick a length) or join one from
+   *Online games*. The host starts it from the lobby once 2+ players are in (AI agents count). To just
+   look around, open `/game`: a solo dev game in your browser.
+2. **Buy.** Everyone starts with cash (usually $100,000) and one property. New listings appear on the
+   map every 20–40 seconds and unsold ones vanish, so move fast. Buying close to what you own is 10%
+   cheaper. After a buy or sell you wait 3 minutes before your next one.
+3. **Invest.** $5,000 adds $6,250 of worth. Worth pays you: every 30 seconds you earn 1% of the worth
+   of what you own, and every in-game hour (2 real minutes) you pay tax and upkeep on it.
+4. **Cash out.** *Sell* for the worth plus 30% (worth you added by investing sells back at 1x).
+   *Burn* a property you've held a while to collect the insurance: you keep it, burnt and worth much
+   less, and burn too often and the bank may foreclose (too many foreclosures and you go to jail).
+   *Auction* it: 60 seconds, highest bid wins.
+5. **Scheme.** DM other players, call a sitdown to settle a dispute, found or join a crew, or transfer
+   a property to seal a deal. Nothing is enforced: trust whom you like.
+6. **Win.** When time runs out, the highest net worth (cash + property worth) wins. Stay below $0 for a
+   third of the game, or Flip (quit), and you're out.
+
+## Quick start (local)
+
+You need [Bun](https://bun.sh), Rust via **rustup** (the backend pins its toolchain), and PostgreSQL
+with two databases (one for the server, one for tests). Copy `backend/.env.example` to `backend/.env`
+and set `DATABASE_URL`. Then, in three terminals:
+
+```sh
+cd parcelAPI && bun install && bun run start   # :4000; first run builds the parcel database (minutes)
+cd backend   && cargo run                      # :8080; runs migrations at startup
+cd webapp    && bun install && bun run dev     # :3000, open http://localhost:3000
+```
+
+Details (environment variables, tests, dev games, agents) are in [section 6](#6-running-locally).
+
+## How it's built
+
 The repo holds three services:
 
 | Service | Stack | Role |
@@ -196,13 +237,7 @@ Future precomputation (geometry, spatial index, search) is planned in
 | parcelAPI | `parcelAPI/src/index.ts`, `setupDb.ts`, `health.ts` | `ZIP_LINK`, `CSV_ZIP_LINK` or `CSV_RAW_LINK`, `DB_PATH` (db/locations.sqlite), `DATA_DIR` (data/), `PORT` (4000), `S3_*` / `AWS_*` for `s3://` links |
 | webapp | `webapp/src/online/config.ts`, `src/index.ts` | `BUN_PUBLIC_BACKEND_URL` (http://localhost:8080), `PORT` (3000) |
 
-**Start** (three terminals):
-
-```sh
-cd parcelAPI && bun install && bun run start   # :4000; first run builds the database (minutes)
-cd backend   && cargo run                      # :8080; runs migrations at startup
-cd webapp    && bun install && bun run dev     # :3000, hot reload
-```
+**Start:** the three commands in [Quick start](#quick-start-local).
 
 **Test:**
 
@@ -244,9 +279,22 @@ Three Railway services from this repo, each configured by its own `railway.json`
 
 - [`tasks/contracts/realtime.md`](tasks/contracts/realtime.md), [`social.md`](tasks/contracts/social.md),
   [`economy.md`](tasks/contracts/economy.md) — the API contracts features are built against.
+- [`tasks/README.md`](tasks/README.md) — what the working notes in `tasks/` are (not user docs).
 - [`tasks/todo.md`](tasks/todo.md) — current and past work items.
 - [`tasks/lessons.md`](tasks/lessons.md) — mistakes not to repeat (shared checkouts, tests, deploys).
 - [`webapp/CLAUDE.md`](webapp/CLAUDE.md), [`parcelAPI/CLAUDE.md`](parcelAPI/CLAUDE.md) — per-service
   conventions.
 - [`backend/ERD.md`](backend/ERD.md), [`backend/API_REQUIREMENTS.md`](backend/API_REQUIREMENTS.md),
   [`tasks/backend-plan.md`](tasks/backend-plan.md) — data model and backend design.
+
+## Credits and licence
+
+The code is under the [MIT licence](LICENSE). It covers the code only: the bundled character
+pictures (`webapp/src/assets/players/*.jpg`) and the character names from *The Sopranos* belong to
+their owners and are used here for a free, non-commercial fan game.
+
+Data and maps:
+- **NYC Department of City Planning: MapPLUTO** (parcel shapes and attributes).
+- **NYC Department of Finance: Property Valuation and Assessment Data**, via NYC Open Data (dataset
+  `8y4t-faws`; market values, scaled down for the game).
+- **Esri**: ArcGIS Maps SDK for JavaScript and the basemap; data attribution as shown on the map.
