@@ -21,6 +21,7 @@ pub use lifecycle::{
     GameSummary, Joined, NewGame, Snapshot, create_game, join_game, list_games, snapshot,
     start_game,
 };
+pub(crate) use lifecycle::{join_locked, log_join};
 
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool};

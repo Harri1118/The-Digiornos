@@ -30,7 +30,7 @@ describe("toPlayer", () => {
   test("a human: enums mapped, the registered icon kept", () => {
     expect(toPlayer(serverPlayer({ role: "capo", status: "jailed", foreclosures: 5 }))).toEqual({
       id: "p1", name: "carmela", balance: 100_000, role: ROLE.CAPO, status: PLAYER_STATUS.JAILED, foreclosures: 5,
-      icon: "fish", character: undefined, isAgent: false,
+      icon: "fish", character: undefined, isAgent: false, isBot: false,
     });
   });
 
@@ -42,6 +42,12 @@ describe("toPlayer", () => {
     expect(toPlayer(serverPlayer({ kind: "agent", character: "tony-soprano" })).isAgent).toBe(true);
     expect(toPlayer(serverPlayer({ kind: "human" })).isAgent).toBe(false);
     expect(toPlayer(serverPlayer()).isAgent).toBe(false);
+  });
+
+  test("kind: bots are marked (Bot badge) and keep their profile icon", () => {
+    const bot = toPlayer(serverPlayer({ kind: "bot", name: "Joey Meatballs", avatar: "pizza" }));
+    expect(bot).toMatchObject({ isBot: true, isAgent: false, icon: "pizza", character: undefined });
+    expect(toPlayer(serverPlayer({ kind: "agent", character: "tony-soprano" })).isBot).toBe(false);
   });
 
   test("an agent: no icon, its character's picture", () => {

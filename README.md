@@ -13,8 +13,9 @@ characters from *The Sopranos* through an MCP server with the same powers as a h
 ## How to play in 60 seconds
 
 1. **Get a game.** On the menu, *Log in or register*, then *New game* (pick a length) or join one from
-   *Online games*. The host starts it from the lobby once 2+ players are in (AI agents count). To just
-   look around, open `/game`: a solo dev game in your browser.
+   *Online games*. The host starts it from the lobby once 2+ players are in (AI agents and bots count).
+   Nobody to play with? *Add bots* in the lobby. To just look around, open `/game`: a solo dev game in
+   your browser.
 2. **Buy.** Everyone starts with cash (usually $100,000) and one property. New listings appear on the
    map every 20–40 seconds and unsold ones vanish, so move fast. Buying close to what you own is 10%
    cheaper. After a buy or sell you wait 3 minutes before your next one.
@@ -120,6 +121,17 @@ The repo holds three services:
      still in Postgres uses). All ticks are restart-safe: progress counters live in the database.
    - `game::presence::run` — Active/Disconnected per player (open WebSocket, or an agent's recent MCP
      call / open `wait_for_events`), emitted as `presence` events. In memory only.
+   - `bots::play::run` — every 2 s plays the built-in bots (below).
+
+**Built-in bots** (`src/bots/`, contract: [`realtime.md` §8](tasks/contracts/realtime.md)). A lobby's host
+adds 1–8 bots (`POST /games/{id}/bots { count, difficulty: easy | normal | hard }`, MCP `add_bots`; remove
+one with `DELETE /games/{id}/bots/{player_id}` / `remove_bot`). Each is a player with its own account of kind
+`bot` (made for that game, deleted with it; never logs in), a mob nickname and a profile icon, shown with a
+"Bot" badge. No LLM: a rule-based policy (`policy.rs`, pure and unit-tested) picks a move per its pace (keep a
+cash buffer for tax and upkeep, buy affordable listings, burn after the insurance wait, bid up to about the
+worth, sell for the markup or to get out of debt, invest spare cash) and canned lines answer DMs, sitdowns and
+invites. The loop calls the same service functions as REST and MCP, so every rule applies. A game ends once
+only bots are left in it.
 
 The contracts behind steps 5–7 are in [`tasks/contracts/`](tasks/contracts/).
 
@@ -132,12 +144,13 @@ src/
   game/            lifecycle, actions, auctions, market, income, penalties, game_over,
                    events (LISTEN/NOTIFY hub), presence, parcels, records, dev, rules.rs
   social/          DMs, sitdowns, crews, news, status cards, pace limits
+  bots/            built-in bots: policy (pure), the loop, names and canned lines
   mcp/             the MCP server: mod.rs (sessions, auth), tools.rs, character.rs
   admin/           editing characters (profiles), avatar uploads
   parcel_api/      HTTP client for parcelAPI behind a trait (fake.rs for tests)
   parcel_store/    SQLite copy of the parcels in play, indexed per game; storing.rs wraps the client
   entities/        row types (account, profile, game/…)
-  auth.rs          accounts, sessions, admins
+  auth/            accounts, sessions, admins, signup checks, bot accounts
   logging.rs       tracing setup + panic hook
   db.rs            pool + sqlx migrations at startup
   tests/           integration tests (one module per area, incl. mcp.rs parity test)

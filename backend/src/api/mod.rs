@@ -16,7 +16,7 @@ use axum::{
     extract::{Extension, FromRef},
     http::{HeaderValue, Method, header},
     middleware,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use sqlx::PgPool;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -73,6 +73,9 @@ pub fn router(state: AppState) -> Router {
         // the host calls off a lobby (deleted like an expired one: game/lifecycle.rs)
         .route("/games/{id}/cancel", post(games::cancel))
         .route("/games/{id}/flip", post(games::flip))
+        // built-in bots (bots/): the host adds them to a lobby, or takes one out before the start
+        .route("/games/{id}/bots", post(games::add_bots))
+        .route("/games/{id}/bots/{player_id}", delete(games::remove_bot))
         // the game's events over a WebSocket (api/live.rs)
         .route("/games/{id}/live", get(live::live))
         // the webapp's dev games (local): random parcels with random states (api/dev.rs)

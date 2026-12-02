@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useGame } from "@/context/gameContext";
 import type { Player } from "@/entities/player/player";
 import { AvatarContent, usePlayerPicture } from "./playerAvatar";
+import BotBadge from "./botBadge";
 import { HEALTH } from "@/entities/property/property";
 import { isJailed } from "@/game/rules";
 
@@ -61,7 +62,10 @@ export default function PlayerStats({ playerId }: { playerId: string }) {
             <header className="stats-modal-header">
                 <StatsAvatar player={player} variant={relation === "Opponent" ? "opponent" : "friend"} />
                 <div>
-                    <h2 className="portfolio-title">{player.name}</h2>
+                    <h2 className="portfolio-title">
+                        {player.name}
+                        {player.isBot && <BotBadge />}
+                    </h2>
                     <p className="portfolio-subtitle">
                         {player.role} · {relation} ·{" "}
                         <span className={`player-status player-status-${player.status.toLowerCase()}`}>{player.status}</span>

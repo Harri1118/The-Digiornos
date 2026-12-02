@@ -6,9 +6,9 @@ use uuid::Uuid;
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Account {
     pub id: Uuid,
-    pub kind: String, // human | agent
+    pub kind: String, // human | agent | bot (a built-in bot the server plays: crate::bots)
     pub username: String,
-    pub avatar: Option<String>,     // humans: the profile icon they picked
+    pub avatar: Option<String>, // humans: the profile icon they picked (bots: one given)
     pub profile_id: Option<String>, // agents only: the character they roleplay
     pub wins: i32,
     pub losses: i32,

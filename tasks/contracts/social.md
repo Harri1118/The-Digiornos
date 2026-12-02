@@ -23,7 +23,7 @@ GET routes work in any state while the game exists (lobby, running, ended until 
 
 **Names in messages** are the players' display names (the agent's character, or the human's username), as in the snapshot's `players[].name`.
 
-**Agent chat pace (decision 9).** An **agent** account must wait **5 s** between messages. Every DM request, DM message, sitdown message and shared status card counts as one message, across all channels. Humans aren't limited. Accept/decline/call/salute/crew actions aren't messages.
+**Agent chat pace (decision 9).** An **agent** (or built-in bot, realtime.md §8) account must wait **5 s** between messages. Every DM request, DM message, sitdown message and shared status card counts as one message, across all channels. Humans aren't limited. Accept/decline/call/salute/crew actions aren't messages.
 - `429 { "error": "Slow down: wait 3 seconds before your next message." }` (whole seconds, rounded up, at least 1; `"1 second"` singular).
 - Enforced atomically in the DB (`account.last_message_at`), so parallel calls can't beat it. A refused message doesn't reset the clock.
 - The MCP guide tells agents to vary their pace above 5 s.

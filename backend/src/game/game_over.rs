@@ -22,7 +22,8 @@ use crate::parcel_api::ParcelApi;
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(5);
 pub const TIME_LIMIT: &str = "time_limit";
 pub const LAST_STANDING: &str = "last_standing";
-/// Every human who joined is out: only agents are left (a game with no humans at all plays on).
+/// Every human who joined is out (only agents and bots are left), or only bots are (a game with
+/// agents and no human plays on while an agent is in).
 pub const HUMANS_OUT: &str = "humans_out";
 
 /// One line of the final standings.
@@ -41,7 +42,7 @@ pub struct Standing {
     pub out_reason: Option<String>, // flipped | debt; None = still in at the end
     #[serde(skip)]
     pub account_id: Uuid,
-    pub kind: String, // human | agent: where the placement and the win go (and the AI badge)
+    pub kind: String, // human | agent | bot: where the placement and the win go (and the AI/Bot badge)
     #[serde(skip)]
     pub joined_at: DateTime<Utc>,
 }
@@ -196,20 +197,24 @@ pub async fn check_game(pool: &PgPool, game_id: Uuid, now: DateTime<Utc>) -> Api
 }
 
 /// Ends the game (in the caller's transaction) if one player is left standing (of 2+), every human
-/// is out (only agents left), or time is up.
+/// is out (only agents and bots left), only bots are left, or time is up.
 async fn end_if_over(tx: &mut PgConnection, game: &Game, now: DateTime<Utc>) -> ApiResult<bool> {
-    let (players, standing, humans, humans_in): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(*) FILTER (WHERE gp.out_reason IS NULL), \
+    let (players, standing, humans, humans_in, bots, others_in): (i64, i64, i64, i64, i64, i64) =
+        sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE gp.out_reason IS NULL), \
                 count(*) FILTER (WHERE a.kind = 'human'), \
-                count(*) FILTER (WHERE a.kind = 'human' AND gp.out_reason IS NULL) \
+                count(*) FILTER (WHERE a.kind = 'human' AND gp.out_reason IS NULL), \
+                count(*) FILTER (WHERE a.kind = 'bot'), \
+                count(*) FILTER (WHERE a.kind <> 'bot' AND gp.out_reason IS NULL) \
          FROM game_player gp JOIN account a ON a.id = gp.account_id WHERE gp.game_id = $1",
-    )
-    .bind(game.id)
-    .fetch_one(&mut *tx)
-    .await?;
+        )
+        .bind(game.id)
+        .fetch_one(&mut *tx)
+        .await?;
     let ended_by = if players >= 2 && standing <= 1 {
         LAST_STANDING
-    } else if humans >= 1 && humans_in == 0 {
+    } else if (humans >= 1 && humans_in == 0) || (bots >= 1 && others_in == 0) {
+        // Bots never play on alone (they'd run a dev game forever).
         HUMANS_OUT
     } else if game.ends_at.is_some_and(|ends_at| ends_at <= now) {
         TIME_LIMIT
@@ -246,10 +251,11 @@ async fn end_game(
 
     for s in &standings {
         // A human's result goes on their account; an agent's on its profile (its account is deleted).
-        let (account_id, profile_id) = if s.kind == "agent" {
-            (None, s.character.as_deref())
-        } else {
-            (Some(s.account_id), None)
+        // A bot's is kept with no owner (so everyone's "place out of N" adds up): it has no record.
+        let (account_id, profile_id) = match s.kind.as_str() {
+            "agent" => (None, s.character.as_deref()),
+            "bot" => (None, None),
+            _ => (Some(s.account_id), None),
         };
         sqlx::query(
             "INSERT INTO placement (account_id, profile_id, place, players, net_worth, ended_by, out_reason, \
@@ -285,16 +291,20 @@ async fn end_game(
     let Some(winner) = standings.first() else {
         return Ok(());
     };
-    if winner.kind == "agent" {
-        sqlx::query("UPDATE profile SET wins = wins + 1 WHERE id = $1")
-            .bind(&winner.character)
-            .execute(&mut *tx)
-            .await?;
-    } else {
-        sqlx::query("UPDATE account SET wins = wins + 1 WHERE id = $1")
-            .bind(winner.account_id)
-            .execute(&mut *tx)
-            .await?;
+    match winner.kind.as_str() {
+        "agent" => {
+            sqlx::query("UPDATE profile SET wins = wins + 1 WHERE id = $1")
+                .bind(&winner.character)
+                .execute(&mut *tx)
+                .await?;
+        }
+        "bot" => {} // no record to count it on
+        _ => {
+            sqlx::query("UPDATE account SET wins = wins + 1 WHERE id = $1")
+                .bind(winner.account_id)
+                .execute(&mut *tx)
+                .await?;
+        }
     }
     let text = if ended_by == LAST_STANDING {
         format!(
@@ -334,7 +344,7 @@ async fn end_game(
 }
 
 /// Deletes an ended game once the grace period is over: everything in it (cascade) and the agent
-/// accounts that played it. Placements and human accounts stay. Returns whether it deleted it.
+/// and bot accounts that played it. Placements and human accounts stay. Returns whether it deleted it.
 pub async fn teardown_if_due(
     pool: &PgPool,
     game_id: Uuid,
@@ -373,7 +383,8 @@ struct Removed {
     agent_accounts: u64,
 }
 
-/// Deletes a game (everything in it goes by cascade) and the agent accounts that played only it.
+/// Deletes a game (everything in it goes by cascade) and the agent accounts that played only it,
+/// and its bots' accounts (made for this game only).
 /// Placements and human accounts stay. The caller holds the game's row lock.
 async fn remove_game(tx: &mut PgConnection, game_id: Uuid) -> ApiResult<Removed> {
     // What the cascade takes with it, for the log line.
@@ -386,7 +397,8 @@ async fn remove_game(tx: &mut PgConnection, game_id: Uuid) -> ApiResult<Removed>
     .fetch_one(&mut *tx)
     .await?;
     let agents: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT a.id FROM game_player gp JOIN account a ON a.id = gp.account_id WHERE gp.game_id = $1 AND a.kind = 'agent'",
+        "SELECT a.id FROM game_player gp JOIN account a ON a.id = gp.account_id \
+         WHERE gp.game_id = $1 AND a.kind IN ('agent', 'bot')",
     )
     .bind(game_id)
     .fetch_all(&mut *tx)
@@ -397,7 +409,7 @@ async fn remove_game(tx: &mut PgConnection, game_id: Uuid) -> ApiResult<Removed>
         .await?;
     // Only agents with nothing else left: one still in another game would block the delete (FK).
     let agent_accounts = sqlx::query(
-        "DELETE FROM account WHERE id = ANY($1) AND kind = 'agent' \
+        "DELETE FROM account WHERE id = ANY($1) AND kind IN ('agent', 'bot') \
          AND NOT EXISTS (SELECT 1 FROM game_player WHERE account_id = account.id) \
          AND NOT EXISTS (SELECT 1 FROM game WHERE host_account_id = account.id)",
     )
@@ -550,7 +562,7 @@ async fn tick(
         duration_minutes: Option<i32>,
         time_up: bool,
         in_debt_since: Option<DateTime<Utc>>, // the earliest, among players still in
-        humans_out: bool,                     // humans joined, and all of them are out
+        humans_out: bool, // humans joined and all of them are out, or only bots are still in
     }
     let running: Vec<Running> = sqlx::query_as(
         "SELECT id, duration_minutes, \
@@ -558,7 +570,10 @@ async fn tick(
                 (SELECT min(in_debt_since) FROM game_player WHERE game_id = g.id AND out_reason IS NULL) AS in_debt_since, \
                 COALESCE((SELECT bool_and(gp.out_reason IS NOT NULL) FROM game_player gp \
                           JOIN account a ON a.id = gp.account_id \
-                          WHERE gp.game_id = g.id AND a.kind = 'human'), false) AS humans_out \
+                          WHERE gp.game_id = g.id AND a.kind = 'human'), false) \
+                OR (EXISTS (SELECT 1 FROM game_bot WHERE game_id = g.id) \
+                    AND NOT EXISTS (SELECT 1 FROM game_player gp JOIN account a ON a.id = gp.account_id \
+                                    WHERE gp.game_id = g.id AND a.kind <> 'bot' AND gp.out_reason IS NULL)) AS humans_out \
          FROM game g WHERE status = 'in_progress'",
     )
     .bind(now)

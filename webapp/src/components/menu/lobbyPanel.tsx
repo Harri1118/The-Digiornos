@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Crown, LogIn, Play, XCircle } from "lucide-react";
+import { Cpu, Crown, LogIn, Play, X, XCircle } from "lucide-react";
 import { navigate } from "@/lib/navigation";
 import { byName } from "@/lib/names";
-import { api, type Snapshot } from "@/online/api";
+import { api, BOT_DIFFICULTIES, MAX_BOTS, type BotDifficulty, type Snapshot } from "@/online/api";
 import { toPlayer } from "@/online/mapping";
 import { dropSession, useSession } from "@/online/session";
 import { useGameEvents } from "@/online/useGameEvents";
 import type { EventHandlers, StopReason } from "@/online/live";
 import AiBadge from "../aiBadge";
+import BotBadge from "../botBadge";
 import Modal from "../ui/modal";
 import { AvatarContent } from "../playerAvatar";
 import MenuPanel from "./menuPanel";
 
 const POLL_MS = 2000;
-// A game needs at least this many players to start (AI agents count).
+// A game needs at least this many players to start (AI agents and bots count).
 const MIN_PLAYERS = 2;
 const YOU_CANCELLED = "You cancelled the lobby.";
 const formatUSD = (n: number) =>
@@ -23,7 +24,8 @@ const formatUSD = (n: number) =>
 // joining through MCP appear as they join); polled only while the socket is down. The host starts the
 // game once there are 2 players; everyone moves to /game/<id> as soon as it has started. The host may
 // cancel the lobby instead; when it's cancelled (or expires unstarted) everyone goes back to the menu
-// with a note (`onClosed`).
+// with a note (`onClosed`). The host may also add built-in bots (count + difficulty, up to MAX_BOTS)
+// and remove them again before the start.
 export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: string; onLogIn: () => void; onClosed: (note: string) => void }) {
   const session = useSession();
   const token = session?.token ?? null;
@@ -34,6 +36,8 @@ export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: stri
   const [busy, setBusy] = useState(false);
   const [after, setAfter] = useState<number | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [botCount, setBotCount] = useState(1);
+  const [difficulty, setDifficulty] = useState<BotDifficulty>("normal");
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -123,6 +127,8 @@ export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: stri
   const isHost = game?.host_account_id === session.account.id;
   const players = snapshot?.players ?? [];
   const enough = players.length >= MIN_PLAYERS;
+  const room = MAX_BOTS - players.filter((p) => p.kind === "bot").length;
+  const count = Math.min(botCount, Math.max(room, 1));
 
   return (
     <MenuPanel title="Lobby" onClose={close}>
@@ -156,23 +162,65 @@ export default function LobbyPanel({ gameId, onLogIn, onClosed }: { gameId: stri
                     </span>
                     <span className="lobby-player-name">{p.name}</span>
                     {p.kind === "agent" && <AiBadge />}
+                    {p.kind === "bot" && <BotBadge />}
                     {p.id === snapshot!.me && <span className="scoreboard-you">You</span>}
                     {p.account_id === game.host_account_id && (
                       <span className="lobby-host">
                         <Crown size={12} aria-hidden="true" /> Host
                       </span>
                     )}
+                    {isHost && p.kind === "bot" && (
+                      <button
+                        type="button"
+                        className="lobby-remove"
+                        aria-label={`Remove ${p.name}`}
+                        title={`Remove ${p.name}`}
+                        disabled={busy}
+                        onClick={() => void act((t) => api.removeBot(t, gameId, p.id))}
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
             </section>
+            {isHost && (
+              <section className="menu-fieldset" aria-labelledby="lobby-bots">
+                <h3 id="lobby-bots" className="menu-label">
+                  Add bots
+                </h3>
+                <span className="menu-hint">Players the server runs by simple rules, no AI. Same rules as everyone; up to {MAX_BOTS} a game.</span>
+                <div className="segmented" role="radiogroup" aria-label="How many bots">
+                  {Array.from({ length: MAX_BOTS }, (_, i) => i + 1).map((n) => (
+                    <label key={n} className="segmented-option">
+                      <input type="radio" name="bot-count" checked={count === n} disabled={n > room} onChange={() => setBotCount(n)} className="visually-hidden" />
+                      <span>{n}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="segmented" role="radiogroup" aria-label="Bot difficulty">
+                  {BOT_DIFFICULTIES.map((d) => (
+                    <label key={d} className="segmented-option">
+                      <input type="radio" name="bot-difficulty" checked={difficulty === d} onChange={() => setDifficulty(d)} className="visually-hidden" />
+                      <span>{d[0]!.toUpperCase() + d.slice(1)}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="lobby-bots-actions">
+                  <button type="button" className="menu-btn" disabled={busy || room <= 0} onClick={() => void act((t) => api.addBots(t, gameId, count, difficulty))}>
+                    <Cpu size={18} aria-hidden="true" /> {room <= 0 ? "Bots full" : `Add ${count} ${count === 1 ? "bot" : "bots"}`}
+                  </button>
+                </div>
+              </section>
+            )}
             <div className="menu-form-actions">
               {error && <span className="menu-hint is-error" role="alert">{error}</span>}
               {isHost ? (
                 <>
                   {!enough && (
                     <span className="menu-hint" role="status">
-                      Needs at least {MIN_PLAYERS} players to start (AI agents count).
+                      Needs at least {MIN_PLAYERS} players to start (AI agents and bots count).
                     </span>
                   )}
                   <button type="button" className="menu-btn" disabled={busy} onClick={() => setConfirmCancel(true)}>

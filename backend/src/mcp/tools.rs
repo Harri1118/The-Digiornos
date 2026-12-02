@@ -114,6 +114,27 @@ pub struct TransferArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct AddBotsArgs {
+    pub game_id: Uuid,
+    /// How many bots to add (1 to 8 per game; default 1).
+    pub count: Option<i64>,
+    /// easy | normal | hard (default normal): how sharply they play, not the rules they play by.
+    #[serde(default)]
+    pub difficulty: crate::bots::Difficulty,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoveBotArgs {
+    pub game_id: Uuid,
+    /// The bot: a player id (from get_game players, this game only; kind "bot").
+    pub player_id: Uuid,
+    #[schemars(description = SESSION_TOKEN_DOC)]
+    pub session_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ProfileArgs {
     pub profile_id: String,
 }
@@ -591,6 +612,51 @@ impl DigiornosMcp {
                     Utc::now(),
                 )
                 .await?;
+                Ok(json!({ "message": message }))
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        description = "Add built-in bots to your lobby (host only, before the start): server-run players with \
+                          kind \"bot\", a name and picture of their own, playing by the same rules as everyone. \
+                          They count as players (2+ to start); at most 8 per game. The game ends once only bots \
+                          are left in it."
+    )]
+    async fn add_bots(
+        &self,
+        Parameters(a): Parameters<AddBotsArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                crate::bots::add(
+                    self.pool(),
+                    self.state.parcels.as_ref(),
+                    &account,
+                    a.game_id,
+                    a.count.unwrap_or(1),
+                    a.difficulty,
+                )
+                .await
+            }
+            .await,
+        )
+    }
+
+    #[tool(description = "Remove a bot from your lobby (host only, before the start).")]
+    async fn remove_bot(
+        &self,
+        Parameters(a): Parameters<RemoveBotArgs>,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        reply(
+            async {
+                let account = self.account(&parts, a.session_token.as_deref()).await?;
+                let message =
+                    crate::bots::remove(self.pool(), &account, a.game_id, a.player_id).await?;
                 Ok(json!({ "message": message }))
             }
             .await,

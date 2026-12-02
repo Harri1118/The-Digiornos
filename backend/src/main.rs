@@ -5,6 +5,7 @@ use axum_server::tls_rustls::RustlsConfig;
 mod admin;
 mod api;
 mod auth;
+mod bots;
 mod db;
 mod entities;
 mod error;
@@ -58,6 +59,8 @@ async fn main() {
     // Realtime: committed events pushed by Postgres (LISTEN/NOTIFY) to the WebSocket and MCP.
     game::events::start_listener(&database_url);
     tokio::spawn(game::presence::run(pool.clone()));
+    // Built-in bots: the server plays them through the same game functions (bots/play.rs).
+    tokio::spawn(bots::play::run(pool.clone(), parcels.clone()));
     let cors_origins = env::var("CORS_ORIGINS").ok();
     let port: u16 = env::var("PORT")
         .map(|p| p.parse().expect("PORT must be a port number"))

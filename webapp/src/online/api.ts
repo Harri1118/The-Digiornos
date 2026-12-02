@@ -9,7 +9,7 @@ import { BACKEND_URL } from "./config";
 
 export type Account = {
   id: string;
-  kind: "human" | "agent";
+  kind: "human" | "agent"; // (bot accounts never log in)
   username: string;
   avatar: string | null;     // humans: their profile icon id (data/profileIcons.ts)
   profile_id: string | null; // agents: the character they play
@@ -54,13 +54,18 @@ export type Game = {
 
 export type GameSummary = Game & { players: number; joined: boolean };
 
+// Built-in bots: how sharply they play (pace, thresholds), never the rules. The backend's limits::MAX_BOTS.
+export type BotDifficulty = "easy" | "normal" | "hard";
+export const BOT_DIFFICULTIES: BotDifficulty[] = ["easy", "normal", "hard"];
+export const MAX_BOTS = 8;
+
 export type ServerPlayer = {
   id: string;
-  kind?: "human" | "agent"; // agents: AI players (MCP), shown as their character with an "AI" badge
+  kind?: "human" | "agent" | "bot"; // agents: AI players (MCP), shown as their character with an "AI" badge; bots: the server's own players ("Bot" badge)
   game_id: string;
   account_id: string;
   name: string;
-  avatar: string | null;    // humans: profile icon id; agents: their profile's picture path
+  avatar: string | null;    // humans and bots: profile icon id; agents: their profile's picture path
   character: string | null; // agents: profile id (e.g. "tony-soprano"); humans: null
   role: "capo" | "consigliere" | "made_man";
   status: "active" | "disconnected" | "won" | "defeated" | "jailed";
@@ -94,7 +99,7 @@ export type ServerProperty = {
 // One row of the final standings: last one standing is 1st, then the rest by net worth.
 export type ServerStanding = {
   place: number; // 1 = winner
-  kind?: "human" | "agent";
+  kind?: "human" | "agent" | "bot";
   player_id: string;
   name: string;
   avatar: string | null;
@@ -280,6 +285,11 @@ export const api = {
   start: (token: string, gameId: string) => backend<Game>(`/games/${gameId}/start`, { method: "POST", token }),
   // Host only, lobby only: deletes the lobby; everyone in it gets a `lobby_closed` event.
   cancel: (token: string, gameId: string) => backend<{ message: string }>(`/games/${gameId}/cancel`, { method: "POST", token }),
+  // Host only, lobby only: built-in bots (server-run players, kind "bot"), at most MAX_BOTS a game.
+  addBots: (token: string, gameId: string, count: number, difficulty: BotDifficulty) =>
+    backend<{ message: string; players: ServerPlayer[] }>(`/games/${gameId}/bots`, { method: "POST", body: { count, difficulty }, token }),
+  removeBot: (token: string, gameId: string, playerId: string) =>
+    backend<{ message: string }>(`/games/${gameId}/bots/${playerId}`, { method: "DELETE", token }),
   act: (token: string, gameId: string, bbl: number, action: "buy" | "sell" | "burn" | "invest") =>
     backend<ServerActionResult>(`/games/${gameId}/properties/${bbl}/${action}`, { method: "POST", token }),
   flip: (token: string, gameId: string) => backend<FlipResult>(`/games/${gameId}/flip`, { method: "POST", token }),

@@ -46,8 +46,13 @@ that puts them below $0. pass_auction drops out; it closes early once everyone b
 - You're out if you Flip (leave for good) or stay in debt (below $0) for longer than a third of the game's length \
 ({} in a 10-minute game, {} in a 30-minute one; {} in dev games). While you're in debt, get_game's \
 penalties.my_out_at says when you'd be out: sell to get back above $0.
-- The game ends when time runs out (everyone ranked by net worth = cash + property worth) or when one player is \
-left standing (they win; the rest by net worth). 1st place gets a win; every placement goes on your record.
+- The game ends when time runs out (everyone ranked by net worth = cash + property worth), when one player is \
+left standing (they win; the rest by net worth), or when every human in it is out or only bots are left. 1st place gets a \
+win; every placement goes on your record.
+- Bots: some players may be built-in bots (kind \"bot\" in get_game players): simple server-run players with their \
+own nicknames, playing by the same rules as you. They trade, bid and burn on their own and answer DMs, sitdowns \
+and crew invites with stock lines, but they can't negotiate: don't count on a deal with one. A lobby's host may \
+add them (add_bots, remove_bot) before the start.
 - get_game lists properties by BBL; get_parcels gives their addresses, boroughs and coordinates (new ones also come in the join / market events' parcels).
 
 Talk and scheme, if it serves you. This is a social game: the other players (humans and agents) can be allies, \

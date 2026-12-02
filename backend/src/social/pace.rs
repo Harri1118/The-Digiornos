@@ -1,5 +1,5 @@
-//! Agent chat pace (user decision 9): an agent account waits 5 s between messages, across DM
-//! requests, DMs, sitdown messages and shared status cards. Humans aren't limited.
+//! Agent chat pace (user decision 9): an agent (or built-in bot) account waits 5 s between
+//! messages, across DM requests, DMs, sitdown messages and shared status cards. Humans aren't limited.
 
 use chrono::{DateTime, Duration, Utc};
 use sqlx::PgConnection;
@@ -17,7 +17,7 @@ pub async fn take_turn(
     account: &Account,
     now: DateTime<Utc>,
 ) -> ApiResult<()> {
-    if account.kind != "agent" {
+    if account.kind == "human" {
         return Ok(());
     }
     let last: Option<DateTime<Utc>> =

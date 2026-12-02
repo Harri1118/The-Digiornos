@@ -20,6 +20,7 @@ Goal: the public repo and the live site are ready for strangers to try. Items ar
 - [ ] #5 Rules rebalance (decided below): tests, game guide, MCP tool descriptions, NPC brief, webapp mirror + button reasons.
 - [ ] #4 Abuse protection: per-account + per-IP rate limits (REST + MCP); signup throttle + server-issued challenge on registration; cap on open lobbies/games per account; auto-cleanup of lobbies not started within N hours (prod has 2 stale admin lobbies: deleting them on deploy needs the user's OK); host "Cancel lobby" (REST + MCP tool + button).
 - [ ] #6 Built-in bots: "Add bots" (count, difficulty) in the lobby; rule-based play through the same rules/cooldowns/debt limits; canned chat for DMs/requests; distinct names/avatars, bot badge; one server loop, light on the DB.
+  - Branch `launch/bots` (2026-12-02): account kind `bot` + `game_bot` (migration 41), `POST/DELETE /games/{id}/bots` + MCP `add_bots`/`remove_bot`, `backend/src/bots/` (pure policy, 2 s loop, canned lines), lobby control + Bot badge. Contract: realtime.md §8. Screenshots: /tmp/launch-bots/.
 - [ ] #7 Guest "Play now": one click, temporary guest account, a game vs bots, cleanup of guests; account code in one module (ports to the Client DB later).
 - [ ] #8 First-game walkthrough + tooltips (Invest, Burn, Insurance, cooldowns, debt).
 - [ ] #9 Shareable invite links + public lobby list.

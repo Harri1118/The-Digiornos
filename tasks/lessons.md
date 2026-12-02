@@ -94,3 +94,9 @@
 - **Events about a game you're deleting** can't be GAME_EVENT rows: the cascade deletes the row before the NOTIFY listener loads it. `events::announce` puts them straight on the hub (id from the events' sequence); the socket then closes 4404.
 - Rate limits live in `AppState.guard`: tests that aren't about limits use `Guard::off()` (no limits, no challenge). A new `AppState { … }` in a test needs that field.
 - **Gitignored files written inside a worktree die with it.** A worker that writes to ref/ (or any ignored path) in its own worktree loses it on `git worktree remove`: the NPC brief written to <worktree>/ref/agents/ vanished that way (2026-12-02). Durable notes go to the MAIN checkout's ref/ by absolute path.
+
+## Background loops in tests; counting queries (2026-12-02)
+- **A loop's tick acts on every game in the database**, and the test database holds every other test's games (and leftovers from earlier runs). A test that calls such a tick unscoped plays other tests' games at its own clock. **Rule:** a tick that tests call takes a scope (`bots::play::tick(…, only: Option<&[Uuid]>, …)`, like `presence::sweep(only_game)`); production passes None.
+- **Counting SQL statements per call:** sqlx logs every statement at debug under target `sqlx::query`; with `tests::logging::Captured` (the one global test subscriber, thread-local buffers) count those lines between two points (`tests/bots.rs::a_tick_loads_each_bot_game_once`).
+- **Rust:** a `const` has no fixed address (each use may be a new temporary), so `std::ptr::eq(style, &HARD)` is not a way to tell constants apart: give the struct a field (an enum) instead.
+- **Headless Playwright here:** the global playwright package expects a newer chromium build than the cache has: pass `executablePath` to `~/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell`. The registration challenge can be "plus", "minus" or "times": parse the operator.

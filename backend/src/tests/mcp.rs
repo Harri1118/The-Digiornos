@@ -621,6 +621,8 @@ fn every_player_route_has_an_mcp_tool() {
             ("post", "/games/{id}/start") => &["start_game"],
             ("post", "/games/{id}/cancel") => &["cancel_game"],
             ("post", "/games/{id}/flip") => &["flip"],
+            ("post", "/games/{id}/bots") => &["add_bots"],
+            ("delete", "/games/{id}/bots/{player_id}") => &["remove_bot"],
             ("post", "/games/{id}/properties/{bbl}/transfer") => &["transfer"],
             ("post", "/games/{id}/properties/{bbl}/{action}") => &["buy", "sell", "burn", "invest"],
             // economy (tasks/contracts/economy.md)

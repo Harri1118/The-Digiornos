@@ -28,10 +28,11 @@ export function toPlayer(p: ServerPlayer): Player {
     // Presence: an active player whose live connection dropped shows as Disconnected (not out).
     status: p.online === false && p.status === "active" ? PLAYER_STATUS.DISCONNECTED : (STATUSES[p.status] ?? PLAYER_STATUS.ACTIVE),
     foreclosures: p.foreclosures,
-    // Humans: the profile icon they registered with (if it's one we know). Agents: their character's picture.
+    // Humans and bots: their profile icon (if it's one we know). Agents: their character's picture.
     icon: !p.character && profileIcon(p.avatar ?? undefined) ? p.avatar! : undefined,
     character: p.character ?? undefined,
     isAgent: p.kind === "agent",
+    isBot: p.kind === "bot",
     out: p.out_reason ?? undefined,
   };
 }
@@ -124,6 +125,7 @@ export function toStandings(rows: ServerStanding[], players: Player[], propertie
         icon: !r.character && profileIcon(r.avatar ?? undefined) ? r.avatar! : undefined,
         character: r.character ?? undefined,
         isAgent: r.kind === "agent",
+        isBot: r.kind === "bot",
       },
       properties: properties.filter((p) => p.owned_by === r.player_id).length,
       portfolio: r.property_worth,

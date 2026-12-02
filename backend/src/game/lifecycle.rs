@@ -129,6 +129,33 @@ pub async fn join_game(
     let mut tx = pool.begin().await?;
     // Locking the game serializes joins, so each one sees the others' starts.
     let game = lock_game(&mut tx, game_id).await?;
+    let joined = join_locked(&mut tx, parcels, account, &game).await?;
+    tx.commit().await?;
+    log_join(&joined, account);
+    Ok(joined)
+}
+
+pub(crate) fn log_join(joined: &Joined, account: &Account) {
+    tracing::info!(
+        game_id = %joined.player.game_id,
+        player_id = %joined.player.id,
+        account_id = %account.id,
+        kind = %account.kind,
+        character = account.profile_id.as_deref(),
+        bbl = joined.parcel.BBL,
+        "player joined"
+    );
+}
+
+/// The join itself, in the caller's transaction, which holds `game`'s row lock (bots::add joins
+/// several bots in one).
+pub(crate) async fn join_locked(
+    tx: &mut sqlx::PgConnection,
+    parcels: &dyn ParcelApi,
+    account: &Account,
+    game: &Game,
+) -> ApiResult<Joined> {
+    let game_id = game.id;
     if game.status != LOBBY {
         return Err(ApiError::conflict("This game has already started."));
     }
@@ -147,9 +174,9 @@ pub async fn join_game(
     if already {
         return Err(ApiError::conflict("You're already in this game."));
     }
-    refuse_over_caps(&mut tx, account, false).await?;
+    refuse_over_caps(&mut *tx, account, false).await?;
     // Each character plays at most once per game (the DB's unique index backs this up).
-    if let Some(name) = character_taken(&mut tx, game_id, account.profile_id.as_deref()).await? {
+    if let Some(name) = character_taken(&mut *tx, game_id, account.profile_id.as_deref()).await? {
         return Err(character_taken_error(&name));
     }
 
@@ -191,7 +218,7 @@ pub async fn join_game(
         _ => err.into(),
     })?;
     ledger(
-        &mut tx,
+        &mut *tx,
         game_id,
         player_id,
         game.starting_balance,
@@ -210,26 +237,17 @@ pub async fn join_game(
     .execute(&mut *tx)
     .await?;
     emit(
-        &mut tx,
+        &mut *tx,
         game_id,
         "player",
         json!({ "player_id": player_id, "joined": true, "bbl": parcel.BBL, "parcels": [parcel.for_event()] }),
     )
     .await?;
 
-    let player = load_player(&mut tx, player_id, false).await?;
-    let property = load_property(&mut tx, game_id, parcel.BBL, false)
+    let player = load_player(&mut *tx, player_id, false).await?;
+    let property = load_property(&mut *tx, game_id, parcel.BBL, false)
         .await?
         .expect("just inserted");
-    tx.commit().await?;
-    tracing::info!(
-        %game_id,
-        %player_id,
-        account_id = %account.id,
-        character = account.profile_id.as_deref(),
-        bbl = parcel.BBL,
-        "player joined"
-    );
     Ok(Joined {
         player,
         property,
@@ -393,12 +411,13 @@ pub struct Snapshot {
     pub last_event_id: i64,
 }
 
-/// A player as the snapshot shows them: plus `kind` (agents get the AI badge) and `online` (presence).
+/// A player as the snapshot shows them: plus `kind` (agents get the AI badge, bots the Bot badge)
+/// and `online` (presence; a bot is always online: the server plays it).
 #[derive(Debug, Serialize)]
 pub struct PlayerView {
     #[serde(flatten)]
     pub player: Player,
-    pub kind: String, // human | agent
+    pub kind: String, // human | agent | bot
     pub online: bool,
 }
 
@@ -438,13 +457,16 @@ pub async fn snapshot(
             .collect();
     let players = players
         .into_iter()
-        .map(|player| PlayerView {
-            kind: kinds
+        .map(|player| {
+            let kind = kinds
                 .get(&player.account_id)
                 .cloned()
-                .unwrap_or_else(|| "human".into()),
-            online: presence::is_online(game_id, player.id, player.account_id),
-            player,
+                .unwrap_or_else(|| "human".into());
+            PlayerView {
+                online: kind == "bot" || presence::is_online(game_id, player.id, player.account_id),
+                kind,
+                player,
+            }
         })
         .collect();
     let sql = concat!(

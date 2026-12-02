@@ -1,5 +1,6 @@
 //! Accounts and sessions: the service layer shared by REST (now) and MCP (phase 4).
 
+pub mod bots;
 pub mod signup;
 
 use axum::{
@@ -80,13 +81,13 @@ pub async fn register(
 }
 
 /// Checks the credentials and opens a session. Same error for an unknown user and a wrong
-/// password, so the response doesn't reveal which usernames exist.
+/// password, so the response doesn't reveal which usernames exist. Bots never log in.
 pub async fn login(pool: &PgPool, username: &str, password: &str) -> ApiResult<(String, Account)> {
     // MVP: plain text, hash before real users
     let sql = concat!(
         "SELECT ",
         account_columns!(),
-        " FROM account WHERE username = $1 AND password = $2"
+        " FROM account WHERE username = $1 AND password = $2 AND kind <> 'bot'"
     );
     let account: Account = sqlx::query_as(sql)
         .bind(username.trim())

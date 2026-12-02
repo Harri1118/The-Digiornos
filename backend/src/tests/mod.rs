@@ -6,6 +6,7 @@ mod admin;
 mod api;
 mod auctions;
 mod auth;
+mod bots;
 mod burn_insurance;
 mod burn_wait;
 mod db;

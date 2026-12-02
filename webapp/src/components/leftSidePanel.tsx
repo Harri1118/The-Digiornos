@@ -18,6 +18,7 @@ import { useUiActions } from "@/context/uiActions";
 import CollapsibleSection from "./collapsibleSection";
 import { AvatarContent } from "./playerAvatar";
 import AiBadge from "./aiBadge";
+import BotBadge from "./botBadge";
 import { byName } from "@/lib/names";
 import { useWishlist } from "@/context/wishlist";
 import WishlistStar from "./wishlistStar";
@@ -289,6 +290,7 @@ function OtherPlayerItem({ player, variant, onOpenChat, onShowStats }: { player:
                         <span className="other-player-name-row">
                             <span className="other-player-name">{player.name}</span>
                             {player.isAgent && <AiBadge />}
+                            {player.isBot && <BotBadge />}
                         </span>
                         <span className="other-player-meta">
                             {owned.length} {owned.length === 1 ? "property" : "properties"}

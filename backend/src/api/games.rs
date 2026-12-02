@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::AppState;
 use crate::auth::CurrentAccount;
+use crate::bots::{self, Difficulty};
 use crate::entities::game::Game;
 use crate::error::{ApiError, ApiResult};
 use crate::game::game_over::{self, FlipResult};
@@ -178,5 +179,46 @@ pub async fn cancel(
         Utc::now(),
     )
     .await?;
+    Ok(Json(serde_json::json!({ "message": message })))
+}
+
+#[derive(Deserialize)]
+pub struct AddBotsBody {
+    /// How many (1 to limits::MAX_BOTS); default 1.
+    pub count: Option<i64>,
+    /// easy | normal | hard; default normal.
+    #[serde(default)]
+    pub difficulty: Difficulty,
+}
+
+/// POST /games/{id}/bots { count?, difficulty? } (host only, lobby only) → `{ message, players }`.
+pub async fn add_bots(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<AddBotsBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<bots::Added>)> {
+    let Path(id) = path?;
+    let Json(body) = body?;
+    let added = bots::add(
+        &state.pool,
+        state.parcels.as_ref(),
+        &current.account,
+        id,
+        body.count.unwrap_or(1),
+        body.difficulty,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(added)))
+}
+
+/// DELETE /games/{id}/bots/{player_id} (host only, lobby only) → `{ message }`.
+pub async fn remove_bot(
+    State(state): State<AppState>,
+    current: CurrentAccount,
+    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let Path((id, player_id)) = path?;
+    let message = bots::remove(&state.pool, &current.account, id, player_id).await?;
     Ok(Json(serde_json::json!({ "message": message })))
 }

@@ -589,6 +589,11 @@ body {
   background: var(--buy-bg);
 }
 
+.segmented-option:has(input:disabled) span {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .segmented-option:has(input:focus-visible) span {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
@@ -751,6 +756,33 @@ a.menu-btn {
 .lobby-player-name {
   font-weight: 600;
   color: var(--text-strong);
+}
+
+/* The host's × on a bot's row (removes it before the start) */
+.lobby-remove {
+  display: inline-grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 4px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.lobby-remove:hover:not(:disabled) {
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+}
+
+.lobby-remove:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+.lobby-bots-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .lobby-host {
@@ -1624,6 +1656,11 @@ a.site-btn {
   color: var(--news-sitdown);
   border: 1px solid currentColor;
   border-radius: 999px;
+}
+
+/* A built-in bot (the server's own players): the AI badge's shape, its own colour */
+.bot-badge {
+  color: var(--nearby-text);
 }
 
 /* A human's profile icon: fills whichever avatar circle it's in (player summary, scoreboard, menu…) */

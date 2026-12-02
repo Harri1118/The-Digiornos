@@ -85,6 +85,10 @@ pub const HUMAN_GAMES: i64 = 3;
 pub const AGENT_OPEN_LOBBIES: i64 = 1;
 pub const AGENT_GAMES: i64 = 1;
 
+/// Built-in bots a host may add to one game (they don't count against anyone's caps above: each
+/// is its own account, made for that game).
+pub const MAX_BOTS: i64 = 8;
+
 /// Lobbies not started within this long are deleted by the game-over loop (LOBBY_TTL_HOURS).
 pub const LOBBY_TTL_HOURS: i64 = 2;
 
