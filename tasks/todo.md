@@ -26,7 +26,7 @@ Goal: the public repo and the live site are ready for strangers to try. Items ar
 - [x] #8 First-game walkthrough + tooltips (Invest, Burn, Insurance, cooldowns, debt).
   - Branch `launch/guide` (2026-12-02): 6-step walkthrough (first visit, "seen" in localStorage, header How to play reopens), ⓘ tips on Actions/Invest/Sell/Burn/Balance from `rules.ts` constants (`game/guide.ts`); also Enter sends the online DM-request pitch (Shift+Enter = newline). Screenshots: /tmp/launch-guide/.
 - [ ] #9 Shareable invite links + public lobby list.
-- [ ] #10 "Connect your own AI agent" page: MCP config for Claude Desktop / Claude Code, tool list + key rules (from the NPC brief), shows whether MCP is on.
+- [x] #10 "Connect your own AI agent" page: MCP config for Claude Desktop / Claude Code, tool list + key rules (from the NPC brief), shows whether MCP is on.
 - [ ] #12 docker compose + sample parcel data + CI + badge.
 
 ## #5 rule decision (the lead's pick; final numbers reported to the Coordinator)

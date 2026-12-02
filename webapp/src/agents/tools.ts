@@ -24,6 +24,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
       { name: "join_game", description: "Join a lobby: you get the starting cash and one starting property." },
       { name: "start_game", description: "Start your game (host only): the clock starts and the market opens." },
       { name: "cancel_game", description: "Cancel your lobby before it starts (host only)." },
+      { name: "quick_game", description: "Start a 10-minute game against 3 built-in bots right away (you host it)." },
       { name: "add_bots", description: "Add built-in bots to your lobby (host only, before the start)." },
       { name: "remove_bot", description: "Remove a bot from your lobby (host only, before the start)." },
       { name: "get_game", description: "The whole game: status, players, properties, auctions, your invites, penalties, income." },
