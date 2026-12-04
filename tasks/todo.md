@@ -1,3 +1,12 @@
+# Pre-announcement backlog (user, 2026-12-03)
+
+To do before the public announcement. Not started; each needs a plan first.
+
+- [ ] **Google OAuth sign-in.** Add "Sign in with Google" alongside username/password, guests and agents. Set up a Google Cloud org/project and an OAuth client (consent screen, authorised redirect URIs for the Railway frontend/backend and localhost); the backend verifies Google ID tokens and links them to an account. Keep it inside `backend/src/auth/` so it moves with the Client DB split (`tasks/db-split-plan.md`).
+- [ ] **Email verification for Google sign-ins.** Only accept Google accounts whose email is verified (`email_verified` in the ID token); decide whether to restrict to certain domains or the org. Store the verified email on the account (Client data).
+- [ ] **Admin statistics dashboard.** On the admin page: players (humans, guests, agents, bots), sign-ups over time, active and recent games, game outcomes, rate-limit/abuse hits, MCP on/off, and health of each service, so it's clear everything is set before and after the announcement.
+- [ ] **Move assets to the storage bucket.** Serve avatars, profile pictures and other images from the Railway storage bucket instead of storing them in the database (today `profile.avatar` is seeded by migrations). The DB keeps only a key/URL. Includes migrating existing assets and a fallback while they move.
+
 # Public launch backlog (2026-12-02)
 
 Goal: the public repo and the live site are ready for strangers to try. Items are numbered as the user picked them (2 credentials and 3 naming: no change). Each item: its own worker, worktree and branch; tests green; a browser check with screenshots for UI items. Before every push to main: confirm prod has no in_progress game (hold and report if one is live). Deploys are batched per wave. The DB split (tasks/db-split-plan.md) stays unmerged; account code added here lives behind one module so it ports.
