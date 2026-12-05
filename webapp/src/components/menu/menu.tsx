@@ -9,6 +9,7 @@ import { takeInvite } from "@/online/invite";
 import { takeMenuNote } from "@/lib/menuNote";
 import { AvatarContent, ProfileIconView } from "../playerAvatar";
 import SettingsPanel from "./settingsPanel";
+import DonateLink from "./donateLink";
 import NewGamePanel from "./newGamePanel";
 import AccountPanel from "./accountPanel";
 import OnlineGamesPanel from "./onlineGamesPanel";
@@ -158,6 +159,8 @@ export default function Menu() {
             </span>
             Dev games: playing as {settings.name}
           </p>
+
+          <DonateLink />
         </section>
 
         {lobbyId ? (

@@ -19,3 +19,7 @@ const env = (read: () => string | undefined, fallback: string) => {
 };
 
 export const BACKEND_URL = env(() => process.env.BUN_PUBLIC_BACKEND_URL, "http://localhost:8080");
+
+// The menu's donation link ("Help a wiseguy out"). The page doesn't exist yet: swap in the real
+// link here, or set BUN_PUBLIC_DONATE_URL at build time.
+export const DONATE_URL = env(() => process.env.BUN_PUBLIC_DONATE_URL, "https://example.com/donate");

@@ -867,6 +867,36 @@ a.menu-btn {
   color: var(--text-muted);
 }
 
+/* Donation footer at the bottom of the menu: one quiet line, never louder than the menu buttons */
+.menu-donate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.menu-donate-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--auction-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.menu-donate-link:hover,
+.menu-donate-link:focus-visible {
+  text-decoration: underline;
+}
+
+.menu-donate-note {
+  color: var(--text-muted);
+}
+
 .menu-dev-identity-icon {
   display: flex;
   width: 22px;
